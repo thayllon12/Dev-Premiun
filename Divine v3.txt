@@ -3400,3 +3400,10 @@ if g.AuraBtn then g.AuraBtn.Text = "Aura OFF" end
 if g.FixLagBtn then g.FixLagBtn.Text = "Rejoin / Fix" end
 if g.IslandBtn then g.IslandBtn.Text = "To Island" end
 if g.StopIslandButton then g.StopIslandButton.Text = "PARAR VOO" end
+
+if g.ToIslandFrame then
+    DivineResponsive(g.ToIslandFrame, 220, 320, true)
+end
+if MainFrameBounty then
+    DivineResponsive(MainFrameBounty, 300, 200, true)
+end
