@@ -3368,3 +3368,35 @@ if g.MenuFrame then
 end
 
 g.DivineModernUI = DivineModernUI
+
+
+if g.ConfigCloseBtn then
+    g.ConfigCloseBtn.Position = UDim2.new(1, -62, 0, 5)
+    g.ConfigCloseBtn.BackgroundColor3 = DivineModernUI.Theme.Surface
+    g.ConfigCloseBtn.Text = "×"
+end
+if strokeGradientBtn then
+    strokeGradientBtn.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, DivineModernUI.Theme.Accent),
+        ColorSequenceKeypoint.new(0.5, DivineModernUI.Theme.AccentSoft),
+        ColorSequenceKeypoint.new(1, DivineModernUI.Theme.Accent)
+    })
+end
+if strokeGradientMenu then
+    strokeGradientMenu.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
+end
+if strokeGradientConfig then
+    strokeGradientConfig.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
+end
+if strokeGradientMisc then
+    strokeGradientMisc.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
+end
+if strokeGradientBounty then
+    strokeGradientBounty.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
+end
+if g.DragBtn then g.DragBtn.Text = "↕" end
+if g.ConfigDragBtn then g.ConfigDragBtn.Text = "↕" end
+if g.AuraBtn then g.AuraBtn.Text = "Aura OFF" end
+if g.FixLagBtn then g.FixLagBtn.Text = "Rejoin / Fix" end
+if g.IslandBtn then g.IslandBtn.Text = "To Island" end
+if g.StopIslandButton then g.StopIslandButton.Text = "PARAR VOO" end
