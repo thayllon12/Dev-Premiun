@@ -3120,3 +3120,251 @@ task.spawn(function()
         end
     end
 end)
+
+
+local DivineModernUI = {}
+DivineModernUI.Theme = {
+    Background = Color3.fromRGB(9, 12, 20),
+    Surface = Color3.fromRGB(15, 20, 31),
+    SurfaceHover = Color3.fromRGB(24, 34, 50),
+    Accent = Color3.fromRGB(0, 210, 190),
+    AccentSoft = Color3.fromRGB(0, 130, 145),
+    Text = Color3.fromRGB(240, 246, 255),
+    Muted = Color3.fromRGB(145, 160, 180),
+    Border = Color3.fromRGB(44, 66, 88)
+}
+DivineModernUI.TweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
+local function DivineCorner(object, radius)
+    local corner = object:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius or 10)
+    corner.Parent = object
+    return corner
+end
+
+local function DivineStroke(object, color, thickness, transparency)
+    local stroke = object:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
+    stroke.Color = color or DivineModernUI.Theme.Border
+    stroke.Thickness = thickness or 1
+    stroke.Transparency = transparency or 0
+    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    stroke.Parent = object
+    return stroke
+end
+
+local function DivineHover(button)
+    if not button:IsA("GuiButton") or button:GetAttribute("DivineHoverBound") then return end
+    button:SetAttribute("DivineHoverBound", true)
+    local base = button.BackgroundColor3
+    button.AutoButtonColor = false
+    button.MouseEnter:Connect(function()
+        if button.Parent then
+            g.TweenService:Create(button, DivineModernUI.TweenInfo, {BackgroundColor3 = DivineModernUI.Theme.SurfaceHover}):Play()
+            local stroke = button:FindFirstChildOfClass("UIStroke")
+            if stroke then g.TweenService:Create(stroke, DivineModernUI.TweenInfo, {Color = DivineModernUI.Theme.Accent, Transparency = 0}):Play() end
+        end
+    end)
+    button.MouseLeave:Connect(function()
+        if button.Parent then
+            g.TweenService:Create(button, DivineModernUI.TweenInfo, {BackgroundColor3 = base}):Play()
+            local stroke = button:FindFirstChildOfClass("UIStroke")
+            if stroke then g.TweenService:Create(stroke, DivineModernUI.TweenInfo, {Color = DivineModernUI.Theme.Border, Transparency = 0}):Play() end
+        end
+    end)
+end
+
+local function DivineStyleTree(root)
+    for _, object in ipairs(root:GetDescendants()) do
+        if object:IsA("TextButton") then
+            object.BackgroundColor3 = DivineModernUI.Theme.Surface
+            object.TextColor3 = DivineModernUI.Theme.Text
+            object.Font = Enum.Font.GothamMedium
+            object.TextSize = math.clamp(object.TextSize, 12, 15)
+            DivineCorner(object, 9)
+            DivineStroke(object, DivineModernUI.Theme.Border, 1, 0.12)
+            DivineHover(object)
+        elseif object:IsA("ImageButton") then
+            DivineCorner(object, 10)
+            DivineStroke(object, DivineModernUI.Theme.Border, 1, 0.1)
+            DivineHover(object)
+        elseif object:IsA("TextLabel") then
+            object.Font = Enum.Font.GothamMedium
+            if object.TextColor3.G > 0.7 and object.TextColor3.R < 0.2 then
+                object.TextColor3 = DivineModernUI.Theme.Accent
+            elseif object.TextTransparency < 1 then
+                object.TextColor3 = DivineModernUI.Theme.Text
+            end
+        elseif object:IsA("ScrollingFrame") then
+            object.BackgroundTransparency = 1
+            object.BorderSizePixel = 0
+            object.ScrollBarThickness = 4
+            object.ScrollBarImageColor3 = DivineModernUI.Theme.Accent
+        end
+    end
+end
+
+local function DivineMakeHeader(frame, title, subtitle)
+    if not frame or frame:FindFirstChild("DivineModernHeader") then return end
+    local header = Instance.new("Frame")
+    header.Name = "DivineModernHeader"
+    header.BackgroundTransparency = 1
+    header.Size = UDim2.new(1, -76, 0, 34)
+    header.Position = UDim2.fromOffset(12, 4)
+    header.Parent = frame
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Name = "Title"
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Size = UDim2.new(1, 0, 0, 20)
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.Text = title
+    titleLabel.TextColor3 = DivineModernUI.Theme.Text
+    titleLabel.TextSize = 16
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = header
+    local sub = Instance.new("TextLabel")
+    sub.Name = "Subtitle"
+    sub.BackgroundTransparency = 1
+    sub.Size = UDim2.new(1, 0, 0, 13)
+    sub.Position = UDim2.fromOffset(0, 19)
+    sub.Font = Enum.Font.Gotham
+    sub.Text = subtitle
+    sub.TextColor3 = DivineModernUI.Theme.Muted
+    sub.TextSize = 10
+    sub.TextXAlignment = Enum.TextXAlignment.Left
+    sub.Parent = header
+end
+
+local function DivineAddClose(frame, name, position)
+    if not frame or frame:FindFirstChild(name) then return end
+    local close = Instance.new("TextButton")
+    close.Name = name
+    close.Size = UDim2.fromOffset(26, 26)
+    close.Position = position
+    close.BackgroundColor3 = DivineModernUI.Theme.Surface
+    close.Text = "×"
+    close.TextColor3 = DivineModernUI.Theme.Text
+    close.TextSize = 20
+    close.Font = Enum.Font.GothamMedium
+    close.Parent = frame
+    DivineCorner(close, 8)
+    DivineStroke(close, DivineModernUI.Theme.Border, 1, 0)
+    DivineHover(close)
+    close.MouseButton1Click:Connect(function()
+        if frame and frame.Parent then
+            g.TweenService:Create(frame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
+            task.delay(0.15, function()
+                if frame and frame.Parent then
+                    frame.Visible = false
+                    frame.BackgroundTransparency = 0.06
+                end
+            end)
+        end
+    end)
+end
+
+local function DivineResponsive(frame, baseWidth, baseHeight, centered)
+    if not frame then return end
+    local scale = frame:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+    scale.Parent = frame
+    local camera = g.Workspace.CurrentCamera
+    local function update()
+        if not camera or not frame.Parent then return end
+        local viewport = camera.ViewportSize
+        local factor = math.min(1, (viewport.X - 24) / baseWidth, (viewport.Y - 72) / baseHeight)
+        scale.Scale = math.clamp(factor, 0.62, 1)
+        if centered then
+            frame.Position = UDim2.new(0.5, 0, 0.5, 0)
+            frame.AnchorPoint = Vector2.new(0.5, 0.5)
+        end
+    end
+    update()
+    if camera then camera:GetPropertyChangedSignal("ViewportSize"):Connect(update) end
+end
+
+DivineMakeHeader(g.MenuFrame, "DIVINE HUB", "V3  •  CONTROL CENTER")
+DivineAddClose(g.MenuFrame, "DivineCloseButton", UDim2.new(1, -62, 0, 5))
+if g.MenuFrame then
+    g.MenuFrame.BackgroundColor3 = DivineModernUI.Theme.Background
+    g.MenuFrame.BackgroundTransparency = 0.06
+    DivineCorner(g.MenuFrame, 16)
+    DivineStroke(g.MenuFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
+    DivineResponsive(g.MenuFrame, 420, 305, true)
+end
+
+DivineMakeHeader(g.ConfigFrame, "CONFIGURAÇÕES", "Personalize os recursos do Divine")
+if g.ConfigFrame then
+    g.ConfigFrame.BackgroundColor3 = DivineModernUI.Theme.Background
+    g.ConfigFrame.BackgroundTransparency = 0.06
+    DivineCorner(g.ConfigFrame, 16)
+    DivineStroke(g.ConfigFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
+    DivineResponsive(g.ConfigFrame, 420, 305, true)
+end
+
+DivineMakeHeader(g.M and g.M.menu, "MISC OPTIONS", "Ajustes adicionais")
+if g.M and g.M.menu then
+    g.M.menu.BackgroundColor3 = DivineModernUI.Theme.Background
+    g.M.menu.BackgroundTransparency = 0.06
+    DivineCorner(g.M.menu, 16)
+    DivineStroke(g.M.menu, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
+    DivineResponsive(g.M.menu, 420, 305, true)
+end
+DivineAddClose(g.M and g.M.menu, "DivineMiscClose", UDim2.new(1, -38, 0, 5))
+if g.M and g.M.menu and g.M.closeBtn then g.M.closeBtn.Visible = false end
+
+if g.ToIslandFrame then
+    g.ToIslandFrame.BackgroundColor3 = DivineModernUI.Theme.Background
+    g.ToIslandFrame.BackgroundTransparency = 0.04
+    DivineCorner(g.ToIslandFrame, 16)
+    DivineStroke(g.ToIslandFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
+    DivineResponsive(g.ToIslandFrame, 220, 320, false)
+    if g.IslandScrolling then
+        g.IslandScrolling.Position = UDim2.fromOffset(10, 38)
+        g.IslandScrolling.Size = UDim2.new(1, -20, 1, -48)
+    end
+    local islandTitle = Instance.new("TextLabel")
+    islandTitle.Name = "DivineIslandTitle"
+    islandTitle.BackgroundTransparency = 1
+    islandTitle.Position = UDim2.fromOffset(12, 8)
+    islandTitle.Size = UDim2.new(1, -24, 0, 22)
+    islandTitle.Font = Enum.Font.GothamBold
+    islandTitle.Text = "TELEPORT"
+    islandTitle.TextColor3 = DivineModernUI.Theme.Text
+    islandTitle.TextSize = 14
+    islandTitle.TextXAlignment = Enum.TextXAlignment.Left
+    islandTitle.Parent = g.ToIslandFrame
+end
+
+if MainFrameBounty then
+    MainFrameBounty.BackgroundColor3 = DivineModernUI.Theme.Background
+    MainFrameBounty.BackgroundTransparency = 0.04
+    DivineCorner(MainFrameBounty, 16)
+    DivineStroke(MainFrameBounty, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
+    DivineResponsive(MainFrameBounty, 300, 200, false)
+end
+
+for _, root in ipairs({g.Gui, g.M and g.M.gui, g.IslandGui, ScreenGuiBounty}) do
+    if root then DivineStyleTree(root) end
+end
+
+if g.mainButton then
+    g.mainButton.BackgroundColor3 = DivineModernUI.Theme.Background
+    g.mainButton.BackgroundTransparency = 0.04
+    DivineCorner(g.mainButton, 12)
+    DivineStroke(g.mainButton, DivineModernUI.Theme.Accent, 1.6, 0)
+end
+
+if g.MenuFrame then
+    g.MenuFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+        if g.MenuFrame.Visible then
+            g.MenuFrame.BackgroundTransparency = 0.06
+            local scale = g.MenuFrame:FindFirstChildOfClass("UIScale")
+            if scale then
+                local target = scale.Scale
+                scale.Scale = target * 0.96
+                g.TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = target}):Play()
+            end
+        end
+    end)
+end
+
+g.DivineModernUI = DivineModernUI
