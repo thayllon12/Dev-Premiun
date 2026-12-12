@@ -53,10 +53,15 @@ local chosenSoundId = loadSounds[math.random(1, #loadSounds)]
 local loadSoundObj = Instance.new("Sound")
 loadSoundObj.SoundId = chosenSoundId
 loadSoundObj.Volume = 5
-loadSoundObj.Parent = g.Workspace
+loadSoundObj.Parent = g.SoundService
 pcall(function() loadSoundObj:Play() end)
-loadSoundObj.Ended:Connect(function()
-    pcall(function() loadSoundObj:Destroy() end)
+loadSoundObj.Ended:Once(function()
+    if loadSoundObj.Parent then loadSoundObj:Destroy() end
+end)
+task.delay(15, function()
+    if loadSoundObj and loadSoundObj.Parent then
+        pcall(function() loadSoundObj:Stop(); loadSoundObj:Destroy() end)
+    end
 end)
 
 g.LoadingGui = Instance.new("ScreenGui")
@@ -125,7 +130,14 @@ LoadStatus.TextSize = 14
 
 local tweenFill = g.TweenService:Create(LoadBarFill, TweenInfo.new(1.8, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = UDim2.new(1, 0, 1, 0)})
 tweenFill:Play()
-tweenFill.Completed:Wait()
+local loadingTweenState = tweenFill.Completed:Wait()
+if loadingAnimConn then
+    loadingAnimConn:Disconnect()
+    loadingAnimConn = nil
+end
+if not g.LoadingGui or not g.LoadingGui.Parent then
+    return
+end
 
 g.TweenService:Create(LoadFrame, TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
 g.TweenService:Create(LoadTitle, TweenInfo.new(0.4), {TextTransparency = 1}):Play()
@@ -229,40 +241,57 @@ g.GetHumanoid = function(char)
     return char:FindFirstChildOfClass("Humanoid")
 end
 
-g.getSafeFloorPos = function(position)
-	local rayParam = RaycastParams.new()
-	local char = g.LocalPlayer.Character
-	local enemiesFolder = g.Workspace:FindFirstChild("Enemies")
-	local filter = {}
-	if char then table.insert(filter, char) end
-	if enemiesFolder then table.insert(filter, enemiesFolder) end
-	
-	rayParam.FilterDescendantsInstances = filter
-	rayParam.FilterType = Enum.RaycastFilterType.Exclude
+local safeFloorRayParams = RaycastParams.new()
+safeFloorRayParams.FilterType = Enum.RaycastFilterType.Exclude
+safeFloorRayParams.IgnoreWater = true
+local safeFloorLastCharacter = nil
+local safeFloorLastEnemies = nil
 
-	local raycastResult = g.Workspace:Raycast(position + Vector3.new(0, 10, 0), Vector3.new(0, -20, 0), rayParam)
-	if raycastResult then
-		local floorY = raycastResult.Position.Y + 3.5 
-		if position.Y < floorY then return Vector3.new(position.X, floorY, position.Z) end
-	end
-	return position
+g.getSafeFloorPos = function(position)
+    if typeof(position) ~= "Vector3" then return position end
+
+    local char = g.LocalPlayer and g.LocalPlayer.Character
+    local enemiesFolder = g.Workspace:FindFirstChild("Enemies")
+    if char ~= safeFloorLastCharacter or enemiesFolder ~= safeFloorLastEnemies then
+        local filter = {}
+        if char then table.insert(filter, char) end
+        if enemiesFolder then table.insert(filter, enemiesFolder) end
+        safeFloorRayParams.FilterDescendantsInstances = filter
+        safeFloorLastCharacter = char
+        safeFloorLastEnemies = enemiesFolder
+    end
+
+    local raycastResult = g.Workspace:Raycast(
+        position + Vector3.new(0, 10, 0),
+        Vector3.new(0, -20, 0),
+        safeFloorRayParams
+    )
+    if raycastResult then
+        local floorY = raycastResult.Position.Y + 3.5
+        if position.Y < floorY then
+            return Vector3.new(position.X, floorY, position.Z)
+        end
+    end
+    return position
 end
 
 local waterTimer = 0
+local targetWaterSize = Vector3.new(1000, 110, 1000)
+local cachedWaterPart = nil
 g.RunService.Heartbeat:Connect(function(dt)
     waterTimer = waterTimer + dt
-    if waterTimer >= 0.2 then
-        waterTimer = 0
-        pcall(function()
+    if waterTimer < 0.5 then return end
+    waterTimer = 0
+
+    pcall(function()
+        if not cachedWaterPart or not cachedWaterPart.Parent then
             local map = g.Workspace:FindFirstChild("Map")
-            if map then
-                local water = map:FindFirstChild("WaterBase-Plane")
-                if water then
-                    water.Size = Vector3.new(1000, 110, 1000)
-                end
-            end
-        end)
-    end
+            cachedWaterPart = map and map:FindFirstChild("WaterBase-Plane") or nil
+        end
+        if cachedWaterPart and cachedWaterPart:IsA("BasePart") and cachedWaterPart.Size ~= targetWaterSize then
+            cachedWaterPart.Size = targetWaterSize
+        end
+    end)
 end)
 
 g.SelectedPlayer = nil
