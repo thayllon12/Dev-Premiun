@@ -3132,7 +3132,7 @@ local function DivineGetToolCategory(tool)
     if not tool or not tool:IsA("Tool") then return "" end
     local tooltip = tool:FindFirstChild("ToolTip")
     local value
-    if tooltip and (tooltip:IsA("StringValue") or tooltip:IsA("StringValue")) then
+    if tooltip and tooltip:IsA("StringValue") then
         value = tooltip.Value
     else
         local ok, property = pcall(function()
@@ -3162,18 +3162,6 @@ local function DivineFindWeapon(category)
     local backpack = player and player:FindFirstChildOfClass("Backpack")
     if not player then return nil end
 
-    if category == "Sword" and character then
-        local equipped = character:FindFirstChildOfClass("Tool")
-        if equipped and DivineGetToolCategory(equipped) == "Sword" then
-            return equipped
-        end
-    elseif character then
-        local equipped = character:FindFirstChildOfClass("Tool")
-        if equipped and DivineGetToolCategory(equipped) == category then
-            return equipped
-        end
-    end
-
     local tools = {}
     if backpack then
         for _, tool in ipairs(backpack:GetChildren()) do
@@ -3188,6 +3176,13 @@ local function DivineFindWeapon(category)
             if tool.Name == g.BountyPreferredSword then
                 return tool
             end
+        end
+    end
+
+    if character then
+        local equipped = character:FindFirstChildOfClass("Tool")
+        if equipped and DivineGetToolCategory(equipped) == category then
+            return equipped
         end
     end
 
@@ -3386,5 +3381,34 @@ g.EquipBestWeapon = function()
         if category then g.weaponSc(category) end
     else
         g.weaponSc(list[1])
+    end
+end
+
+
+local DivineOriginalUseSkills = g.UseSkills
+g.UseSkills = function()
+    if not DivineOriginalUseSkills or g.IsUsingSkills then return end
+    local character = g.LocalPlayer and g.LocalPlayer.Character
+    local activeTool = character and character:FindFirstChildOfClass("Tool")
+    if not activeTool then return end
+
+    local previousSkills = g.SkillsToUse
+    if g.AutoBountyActive then
+        local category = DivineGetToolCategory(activeTool)
+        if category == "Sword" then
+            g.SkillsToUse = g.BountySwordSkills
+        elseif category == "Melee" then
+            g.SkillsToUse = g.BountyMeleeSkills
+        elseif category == "Blox Fruit" then
+            g.SkillsToUse = g.BountyFruitSkills
+        elseif category == "Gun" then
+            g.SkillsToUse = g.BountyGunSkills
+        end
+    end
+
+    local ok, err = pcall(DivineOriginalUseSkills)
+    g.SkillsToUse = previousSkills
+    if not ok then
+        warn("[Divine Hub] Skill execution error: " .. tostring(err))
     end
 end
