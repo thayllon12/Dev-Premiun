@@ -3412,3 +3412,227 @@ g.UseSkills = function()
         warn("[Divine Hub] Skill execution error: " .. tostring(err))
     end
 end
+
+
+-- DIVINE PVP LOGIC V2
+g.PVP_ATTACK_RADIUS = 65
+g.PVP_PREDICTION_MIN_LEAD = 0.08
+g.PVP_PREDICTION_MAX_LEAD = 0.34
+g.PVP_MAX_TARGET_SPEED = 260
+g.PVP_TARGET_SWITCH_MARGIN = 25
+
+local DivinePreviousGetTargetsInRange = g.getTargetsInRange
+
+local function DivineGetPingSeconds()
+    local pingMs = 0
+    pcall(function()
+        local item = g.Stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+        if item then
+            local value = tostring(item:GetValueString())
+            pingMs = tonumber(value:match("[%d%.]+")) or 0
+        end
+    end)
+    return math.clamp(pingMs / 1000, 0, 0.5)
+end
+
+local function DivineClampVector(vector, maxMagnitude)
+    if typeof(vector) ~= "Vector3" then return Vector3.zero end
+    local magnitude = vector.Magnitude
+    if magnitude > maxMagnitude and magnitude > 0 then
+        return vector.Unit * maxMagnitude
+    end
+    return vector
+end
+
+local function DivineGetPvPTarget()
+    if g.AutoBountyActive then
+        return g.CurrentKillTarget
+    end
+    if g.KillActive then
+        return g.SelectedPlayer
+    end
+    return nil
+end
+
+local function DivineIsValidPvPTarget(player)
+    if not player or player == g.LocalPlayer or player.Parent ~= g.Players then return false end
+    local character = player.Character
+    if not character then return false end
+    local humanoid = g.GetHumanoid(character)
+    local root = g.GetPart(character)
+    if not humanoid or humanoid.Health <= 0 or not root then return false end
+    if not character:FindFirstChild("Head") then return false end
+
+    local state = g.GetPlayerState(player)
+    if not state or state.PvpDisabled or state.IsRaid or state.InSafeZone then return false end
+
+    if player.Team and g.LocalPlayer.Team and player.Team == g.LocalPlayer.Team then
+        return false
+    end
+
+    if g.AutoBountyActive then
+        if table.find(g.BlacklistedTargets or {}, player.Name) then return false end
+        if g.BlacklistedTargetIds and g.BlacklistedTargetIds[player.UserId] then return false end
+        if g.BountyTeam and player.Team and player.Team.Name == g.BountyTeam then return false end
+    end
+
+    return true
+end
+
+g.GetPredictedPosition = function(player)
+    if not player or not player.Character then return nil end
+    local character = player.Character
+    local root = g.GetPart(character)
+    if not root then return nil end
+
+    local userId = player.UserId
+    local now = os.clock()
+    local currentPosition = root.Position
+    local history = g.PlayerPositionHistory[userId]
+
+    if not history or history.character ~= character then
+        history = {character = character, positions = {}, timestamps = {}}
+        g.PlayerPositionHistory[userId] = history
+    end
+
+    table.insert(history.positions, currentPosition)
+    table.insert(history.timestamps, now)
+
+    while #history.positions > 6 do
+        table.remove(history.positions, 1)
+        table.remove(history.timestamps, 1)
+    end
+
+    local measuredVelocity = Vector3.zero
+    if #history.positions >= 2 then
+        local first = 1
+        local last = #history.positions
+        local elapsed = history.timestamps[last] - history.timestamps[first]
+        if elapsed >= 0.04 and elapsed <= 0.8 then
+            measuredVelocity = (history.positions[last] - history.positions[first]) / elapsed
+        end
+    end
+
+    local physicsVelocity = Vector3.zero
+    pcall(function()
+        physicsVelocity = root.AssemblyLinearVelocity
+    end)
+
+    measuredVelocity = DivineClampVector(measuredVelocity, g.PVP_MAX_TARGET_SPEED)
+    physicsVelocity = DivineClampVector(physicsVelocity, g.PVP_MAX_TARGET_SPEED)
+
+    local velocity = physicsVelocity
+    if measuredVelocity.Magnitude > 1 then
+        velocity = physicsVelocity.Magnitude > 1 and (physicsVelocity * 0.65 + measuredVelocity * 0.35) or measuredVelocity
+    end
+    velocity = DivineClampVector(velocity, g.PVP_MAX_TARGET_SPEED)
+
+    local lead = math.clamp((g.PREDICTION_TIME or 0.25) + DivineGetPingSeconds() * 0.35, g.PVP_PREDICTION_MIN_LEAD, g.PVP_PREDICTION_MAX_LEAD)
+    local horizontal = Vector3.new(velocity.X, 0, velocity.Z) * lead
+    local vertical = Vector3.new(0, velocity.Y * lead * 0.35, 0)
+    local predicted = currentPosition + horizontal + vertical
+
+    local displacement = (predicted - currentPosition).Magnitude
+    if displacement > 55 then
+        predicted = currentPosition + (predicted - currentPosition).Unit * 55
+    end
+
+    return predicted
+end
+
+g.GetClosestForSLBounty = function()
+    local localCharacter = g.LocalPlayer.Character
+    local localRoot = localCharacter and g.GetPart(localCharacter)
+    if not localRoot then return nil end
+
+    local currentTarget = g.CurrentKillTarget
+    local currentDistance = math.huge
+    if currentTarget and DivineIsValidPvPTarget(currentTarget) then
+        local currentRoot = g.GetPart(currentTarget.Character)
+        if currentRoot then
+            currentDistance = (currentRoot.Position - localRoot.Position).Magnitude
+        end
+    end
+
+    local bestTarget
+    local bestScore = math.huge
+    for _, player in ipairs(g.Players:GetPlayers()) do
+        if DivineIsValidPvPTarget(player) then
+            local targetRoot = g.GetPart(player.Character)
+            if targetRoot then
+                local distance = (targetRoot.Position - localRoot.Position).Magnitude
+                local humanoid = g.GetHumanoid(player.Character)
+                local healthRatio = humanoid and humanoid.MaxHealth > 0 and humanoid.Health / humanoid.MaxHealth or 1
+                local score = distance + healthRatio * 12
+
+                if player == currentTarget then
+                    score = score - g.PVP_TARGET_SWITCH_MARGIN
+                end
+
+                if score < bestScore then
+                    bestScore = score
+                    bestTarget = player
+                end
+            end
+        end
+    end
+
+    if currentTarget and DivineIsValidPvPTarget(currentTarget) and currentDistance < math.huge then
+        if bestTarget and bestTarget ~= currentTarget then
+            local bestRoot = g.GetPart(bestTarget.Character)
+            local bestDistance = bestRoot and (bestRoot.Position - localRoot.Position).Magnitude or math.huge
+            if bestDistance + g.PVP_TARGET_SWITCH_MARGIN >= currentDistance then
+                return currentTarget
+            end
+        end
+        return currentTarget
+    end
+
+    return bestTarget
+end
+
+g.getTargetsInRange = function()
+    if g.AutoBountyActive or g.KillActive then
+        local targets = {}
+        local player = DivineGetPvPTarget()
+        if not DivineIsValidPvPTarget(player) then return targets end
+
+        local myCharacter = g.LocalPlayer.Character
+        local myRoot = myCharacter and g.GetPart(myCharacter)
+        local targetRoot = player.Character and g.GetPart(player.Character)
+        if not myRoot or not targetRoot then return targets end
+
+        local distance = (targetRoot.Position - myRoot.Position).Magnitude
+        if distance > (g.PVP_ATTACK_RADIUS or 65) then return targets end
+
+        table.insert(targets, {[1] = player.Character, [2] = targetRoot, [3] = player})
+        return targets
+    end
+
+    if DivinePreviousGetTargetsInRange then
+        return DivinePreviousGetTargetsInRange()
+    end
+    return {}
+end
+
+g.Players.PlayerRemoving:Connect(function(player)
+    if player then
+        g.PlayerPositionHistory[player.UserId] = nil
+        if g.CurrentKillTarget == player then
+            g.CurrentKillTarget = nil
+            g.BountyTargetStartedAt = nil
+        end
+        if g.SelectedPlayer == player then
+            g.SelectedPlayer = nil
+        end
+    end
+end)
+
+g.LocalPlayer.CharacterAdded:Connect(function()
+    g.PlayerPositionHistory = {}
+    g.aimbot_target = nil
+    g.CurrentKillTarget = nil
+    g.BountyTargetStartedAt = nil
+    g.BountyClickCount = 0
+    g.BountyClickWait = false
+end)
