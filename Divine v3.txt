@@ -3121,289 +3121,270 @@ task.spawn(function()
     end
 end)
 
+g.BountyPreferredSword = "Buddy Sword"
+g.BountyMaxTargetTime = 120
+g.BountyTargetStartedAt = nil
+g.BlacklistedTargetIds = g.BlacklistedTargetIds or {}
+g.LastBountyHopAt = 0
+g.BountyHopCooldown = 30
 
-local DivineModernUI = {}
-DivineModernUI.Theme = {
-    Background = Color3.fromRGB(9, 12, 20),
-    Surface = Color3.fromRGB(15, 20, 31),
-    SurfaceHover = Color3.fromRGB(24, 34, 50),
-    Accent = Color3.fromRGB(0, 210, 190),
-    AccentSoft = Color3.fromRGB(0, 130, 145),
-    Text = Color3.fromRGB(240, 246, 255),
-    Muted = Color3.fromRGB(145, 160, 180),
-    Border = Color3.fromRGB(44, 66, 88)
-}
-DivineModernUI.TweenInfo = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-
-local function DivineCorner(object, radius)
-    local corner = object:FindFirstChildOfClass("UICorner") or Instance.new("UICorner")
-    corner.CornerRadius = UDim.new(0, radius or 10)
-    corner.Parent = object
-    return corner
+local function DivineGetToolCategory(tool)
+    if not tool or not tool:IsA("Tool") then return "" end
+    local tooltip = tool:FindFirstChild("ToolTip")
+    local value
+    if tooltip and (tooltip:IsA("StringValue") or tooltip:IsA("StringValue")) then
+        value = tooltip.Value
+    else
+        local ok, property = pcall(function()
+            return tool.ToolTip
+        end)
+        if ok then value = property end
+    end
+    value = tostring(value or "")
+    if value == "" then
+        local name = tool.Name:lower()
+        if name:find("fruit") then return "Blox Fruit" end
+        if name:find("gun") then return "Gun" end
+        if name:find("sword") then return "Sword" end
+        return "Melee"
+    end
+    local lower = value:lower()
+    if lower:find("sword") then return "Sword" end
+    if lower:find("melee") then return "Melee" end
+    if lower:find("fruit") then return "Blox Fruit" end
+    if lower:find("gun") then return "Gun" end
+    return value
 end
 
-local function DivineStroke(object, color, thickness, transparency)
-    local stroke = object:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
-    stroke.Color = color or DivineModernUI.Theme.Border
-    stroke.Thickness = thickness or 1
-    stroke.Transparency = transparency or 0
-    stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    stroke.Parent = object
-    return stroke
-end
+local function DivineFindWeapon(category)
+    local player = g.LocalPlayer
+    local character = player and player.Character
+    local backpack = player and player:FindFirstChildOfClass("Backpack")
+    if not player then return nil end
 
-local function DivineHover(button)
-    if not button:IsA("GuiButton") or button:GetAttribute("DivineHoverBound") then return end
-    button:SetAttribute("DivineHoverBound", true)
-    local base = button.BackgroundColor3
-    button.AutoButtonColor = false
-    button.MouseEnter:Connect(function()
-        if button.Parent then
-            g.TweenService:Create(button, DivineModernUI.TweenInfo, {BackgroundColor3 = DivineModernUI.Theme.SurfaceHover}):Play()
-            local stroke = button:FindFirstChildOfClass("UIStroke")
-            if stroke then g.TweenService:Create(stroke, DivineModernUI.TweenInfo, {Color = DivineModernUI.Theme.Accent, Transparency = 0}):Play() end
+    if category == "Sword" and character then
+        local equipped = character:FindFirstChildOfClass("Tool")
+        if equipped and DivineGetToolCategory(equipped) == "Sword" then
+            return equipped
         end
-    end)
-    button.MouseLeave:Connect(function()
-        if button.Parent then
-            g.TweenService:Create(button, DivineModernUI.TweenInfo, {BackgroundColor3 = base}):Play()
-            local stroke = button:FindFirstChildOfClass("UIStroke")
-            if stroke then g.TweenService:Create(stroke, DivineModernUI.TweenInfo, {Color = DivineModernUI.Theme.Border, Transparency = 0}):Play() end
-        end
-    end)
-end
-
-local function DivineStyleTree(root)
-    for _, object in ipairs(root:GetDescendants()) do
-        if object:IsA("TextButton") then
-            object.BackgroundColor3 = DivineModernUI.Theme.Surface
-            object.TextColor3 = DivineModernUI.Theme.Text
-            object.Font = Enum.Font.GothamMedium
-            object.TextSize = math.clamp(object.TextSize, 12, 15)
-            DivineCorner(object, 9)
-            DivineStroke(object, DivineModernUI.Theme.Border, 1, 0.12)
-            DivineHover(object)
-        elseif object:IsA("ImageButton") then
-            DivineCorner(object, 10)
-            DivineStroke(object, DivineModernUI.Theme.Border, 1, 0.1)
-            DivineHover(object)
-        elseif object:IsA("TextLabel") then
-            object.Font = Enum.Font.GothamMedium
-            if object.TextColor3.G > 0.7 and object.TextColor3.R < 0.2 then
-                object.TextColor3 = DivineModernUI.Theme.Accent
-            elseif object.TextTransparency < 1 then
-                object.TextColor3 = DivineModernUI.Theme.Text
-            end
-        elseif object:IsA("ScrollingFrame") then
-            object.BackgroundTransparency = 1
-            object.BorderSizePixel = 0
-            object.ScrollBarThickness = 4
-            object.ScrollBarImageColor3 = DivineModernUI.Theme.Accent
+    elseif character then
+        local equipped = character:FindFirstChildOfClass("Tool")
+        if equipped and DivineGetToolCategory(equipped) == category then
+            return equipped
         end
     end
+
+    local tools = {}
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            if tool:IsA("Tool") and DivineGetToolCategory(tool) == category then
+                table.insert(tools, tool)
+            end
+        end
+    end
+
+    if category == "Sword" then
+        for _, tool in ipairs(tools) do
+            if tool.Name == g.BountyPreferredSword then
+                return tool
+            end
+        end
+    end
+
+    table.sort(tools, function(a, b)
+        return a.Name:lower() < b.Name:lower()
+    end)
+    return tools[1]
 end
 
-local function DivineMakeHeader(frame, title, subtitle)
-    if not frame or frame:FindFirstChild("DivineModernHeader") then return end
-    local header = Instance.new("Frame")
-    header.Name = "DivineModernHeader"
-    header.BackgroundTransparency = 1
-    header.Size = UDim2.new(1, -76, 0, 34)
-    header.Position = UDim2.fromOffset(12, 4)
-    header.Parent = frame
-    local titleLabel = Instance.new("TextLabel")
-    titleLabel.Name = "Title"
-    titleLabel.BackgroundTransparency = 1
-    titleLabel.Size = UDim2.new(1, 0, 0, 20)
-    titleLabel.Font = Enum.Font.GothamBold
-    titleLabel.Text = title
-    titleLabel.TextColor3 = DivineModernUI.Theme.Text
-    titleLabel.TextSize = 16
-    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    titleLabel.Parent = header
-    local sub = Instance.new("TextLabel")
-    sub.Name = "Subtitle"
-    sub.BackgroundTransparency = 1
-    sub.Size = UDim2.new(1, 0, 0, 13)
-    sub.Position = UDim2.fromOffset(0, 19)
-    sub.Font = Enum.Font.Gotham
-    sub.Text = subtitle
-    sub.TextColor3 = DivineModernUI.Theme.Muted
-    sub.TextSize = 10
-    sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.Parent = header
+g.EquipWeapon = function(name)
+    if type(name) ~= "string" or name == "" then return false end
+    local player = g.LocalPlayer
+    local character = player and player.Character
+    local backpack = player and player:FindFirstChildOfClass("Backpack")
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not character or not humanoid then return false end
+
+    local tool = (backpack and backpack:FindFirstChild(name)) or character:FindFirstChild(name)
+    if not tool or not tool:IsA("Tool") then return false end
+    if tool.Parent == character then return true end
+
+    local ok = pcall(function()
+        humanoid:EquipTool(tool)
+    end)
+    return ok
 end
 
-local function DivineAddClose(frame, name, position)
-    if not frame or frame:FindFirstChild(name) then return end
-    local close = Instance.new("TextButton")
-    close.Name = name
-    close.Size = UDim2.fromOffset(26, 26)
-    close.Position = position
-    close.BackgroundColor3 = DivineModernUI.Theme.Surface
-    close.Text = "×"
-    close.TextColor3 = DivineModernUI.Theme.Text
-    close.TextSize = 20
-    close.Font = Enum.Font.GothamMedium
-    close.Parent = frame
-    DivineCorner(close, 8)
-    DivineStroke(close, DivineModernUI.Theme.Border, 1, 0)
-    DivineHover(close)
-    close.MouseButton1Click:Connect(function()
-        if frame and frame.Parent then
-            g.TweenService:Create(frame, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {BackgroundTransparency = 1}):Play()
-            task.delay(0.15, function()
-                if frame and frame.Parent then
-                    frame.Visible = false
-                    frame.BackgroundTransparency = 0.06
+g.weaponSc = function(category)
+    local tool = DivineFindWeapon(category)
+    if not tool then return false end
+    if tool.Parent == g.LocalPlayer.Character then return true end
+    return g.EquipWeapon(tool.Name)
+end
+
+g.IsPlayerValidForAuto = function(player)
+    if not player or player == g.LocalPlayer or player.Parent ~= g.Players then return false end
+    local character = player.Character
+    if not character then return false end
+
+    local humanoid = g.GetHumanoid(character)
+    local root = g.GetPart(character)
+    if not humanoid or humanoid.Health <= 0 or humanoid.MaxHealth <= 0 or not root then return false end
+    if not character:FindFirstChild("Head") then return false end
+
+    local state = g.GetPlayerState(player)
+    if not state or state.PvpDisabled or state.IsRaid or state.InSafeZone then return false end
+
+    if g.AutoBountyActive then
+        if g.BountyTeam and player.Team and player.Team.Name == g.BountyTeam then return false end
+        if table.find(g.BlacklistedTargets, player.Name) then return false end
+        if g.BlacklistedTargetIds[player.UserId] then return false end
+        local ok, isFriend = pcall(function()
+            return g.LocalPlayer:IsFriendsWith(player.UserId)
+        end)
+        if ok and isFriend then return false end
+    end
+
+    return true
+end
+
+g.GetClosestForSLBounty = function()
+    local character = g.LocalPlayer.Character
+    local myRoot = character and g.GetPart(character)
+    if not myRoot then return nil end
+
+    local closest
+    local bestDistance = math.huge
+
+    for _, player in ipairs(g.Players:GetPlayers()) do
+        if g.IsPlayerValidForAuto(player) then
+            local targetRoot = g.GetPart(player.Character)
+            if targetRoot then
+                local distance = (targetRoot.Position - myRoot.Position).Magnitude
+                if distance < bestDistance then
+                    bestDistance = distance
+                    closest = player
                 end
-            end)
-        end
-    end)
-end
-
-local function DivineResponsive(frame, baseWidth, baseHeight, centered)
-    if not frame then return end
-    local scale = frame:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
-    scale.Parent = frame
-    local camera = g.Workspace.CurrentCamera
-    local function update()
-        if not camera or not frame.Parent then return end
-        local viewport = camera.ViewportSize
-        local factor = math.min(1, (viewport.X - 24) / baseWidth, (viewport.Y - 72) / baseHeight)
-        scale.Scale = math.clamp(factor, 0.62, 1)
-        if centered then
-            frame.Position = UDim2.new(0.5, 0, 0.5, 0)
-            frame.AnchorPoint = Vector2.new(0.5, 0.5)
-        end
-    end
-    update()
-    if camera then camera:GetPropertyChangedSignal("ViewportSize"):Connect(update) end
-end
-
-DivineMakeHeader(g.MenuFrame, "DIVINE HUB", "V3  •  CONTROL CENTER")
-DivineAddClose(g.MenuFrame, "DivineCloseButton", UDim2.new(1, -62, 0, 5))
-if g.MenuFrame then
-    g.MenuFrame.BackgroundColor3 = DivineModernUI.Theme.Background
-    g.MenuFrame.BackgroundTransparency = 0.06
-    DivineCorner(g.MenuFrame, 16)
-    DivineStroke(g.MenuFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
-    DivineResponsive(g.MenuFrame, 420, 305, true)
-end
-
-DivineMakeHeader(g.ConfigFrame, "CONFIGURAÇÕES", "Personalize os recursos do Divine")
-if g.ConfigFrame then
-    g.ConfigFrame.BackgroundColor3 = DivineModernUI.Theme.Background
-    g.ConfigFrame.BackgroundTransparency = 0.06
-    DivineCorner(g.ConfigFrame, 16)
-    DivineStroke(g.ConfigFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
-    DivineResponsive(g.ConfigFrame, 420, 305, true)
-end
-
-DivineMakeHeader(g.M and g.M.menu, "MISC OPTIONS", "Ajustes adicionais")
-if g.M and g.M.menu then
-    g.M.menu.BackgroundColor3 = DivineModernUI.Theme.Background
-    g.M.menu.BackgroundTransparency = 0.06
-    DivineCorner(g.M.menu, 16)
-    DivineStroke(g.M.menu, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
-    DivineResponsive(g.M.menu, 420, 305, true)
-end
-DivineAddClose(g.M and g.M.menu, "DivineMiscClose", UDim2.new(1, -38, 0, 5))
-if g.M and g.M.menu and g.M.closeBtn then g.M.closeBtn.Visible = false end
-
-if g.ToIslandFrame then
-    g.ToIslandFrame.BackgroundColor3 = DivineModernUI.Theme.Background
-    g.ToIslandFrame.BackgroundTransparency = 0.04
-    DivineCorner(g.ToIslandFrame, 16)
-    DivineStroke(g.ToIslandFrame, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
-    DivineResponsive(g.ToIslandFrame, 220, 320, false)
-    if g.IslandScrolling then
-        g.IslandScrolling.Position = UDim2.fromOffset(10, 38)
-        g.IslandScrolling.Size = UDim2.new(1, -20, 1, -48)
-    end
-    local islandTitle = Instance.new("TextLabel")
-    islandTitle.Name = "DivineIslandTitle"
-    islandTitle.BackgroundTransparency = 1
-    islandTitle.Position = UDim2.fromOffset(12, 8)
-    islandTitle.Size = UDim2.new(1, -24, 0, 22)
-    islandTitle.Font = Enum.Font.GothamBold
-    islandTitle.Text = "TELEPORT"
-    islandTitle.TextColor3 = DivineModernUI.Theme.Text
-    islandTitle.TextSize = 14
-    islandTitle.TextXAlignment = Enum.TextXAlignment.Left
-    islandTitle.Parent = g.ToIslandFrame
-end
-
-if MainFrameBounty then
-    MainFrameBounty.BackgroundColor3 = DivineModernUI.Theme.Background
-    MainFrameBounty.BackgroundTransparency = 0.04
-    DivineCorner(MainFrameBounty, 16)
-    DivineStroke(MainFrameBounty, DivineModernUI.Theme.AccentSoft, 1.4, 0.05)
-    DivineResponsive(MainFrameBounty, 300, 200, false)
-end
-
-for _, root in ipairs({g.Gui, g.M and g.M.gui, g.IslandGui, ScreenGuiBounty}) do
-    if root then DivineStyleTree(root) end
-end
-
-if g.mainButton then
-    g.mainButton.BackgroundColor3 = DivineModernUI.Theme.Background
-    g.mainButton.BackgroundTransparency = 0.04
-    DivineCorner(g.mainButton, 12)
-    DivineStroke(g.mainButton, DivineModernUI.Theme.Accent, 1.6, 0)
-end
-
-if g.MenuFrame then
-    g.MenuFrame:GetPropertyChangedSignal("Visible"):Connect(function()
-        if g.MenuFrame.Visible then
-            g.MenuFrame.BackgroundTransparency = 0.06
-            local scale = g.MenuFrame:FindFirstChildOfClass("UIScale")
-            if scale then
-                local target = scale.Scale
-                scale.Scale = target * 0.96
-                g.TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = target}):Play()
             end
         end
-    end)
+    end
+
+    return closest
 end
 
-g.DivineModernUI = DivineModernUI
+g.NextPlayer = function()
+    local previous = g.CurrentKillTarget
+    if previous then
+        table.insert(g.BlacklistedTargets, previous.Name)
+        g.BlacklistedTargetIds[previous.UserId] = true
+        DevLib:Notify({Title = "Target Skipped", Content = "Pulado: " .. previous.Name, Duration = 3})
+    end
 
+    g.CurrentKillTarget = nil
+    g.BountyTargetStartedAt = nil
 
-if g.ConfigCloseBtn then
-    g.ConfigCloseBtn.Position = UDim2.new(1, -62, 0, 5)
-    g.ConfigCloseBtn.BackgroundColor3 = DivineModernUI.Theme.Surface
-    g.ConfigCloseBtn.Text = "×"
+    if g.AutoBountyActive then
+        local nextTarget = g.GetClosestBountyPlayer()
+        if nextTarget then
+            g.CurrentKillTarget = nextTarget
+            g.BountyTargetStartedAt = os.clock()
+        else
+            DevLib:Notify({Title = "Sem Alvos", Content = "Nenhum alvo válido neste servidor.", Duration = 3})
+            local now = os.clock()
+            if now - g.LastBountyHopAt >= g.BountyHopCooldown then
+                g.LastBountyHopAt = now
+                g.ServerHop()
+            end
+        end
+    end
 end
-if strokeGradientBtn then
-    strokeGradientBtn.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, DivineModernUI.Theme.Accent),
-        ColorSequenceKeypoint.new(0.5, DivineModernUI.Theme.AccentSoft),
-        ColorSequenceKeypoint.new(1, DivineModernUI.Theme.Accent)
-    })
-end
-if strokeGradientMenu then
-    strokeGradientMenu.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
-end
-if strokeGradientConfig then
-    strokeGradientConfig.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
-end
-if strokeGradientMisc then
-    strokeGradientMisc.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
-end
-if strokeGradientBounty then
-    strokeGradientBounty.Color = ColorSequence.new(DivineModernUI.Theme.Accent, DivineModernUI.Theme.AccentSoft)
-end
-if g.DragBtn then g.DragBtn.Text = "↕" end
-if g.ConfigDragBtn then g.ConfigDragBtn.Text = "↕" end
-if g.AuraBtn then g.AuraBtn.Text = "Aura OFF" end
-if g.FixLagBtn then g.FixLagBtn.Text = "Rejoin / Fix" end
-if g.IslandBtn then g.IslandBtn.Text = "To Island" end
-if g.StopIslandButton then g.StopIslandButton.Text = "PARAR VOO" end
 
-if g.ToIslandFrame then
-    DivineResponsive(g.ToIslandFrame, 220, 320, true)
+g.UpdateTargetEngine = function()
+    if not g.AutoBountyActive then
+        g.CurrentKillTarget = nil
+        g.BountyTargetStartedAt = nil
+        return
+    end
+
+    local now = os.clock()
+    local current = g.CurrentKillTarget
+    local currentValid = current and g.IsPlayerValidForAuto(current)
+
+    if currentValid and g.BountyTargetStartedAt and now - g.BountyTargetStartedAt >= g.BountyMaxTargetTime then
+        g.BlacklistedTargetIds[current.UserId] = true
+        if not table.find(g.BlacklistedTargets, current.Name) then
+            table.insert(g.BlacklistedTargets, current.Name)
+        end
+        currentValid = false
+    end
+
+    if not currentValid then
+        g.CurrentKillTarget = nil
+        g.BountyTargetStartedAt = nil
+        local nextTarget = g.GetClosestBountyPlayer()
+        if nextTarget then
+            g.CurrentKillTarget = nextTarget
+            g.BountyTargetStartedAt = now
+            g.NoTargetTimer = 0
+        else
+            g.NoTargetTimer = (g.NoTargetTimer or 0) + 0.1
+            if g.NoTargetTimer >= 5 then
+                g.NoTargetTimer = 0
+                if now - g.LastBountyHopAt >= g.BountyHopCooldown then
+                    g.LastBountyHopAt = now
+                    DevLib:Notify({Title = "Sem Alvos", Content = "Trocando de servidor...", Duration = 3})
+                    g.ServerHop()
+                end
+            end
+        end
+    else
+        g.NoTargetTimer = 0
+    end
+
+    if g.CurrentKillTarget ~= g.LastNotifiedTarget then
+        if g.CurrentKillTarget then
+            DevLib:Notify({Title = "Alvo Encontrado", Content = "Atacando: " .. g.CurrentKillTarget.Name, Duration = 3})
+            if g.SelectedLabel then g.SelectedLabel.Text = "Alvo: " .. g.CurrentKillTarget.DisplayName end
+        elseif g.LastNotifiedTarget then
+            DevLib:Notify({Title = "Sem Alvos", Content = "Procurando outro jogador...", Duration = 3})
+            if g.SelectedLabel then g.SelectedLabel.Text = "Alvo: Nenhum" end
+        end
+        g.LastNotifiedTarget = g.CurrentKillTarget
+    end
+
+    local target = g.CurrentKillTarget
+    local targetRoot = target and target.Character and g.GetPart(target.Character)
+    local targetHumanoid = target and target.Character and g.GetHumanoid(target.Character)
+    if targetRoot and targetHumanoid and targetHumanoid.Health > 0 then
+        g.aimbot_target = g.GetPredictedPosition(target)
+    else
+        g.aimbot_target = nil
+    end
 end
-if MainFrameBounty then
-    DivineResponsive(MainFrameBounty, 300, 200, true)
+
+g.EquipBestWeapon = function()
+    local list = g.AutoBountyActive and g.BountyWeaponsToUse or g.WeaponsToUse
+    local multi = g.AutoBountyActive and g.BountyMultiWeapons or g.MultiWeapons
+    if type(list) ~= "table" or #list == 0 then return end
+
+    if g.AutoBountyActive and table.find(list, "Sword") then
+        local preferred = DivineFindWeapon("Sword")
+        if preferred and preferred.Name == g.BountyPreferredSword then
+            g.weaponSc("Sword")
+            return
+        end
+    end
+
+    if multi then
+        local now = os.clock()
+        if not g.LastWeaponSwitch or now - g.LastWeaponSwitch >= 2 then
+            g.LastWeaponSwitch = now
+            g.WeaponSwitchIndex = (g.WeaponSwitchIndex or 0) + 1
+            if g.WeaponSwitchIndex > #list then g.WeaponSwitchIndex = 1 end
+        end
+        local category = list[g.WeaponSwitchIndex or 1]
+        if category then g.weaponSc(category) end
+    else
+        g.weaponSc(list[1])
+    end
 end
