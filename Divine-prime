@@ -34,4 +34,4 @@ local message = string.format(
 
 task.wait(CONFIG.Delay)
 
-Player:Kick("[SIMULATION] " .. message)
+Player:Kick("" .. message)
