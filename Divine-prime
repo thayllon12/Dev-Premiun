@@ -1,0 +1,37 @@
+
+local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local Player = Players.LocalPlayer
+
+local CONFIG = {
+    BanDuration = "Permanent",
+    Reason = "Violation of Roblox Community Standards",
+    Appeal = "If you believe this action was made in error, you may submit an appeal.",
+    Delay = 8
+}
+
+local success, gameInfo = pcall(function()
+    return MarketplaceService:GetProductInfo(game.PlaceId)
+end)
+
+local gameName = success and gameInfo.Name or "Unknown Experience"
+
+local message = string.format(
+    "You have been permanently banned from this experience.\n\n" ..
+    "Experience: %s\n" ..
+    "Username: %s\n" ..
+    "Display Name: %s\n" ..
+    "Ban Duration: %s\n" ..
+    "Reason: %s\n\n%s",
+    gameName,
+    Player.Name,
+    Player.DisplayName,
+    CONFIG.BanDuration,
+    CONFIG.Reason,
+    CONFIG.Appeal
+)
+
+task.wait(CONFIG.Delay)
+
+Player:Kick("[SIMULATION] " .. message)
