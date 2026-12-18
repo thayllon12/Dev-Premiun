@@ -735,6 +735,92 @@ function Core:GetBoatHealth(boat)
     return nil
 end
 
+
+function Core:GetBoatRoot(boat)
+    if not boat then return nil end
+    local seat = self:GetBoatSeat(boat)
+    if seat then return seat end
+    if boat.PrimaryPart then return boat.PrimaryPart end
+    return boat:FindFirstChild("Engine", true) or boat:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function Core:SetBoatControls(boat, throttle, steer)
+    local seat = self:GetBoatSeat(boat)
+    if not seat then return false end
+    throttle = math.clamp(tonumber(throttle) or 0, -1, 1)
+    steer = math.clamp(tonumber(steer) or 0, -1, 1)
+    local throttleSet, steerSet = false, false
+    local okThrottle = pcall(function() seat.Throttle = throttle end)
+    throttleSet = okThrottle
+    local okSteer = pcall(function() seat.Steer = steer end)
+    steerSet = okSteer
+    if not throttleSet then pcall(function() seat.ThrottleFloat = throttle end) end
+    if not steerSet then pcall(function() seat.SteerFloat = steer end) end
+    return throttleSet or steerSet
+end
+
+function Core:StopBoat(boat)
+    return self:SetBoatControls(boat, 0, 0)
+end
+
+function Core:DriveBoatStep(boat, destination, stopDistance, memory)
+    local root = self:GetBoatRoot(boat)
+    local seat = self:GetBoatSeat(boat)
+    if not root or not seat or typeof(destination) ~= "Vector3" then return false, "Boat or seat unavailable" end
+    memory = memory or {}
+    stopDistance = math.max(20, tonumber(stopDistance) or 250)
+    local current = root.Position
+    local delta = Vector3.new(destination.X - current.X, 0, destination.Z - current.Z)
+    local distance = delta.Magnitude
+    if distance <= stopDistance then
+        self:StopBoat(boat)
+        memory.LastPosition = current
+        memory.LastProgressAt = os.clock()
+        return true, "Holding position"
+    end
+
+    local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+    if forward.Magnitude < 0.05 then forward = Vector3.new(0, 0, -1) end
+    forward = forward.Unit
+    local direction = delta.Unit
+    local cross = forward:Cross(direction).Y
+    local dot = math.clamp(forward:Dot(direction), -1, 1)
+    local angle = math.atan2(cross, dot)
+    local steer = math.clamp(angle / 0.85, -1, 1)
+    local throttle = math.abs(angle) > 2.45 and -0.35 or 1
+
+    local hit = self:BoatObstacle(current + Vector3.new(0, 4, 0), forward * 95, boat)
+    if hit and distance > 100 then
+        local side = (os.clock() % 2 < 1) and 1 or -1
+        steer = side
+        throttle = 0.35
+    end
+
+    local now = os.clock()
+    if not memory.LastPosition then
+        memory.LastPosition = current
+        memory.LastProgressAt = now
+    elseif (current - memory.LastPosition).Magnitude >= 5 then
+        memory.LastPosition = current
+        memory.LastProgressAt = now
+    elseif now - (memory.LastProgressAt or now) >= 5 then
+        memory.RecoveryUntil = now + 1.4
+        memory.LastProgressAt = now
+        memory.LastPosition = current
+    end
+    if now < (memory.RecoveryUntil or 0) then
+        throttle = -0.55
+        steer = (memory.RecoverySteer or 1)
+    elseif memory.RecoveryUntil then
+        memory.RecoverySteer = -(memory.RecoverySteer or 1)
+        memory.RecoveryUntil = nil
+    end
+
+    local controlled = self:SetBoatControls(boat, throttle, steer)
+    if not controlled then return false, "VehicleSeat controls are not writable" end
+    return true, string.format("Navigating | %d studs", math.floor(distance))
+end
+
 function Core:GetSeaDangerLevel()
     local attribute = player:GetAttribute("DangerLevel")
     local raw = tonumber(attribute) or 0
@@ -1033,7 +1119,9 @@ local Config = {
     AttackInterval = 0.28,
     LeviathanAlert = true,
     KitsuneAlert = true,
-    ScanRate = 0.6
+    ScanRate = 0.6,
+    AutoBuyBoat = false,
+    PilotStopDistance = 280
 }
 local State = {
     Running = true,
@@ -1043,7 +1131,10 @@ local State = {
     Connections = {},
     LastScan = 0,
     LastAttack = 0,
-    Alerts = {}
+    Alerts = {},
+    PilotEnabled = false,
+    PilotStatus = nil,
+    PilotTarget = nil
 }
 
 local SeaNames = {
@@ -1268,6 +1359,118 @@ local function refreshBoatStatus()
     return boat, seat, health
 end
 
+
+local function updatePilotStatus(message)
+    State.PilotMessage = tostring(message)
+    if State.PilotStatus then State.PilotStatus.Text = "Autopilot: " .. State.PilotMessage end
+end
+
+local function getPilotTarget(origin)
+    local targets = Core:ScanSeaEvents(origin)
+    if #targets == 0 then
+        local farTarget = Core:FindFarSeaEvent(origin, 6000)
+        if farTarget then table.insert(targets, farTarget) end
+    end
+    return targets[1]
+end
+
+local function startSeaEventPilot()
+    State.PilotEnabled = true
+    Core:StartJob("SeaEventAutopilot", function(job)
+        local boatRequestAt = 0
+        local lastTargetScan = 0
+        local target = nil
+        local driveMemory = {}
+        while Core:IsActive(job) and State.PilotEnabled do
+            local boat = Core:FindPlayerBoat()
+            if not boat then
+                Core:StopBoat(State.Boat)
+                updatePilotStatus("Waiting for your boat")
+                if Config.AutoBuyBoat and os.clock() - boatRequestAt >= 15 then
+                    boatRequestAt = os.clock()
+                    local key = Core:GetBoatKey(Config.BoatDisplayName)
+                    if key then
+                        local response, code = Core:BuyBoat(key)
+                        local refusal = Core:GetSeaEventBoatRefusal(code)
+                        if refusal then updatePilotStatus("Purchase denied: " .. refusal)
+                        elseif response ~= nil then updatePilotStatus("Boat purchase requested")
+                        else updatePilotStatus("Purchase not confirmed") end
+                    else
+                        updatePilotStatus("Selected boat is unavailable for your team")
+                    end
+                end
+                if not Core:Wait(job, 2) then break end
+            else
+                local seat = Core:GetBoatSeat(boat)
+                local _, humanoid = Core:GetCharacter()
+                if not seat or not humanoid then
+                    updatePilotStatus("Waiting for character or boat seat")
+                    Core:Wait(job, 1)
+                elseif humanoid.SeatPart ~= seat then
+                    updatePilotStatus("Boarding your boat")
+                    Core:SitInBoat(boat, job)
+                    Core:Wait(job, 0.5)
+                else
+                    local boatRoot = Core:GetBoatRoot(boat)
+                    if not boatRoot then
+                        updatePilotStatus("Boat root not found")
+                        Core:Wait(job, 1)
+                    else
+                        if os.clock() - lastTargetScan >= 1.1 then
+                            lastTargetScan = os.clock()
+                            target = getPilotTarget(boatRoot.Position)
+                            State.PilotTarget = target
+                        end
+                        local destination
+                        local stopDistance = Config.PilotStopDistance
+                        if target and target.Model and target.Model.Parent then
+                            destination = Core:GetSeaEventSpot(target.Model)
+                            updatePilotStatus("Target: " .. tostring(target.Kind))
+                        else
+                            target = nil
+                            State.PilotTarget = nil
+                            local zone = Core.SeaEvent.Zones[Core.SeaEvent.CurrentZone] or Core.SeaEvent.Zones["Level 6"]
+                            if Core.SeaEvent.CircleWhileWaiting then
+                                local radius = math.clamp(Core.SeaEvent.CircleRadius, 150, 3000)
+                                local phase = os.clock() * 0.22
+                                destination = zone + Vector3.new(math.cos(phase) * radius, 0, math.sin(phase) * radius)
+                                stopDistance = 90
+                                updatePilotStatus("Patrolling " .. Core.SeaEvent.CurrentZone)
+                            else
+                                destination = zone
+                                updatePilotStatus("Searching " .. Core.SeaEvent.CurrentZone)
+                            end
+                        end
+                        if destination then
+                            local ok, message = Core:DriveBoatStep(boat, destination, stopDistance, driveMemory)
+                            if not ok then updatePilotStatus(message or "Navigation unavailable")
+                            elseif target then
+                                local targetRoot = Core:GetSeaEventRoot(target.Model)
+                                if targetRoot and (targetRoot.Position - boatRoot.Position).Magnitude <= stopDistance then
+                                    updatePilotStatus("In range: " .. tostring(target.Kind))
+                                end
+                            end
+                        else
+                            Core:StopBoat(boat)
+                            updatePilotStatus("Waiting for target position")
+                        end
+                        if not Core:Wait(job, 0.18) then break end
+                    end
+                end
+            end
+        end
+        Core:StopBoat(Core:FindPlayerBoat())
+        updatePilotStatus("Stopped")
+    end)
+end
+
+local function stopSeaEventPilot()
+    State.PilotEnabled = false
+    Core:StopJob("SeaEventAutopilot")
+    Core:StopBoat(Core:FindPlayerBoat())
+    updatePilotStatus("Stopped")
+end
+
 local function buySelectedBoat()
     local boatKey = Core:GetBoatKey(Config.BoatDisplayName)
     if not boatKey then
@@ -1336,6 +1539,55 @@ SeaTab:AddButton("Buy Sea Event Boat", {
     Callback = buySelectedBoat
 })
 local boatStatus = SeaTab:AddLabel("Barco: verificando...")
+State.PilotStatus = SeaTab:AddLabel("Autopilot: stopped")
+SeaTab:AddToggle("Sea Event Auto Buy Boat", {
+    Title = "Comprar barco automaticamente",
+    Description = "Permite que o piloto solicite a compra quando não encontrar um barco próprio.",
+    Icon = "shopping-cart",
+    Default = false,
+    Callback = function(value) Config.AutoBuyBoat = value end
+})
+SeaTab:AddSlider("Sea Event Boat Stop Distance", {
+    Title = "Distância para parar no alvo",
+    Description = "Mantém o barco afastado do evento para evitar colisões.",
+    Icon = "target",
+    Min = 100,
+    Max = 600,
+    Default = 280,
+    Suffix = " studs",
+    Callback = function(value) Config.PilotStopDistance = value end
+})
+SeaTab:AddToggle("Sea Event Circle Wait", {
+    Title = "Circular enquanto procura",
+    Description = "Faz patrulha circular na zona selecionada quando não há eventos detectados.",
+    Icon = "orbit",
+    Default = false,
+    Callback = function(value) Core.SeaEvent.CircleWhileWaiting = value end
+})
+SeaTab:AddSlider("Sea Event Circle Radius", {
+    Title = "Raio da patrulha",
+    Description = "Distância do centro da zona durante a busca circular.",
+    Icon = "circle-dot",
+    Min = 150,
+    Max = 3000,
+    Default = 800,
+    Suffix = " studs",
+    Callback = function(value) Core.SeaEvent.CircleRadius = value end
+})
+SeaTab:AddToggle("Sea Event Autopilot", {
+    Title = "Auto Sea Event",
+    Description = "Entra no seu barco e navega até eventos detectados ou patrulha a zona escolhida.",
+    Icon = "ship-wheel",
+    Default = false,
+    Callback = function(value)
+        if value then
+            startSeaEventPilot()
+            GodLib:NotifyInfo("Sea Autopilot", "Navegação iniciada. A compra automática permanece desligada por padrão.", 5)
+        else
+            stopSeaEventPilot()
+        end
+    end
+})
 SeaTab:AddButton("Refresh Boat Status", {
     Title = "Atualizar barco",
     Description = "Verifica barco próprio, assento e vida disponível.",
@@ -1516,6 +1768,7 @@ SettingsTab:AddButton("Unload Sea Hub", {
         State.Running = false
         Core.Alive = false
         Core:StopMovement()
+        stopSeaEventPilot()
         for name in pairs(Core.Jobs) do Core:StopJob(name) end
         for _, connection in ipairs(Core.Connections) do
             pcall(function() connection:Disconnect() end)
