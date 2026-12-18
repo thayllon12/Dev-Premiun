@@ -4696,7 +4696,12 @@ local function expeditionGetPrehistoricMeters(island, relic, health, maximum)
         relicSource = "PrehistoricRelic Humanoid"
     end
     if not relicPercent then
-        for _, instance in ipairs({relic, island and expeditionFind(island, {"Core"}, true), island}) do
+        local candidates = {}
+        local core = island and expeditionFind(island, {"Core"}, true)
+        if relic then table.insert(candidates, relic) end
+        if core then table.insert(candidates, core) end
+        if island then table.insert(candidates, island) end
+        for _, instance in ipairs(candidates) do
             local value, source = expeditionAttributePercent(instance, {"relic"})
             if value then relicPercent, relicSource = value, source break end
         end
@@ -4725,7 +4730,11 @@ local function expeditionGetPrehistoricMeters(island, relic, health, maximum)
         if value then relicPercent, relicSource = value, source end
     end
     local pressurePercent, pressureSource
-    for _, instance in ipairs({island, island and expeditionFind(island, {"Core"}, true)}) do
+    local pressureCandidates = {}
+    local pressureCore = island and expeditionFind(island, {"Core"}, true)
+    if island then table.insert(pressureCandidates, island) end
+    if pressureCore then table.insert(pressureCandidates, pressureCore) end
+    for _, instance in ipairs(pressureCandidates) do
         local value, source = expeditionAttributePercent(instance, {"pressure", "heat", "erupt"})
         if value then pressurePercent, pressureSource = value, source break end
     end
@@ -4788,6 +4797,18 @@ local function expeditionScanPrehistoricEvent()
         data.ActiveVents = 0
         data.TotalVents = 0
         data.LivingGolems = 0
+        data.FreeGolems = 0
+        data.Vents = {}
+        data.Golems = {}
+        data.Relic = nil
+        data.RelicHealth = nil
+        data.RelicMaxHealth = nil
+        data.RelicPercent = nil
+        data.PressurePercent = nil
+        data.RelicMeterSource = nil
+        data.PressureMeterSource = nil
+        data.ContainedGolems = 0
+        data.GolemCagePosition = nil
         data.LastReason = "Prehistoric Island is not streamed"
         return data
     end
@@ -4906,7 +4927,8 @@ local function expeditionGetPrehistoricEventReport()
         "Contained Golems: " .. tostring(data.ContainedGolems or 0),
         "Golem cage position: " .. tostring(data.GolemCagePosition),
         "Relic health: " .. tostring(health or "Unknown") .. " / " .. tostring(maximum or "Unknown"),
-        "Relic health percent: " .. tostring(percent and (percent .. "%") or "Unknown"),
+        "Relic health percent: " .. tostring(data.RelicPercent and (math.floor(data.RelicPercent) .. "%") or (percent and (percent .. "%") or "Unknown")),
+        "Pressure percent: " .. tostring(data.PressurePercent and (math.floor(data.PressurePercent) .. "%") or "Unknown"),
         "Participant: " .. tostring(player:GetAttribute("PrehistoricIslandParticipant")),
         "Dragon Egg prompt: " .. tostring(expeditionFindDragonEggPrompt(Expedition.PrehistoricIsland) ~= nil),
         "Visible Dinosaur Bones: " .. tostring(#expeditionFindDinosaurBones()),
