@@ -98,7 +98,7 @@ local LoadTitle = Instance.new("TextLabel", LoadFrame)
 LoadTitle.Size = UDim2.new(1, 0, 0, 40)
 LoadTitle.Position = UDim2.new(0, 0, 0, 12)
 LoadTitle.BackgroundTransparency = 1
-LoadTitle.Text = "DIVINE HUB v3"
+LoadTitle.Text = "DIVINE HUB v4"
 LoadTitle.TextColor3 = Color3.fromRGB(0, 255, 0)
 LoadTitle.Font = Enum.Font.GothamBold
 LoadTitle.TextSize = 22
@@ -118,7 +118,7 @@ local LoadStatus = Instance.new("TextLabel", LoadFrame)
 LoadStatus.Size = UDim2.new(1, 0, 0, 20)
 LoadStatus.Position = UDim2.new(0, 0, 0, 90)
 LoadStatus.BackgroundTransparency = 1
-LoadStatus.Text = "Carregando motores otimizados Divine v3..."
+LoadStatus.Text = "Carregando SapãoLib 5.0 e motores Divine V4..."
 LoadStatus.TextColor3 = Color3.fromRGB(0, 255, 120)
 LoadStatus.Font = Enum.Font.SourceSansBold
 LoadStatus.TextSize = 14
@@ -139,7 +139,7 @@ local DevLib = {
     Notify = function(self, cfg)
         pcall(function()
             g.StarterGui:SetCore("SendNotification", {
-                Title = cfg.Title or "Divine Hub v3",
+                Title = cfg.Title or "Divine Hub v4",
                 Text = cfg.Content or "",
                 Duration = cfg.Duration or 3
             })
