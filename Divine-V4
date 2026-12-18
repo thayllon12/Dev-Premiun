@@ -800,9 +800,9 @@ g.ConfigDragBtn.TextColor3 = SapaoWindow.Colors.White
 g.ConfigDragBtn.Font = Enum.Font.GothamBold
 g.ConfigDragBtn.TextSize = 8
 g.ConfigDragBtn.Parent = g.ConfigFrame
-cornerConfig = Instance.new("UICorner")
-cornerConfig.CornerRadius = UDim.new(0, 5)
-cornerConfig.Parent = g.ConfigDragBtn
+local configDragCorner = Instance.new("UICorner")
+configDragCorner.CornerRadius = UDim.new(0, 5)
+configDragCorner.Parent = g.ConfigDragBtn
 g.ConfigDragBtn.Activated:Connect(function()
     g.DragConfigEnabled = not g.DragConfigEnabled
     g.MenuFrame.Draggable = g.DragConfigEnabled
@@ -828,7 +828,6 @@ g.ConfigCloseBtn.MouseButton1Click:Connect(function()
 end)
 
 g.ConfigBtn.MouseButton1Click:Connect(function()
-    pcall(function() g.uiClickSound:Play() end)
     if g.ConfigFrame.Visible then
         SapaoWindow:SelectTab("Main")
     else
