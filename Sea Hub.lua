@@ -3375,6 +3375,7 @@ local Expedition = {
     LastItemValueQuery = 0,
     ItemQuantities = {},
     ItemValuesAt = 0,
+    ItemValueConnection = nil,
     InventorySource = "Not read",
     InventoryReadable = {},
     PendingLoot = {},
@@ -3435,6 +3436,7 @@ Config.PrehistoricMonitor = true
 Config.PrehistoricAutoEgg = false
 Config.PrehistoricAutoBones = false
 Config.PrehistoricAutoGolemCombat = false
+Config.PrehistoricGolemWeaponName = "Cursed Dual Katana"
 Config.PrehistoricPromptDistance = 12
 Config.PrehistoricLootCooldown = 1.5
 Config.ExpeditionRefresh = 0.75
@@ -3930,6 +3932,7 @@ local function expeditionFindItemRemote(groupName, remoteName)
 end
 
 local function expeditionReadItemValues(force)
+    expeditionConnectItemValueUpdates()
     local now = expeditionNow()
     if not force and now - Expedition.LastItemValueQuery < 2 then
         return Expedition.ItemValuesAt > 0
@@ -3955,6 +3958,41 @@ local function expeditionReadItemValues(force)
     Expedition.ItemQuantities = quantities
     Expedition.ItemValuesAt = now
     Expedition.InventorySource = "ItemReplicationService"
+    return true
+end
+
+local function expeditionConnectItemValueUpdates()
+    if Expedition.ItemValueConnection then
+        local connected = false
+        pcall(function() connected = Expedition.ItemValueConnection.Connected end)
+        if connected then return true end
+        Expedition.ItemValueConnection = nil
+    end
+    local remote = expeditionFindItemRemote("RE", "OnItemValueChanged")
+    if not remote or not remote:IsA("RemoteEvent") then return false end
+    local ok, connection = pcall(function()
+        return remote.OnClientEvent:Connect(function(items)
+            if not State.Running or type(items) ~= "table" then return end
+            for _, item in pairs(items) do
+                if type(item) == "table" and item.Key == "Quantity" then
+                    local id = tonumber(item.ItemId)
+                    if id then Expedition.ItemQuantities[id] = tonumber(item.Value) or 0 end
+                end
+            end
+            for name, ids in pairs(EXPEDITION_ITEM_IDS) do
+                local total = 0
+                for _, id in ipairs(ids) do total += Expedition.ItemQuantities[id] or 0 end
+                Expedition.Materials[name] = total
+                Expedition.InventoryReadable[name] = true
+            end
+            Expedition.ItemValuesAt = expeditionNow()
+            Expedition.InventorySource = "ItemReplicationService push"
+            Expedition.LastMaterialError = nil
+        end)
+    end)
+    if not ok or not connection then return false end
+    Expedition.ItemValueConnection = connection
+    table.insert(State.Connections, connection)
     return true
 end
 
@@ -9011,7 +9049,7 @@ local SeaEventRuntime = {
             PreferredRange = 85,
             MaxRange = 900,
             Weapon = "Melee",
-            Skill = true,
+            Skill = false,
             Dodge = false,
             Focus = "Root",
             Height = 55,
@@ -9361,14 +9399,14 @@ local function seaEngineGetKindFromModel(model)
     if not model or not model:IsA("Model") then return nil end
     local isBeast = model.Parent and model.Parent.Name == "SeaBeasts"
     local kind = Core:SeaEventKind(model, isBeast)
-    if not kind then
-        local lower = string.lower(model.Name)
+    local lower = string.lower(model.Name)
+    if lower:find("lava golem", 1, true) then
+        kind = "Lava Golem"
+    elseif not kind then
         if lower:find("ghost", 1, true) or lower:find("haunted", 1, true) then
             kind = "Ghost Ship"
         elseif lower:find("leviathan", 1, true) then
             kind = "Leviathan"
-        elseif lower:find("lava golem", 1, true) then
-            kind = "Lava Golem"
         end
     end
     if kind == "Ship" and Core:IsGhostShip(model) then kind = "Ghost Ship" end
@@ -9930,6 +9968,11 @@ local function seaEngineGetCombatPosition(target)
 end
 
 local function seaEngineGetWeaponForTarget(target)
+    if target and target.Kind == "Lava Golem" then
+        local preferred = Config.PrehistoricGolemWeaponName
+        local exact = preferred and preferred ~= "Any" and Core:GetTool(preferred)
+        if exact then return exact, getToolCategory(exact) end
+    end
     local profile = seaEngineGetProfile(target)
     local wanted = Config.SeaEventEngineUseProfileWeapons and profile.Weapon or Config.Weapon
     local previous = Config.Weapon
@@ -12977,10 +13020,18 @@ local function expeditionBuildPrehistoricUI()
     })
     section:AddToggle("Expedition Prehistoric GolemCombat", {
         Title = "Auto combat Lava Golems",
-        Description = "Adds living Lava Golems to Sea Event Engine targeting while the Prehistoric event is active. Requires Sea Event Engine autopilot.",
+        Description = "Adds living Lava Golems to Sea Event Engine targeting while the Prehistoric event is active. Uses M1 only and requires Sea Event Engine autopilot.",
         Icon = "swords",
         Default = false,
         Callback = function(value) Config.PrehistoricAutoGolemCombat = value end
+    })
+    section:AddDropdown("Expedition Prehistoric GolemWeapon", {
+        Title = "Lava Golem M1 weapon",
+        Description = "Preferred carried weapon for Lava Golem M1. Falls back to the configured melee weapon if unavailable.",
+        Icon = "swords",
+        Values = {"Cursed Dual Katana", "Hallow Scythe", "Any"},
+        Default = "Cursed Dual Katana",
+        Callback = function(value) Config.PrehistoricGolemWeaponName = value end
     })
     section:AddToggle("Expedition Prehistoric AutoStart", {
         Title = "Auto start relic event",
