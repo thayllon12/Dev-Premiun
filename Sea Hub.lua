@@ -4517,6 +4517,533 @@ local function expeditionSetEnabled(value)
     if not value then expeditionStopAllJobs() end
 end
 
+
+local LeviathanHunt = {
+    Version = "1.0.0",
+    Enabled = true,
+    State = "Searching",
+    StateReason = "Waiting for Leviathan intelligence",
+    StateAt = expeditionNow(),
+    LastScan = 0,
+    LastAlert = 0,
+    LastModel = nil,
+    LastHealth = nil,
+    LastHealthAt = 0,
+    HealthTrend = "Unknown",
+    HealthDelta = 0,
+    BestSegment = nil,
+    BestSegmentAt = 0,
+    SegmentSnapshot = {},
+    ModelSnapshot = {},
+    History = {},
+    HistoryLimit = 80,
+    Counters = {
+        Scans = 0,
+        StateChanges = 0,
+        ModelAppearances = 0,
+        ModelDisappears = 0,
+        SegmentChanges = 0,
+        HealthSamples = 0,
+        Alerts = 0,
+        Locks = 0
+    },
+    Snapshot = {
+        Frozen = false,
+        Gate = false,
+        Heart = false,
+        SpyCode = nil,
+        ModelCount = 0,
+        ActiveSegments = 0,
+        TotalSegments = 0,
+        Boat = false,
+        BoatHealth = nil,
+        PlayerDistance = nil
+    }
+}
+
+Config.LeviathanHuntIntel = true
+Config.LeviathanHuntAlerts = true
+Config.LeviathanHuntAutoLock = false
+Config.LeviathanHuntSegmentTracking = true
+Config.LeviathanHuntScanRate = 1
+Config.LeviathanHuntAlertCooldown = 15
+Config.LeviathanHuntSegmentLock = 3
+Config.LeviathanHuntMaxLockDistance = 1800
+
+function LeviathanHunt:Record(category, detail)
+    local item = {
+        Time = expeditionNow(),
+        Category = tostring(category),
+        Detail = tostring(detail)
+    }
+    table.insert(self.History, item)
+    while #self.History > self.HistoryLimit do
+        table.remove(self.History, 1)
+    end
+    Expedition.LastAction = item.Category .. ": " .. item.Detail
+end
+
+function LeviathanHunt:SetState(state, reason)
+    reason = tostring(reason or "")
+    if self.State == state then
+        self.StateReason = reason
+        return false
+    end
+    local previous = self.State
+    self.State = state
+    self.StateReason = reason
+    self.StateAt = expeditionNow()
+    self.Counters.StateChanges += 1
+    self:Record("State", previous .. " -> " .. state .. " | " .. reason)
+    return true
+end
+
+function LeviathanHunt:Alert(title, message)
+    if not Config.LeviathanHuntAlerts then return false end
+    local now = expeditionNow()
+    if now - self.LastAlert < Config.LeviathanHuntAlertCooldown then return false end
+    self.LastAlert = now
+    self.Counters.Alerts += 1
+    GodLib:NotifyInfo(title, message, 6)
+    return true
+end
+
+function LeviathanHunt:GetRoot(model)
+    if not model then return nil end
+    return model:FindFirstChild("HumanoidRootPart")
+        or model:FindFirstChild("Head")
+        or model.PrimaryPart
+        or model:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function LeviathanHunt:GetModelHealth(model)
+    if not model then return nil end
+    local health = healthOf(model)
+    if type(health) == "number" then return health end
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    if humanoid then return humanoid.Health end
+    return nil
+end
+
+function LeviathanHunt:GetNearestModel(models, playerPosition)
+    local selected
+    local selectedDistance = math.huge
+    for _, model in ipairs(models) do
+        local root = self:GetRoot(model)
+        if root and root.Parent then
+            local distance = expeditionDistance(root.Position, playerPosition)
+            if distance < selectedDistance then
+                selected = model
+                selectedDistance = distance
+            end
+        end
+    end
+    return selected, selectedDistance
+end
+
+function LeviathanHunt:BuildSegmentSnapshot(model, playerPosition)
+    local snapshot = {}
+    local active = 0
+    local parts = expeditionGetLeviathanParts(model)
+    for _, item in ipairs(parts) do
+        local root = item.Root
+        if root and root.Parent then
+            local distance = playerPosition and expeditionDistance(root.Position, playerPosition) or math.huge
+            local health = item.Health
+            local enabled = item.HealthEnabled == true
+            if enabled then active += 1 end
+            table.insert(snapshot, {
+                Model = item.Model,
+                Root = root,
+                Name = item.Name,
+                Health = health,
+                HealthEnabled = enabled,
+                Distance = distance,
+                Alive = health == nil or health > 0
+            })
+        end
+    end
+    table.sort(snapshot, function(a, b)
+        if a.HealthEnabled ~= b.HealthEnabled then return a.HealthEnabled end
+        local aHealth = a.Health or math.huge
+        local bHealth = b.Health or math.huge
+        if aHealth ~= bHealth then return aHealth < bHealth end
+        return a.Distance < b.Distance
+    end)
+    return snapshot, active, #snapshot
+end
+
+function LeviathanHunt:ChooseSegment(snapshot)
+    local now = expeditionNow()
+    local current = self.BestSegment
+    if current and current.Root and current.Root.Parent and now - self.BestSegmentAt < Config.LeviathanHuntSegmentLock then
+        for _, item in ipairs(snapshot) do
+            if item.Root == current.Root and item.HealthEnabled and item.Alive then
+                return item
+            end
+        end
+    end
+    local best
+    local bestScore = math.huge
+    for _, item in ipairs(snapshot) do
+        if item.Root and item.Root.Parent and item.HealthEnabled and item.Alive then
+            local score = item.Distance
+            if item.Health then score += math.min(item.Health, 100000) * 0.001 end
+            if score < bestScore then
+                best = item
+                bestScore = score
+            end
+        end
+    end
+    if best and (not current or current.Root ~= best.Root) then
+        self.Counters.SegmentChanges += 1
+        self:Record("Segment", "Priority changed to " .. best.Name)
+    end
+    if best then
+        self.BestSegment = best
+        self.BestSegmentAt = now
+    elseif current and (not current.Root or not current.Root.Parent) then
+        self.BestSegment = nil
+    end
+    return best
+end
+
+function LeviathanHunt:TrackHealth(model)
+    local health = self:GetModelHealth(model)
+    if health == nil then
+        self.HealthTrend = "Unknown"
+        return nil
+    end
+    local delta = self.LastHealth and health - self.LastHealth or 0
+    self.HealthDelta = delta
+    self.HealthTrend = delta < -0.01 and "Decreasing"
+        or (delta > 0.01 and "Increasing" or "Stable")
+    self.LastHealth = health
+    self.LastHealthAt = expeditionNow()
+    self.Counters.HealthSamples += 1
+    return health
+end
+
+function LeviathanHunt:GetSpyStage()
+    local code = Expedition.SpyCode
+    if code == 5 then return "Leviathan reported" end
+    if code == 4 then return "Spy stage 3" end
+    if code == 3 then return "Spy stage 2" end
+    if code == 2 then return "Spy stage 1" end
+    if code == 1 then return "Spy cooldown" end
+    return "No spy data"
+end
+
+function LeviathanHunt:Evaluate(snapshot)
+    local modelCount = snapshot.ModelCount or 0
+    if modelCount > 0 then
+        if snapshot.ActiveSegments > 0 then
+            return "Segment Combat", snapshot.ActiveSegments .. " active segment(s)"
+        end
+        return "Leviathan Detected", "Model found; no active segment reported"
+    end
+    if snapshot.Frozen and snapshot.Gate and not snapshot.Heart then
+        return "Gate Phase", "Frozen Dimension and Leviathan Gate detected"
+    end
+    if snapshot.Frozen and snapshot.Heart then
+        return "Frozen Heart", "Frozen Heart object detected"
+    end
+    if snapshot.Frozen then
+        return "Frozen Dimension", "Frozen Dimension location detected"
+    end
+    if snapshot.SpyCode == 5 then
+        return "Spy Confirmed", "Leviathan Spy reports that it is out there"
+    end
+    if snapshot.SpyCode and snapshot.SpyCode >= 2 then
+        return "Spy Progress", self:GetSpyStage()
+    end
+    return "Searching", "No Leviathan encounter currently detected"
+end
+
+function LeviathanHunt:Scan(force)
+    if not self.Enabled or not Config.LeviathanHuntIntel then return false end
+    local now = expeditionNow()
+    if not force and now - self.LastScan < Config.LeviathanHuntScanRate then return false end
+    self.LastScan = now
+    self.Counters.Scans += 1
+    local root = expeditionPlayerRoot()
+    local playerPosition = root and root.Position or nil
+    local models = expeditionGetLeviathanModels()
+    local model, distance = self:GetNearestModel(models, playerPosition)
+    local gate = expeditionFindFrozenGate()
+    local heart = expeditionFindFrozenHeartObject()
+    local boat = Core:FindPlayerBoat()
+    local boatHealth = boat and Core:GetBoatHealth(boat) or nil
+    local frozen = Expedition.Frozen == true or expeditionFindFrozenLocation() ~= nil
+    local segmentSnapshot, activeSegments, totalSegments = {}, 0, 0
+    if model and Config.LeviathanHuntSegmentTracking then
+        segmentSnapshot, activeSegments, totalSegments = self:BuildSegmentSnapshot(model, playerPosition)
+    end
+    local previousModel = self.LastModel
+    if model ~= previousModel then
+        if model then
+            self.Counters.ModelAppearances += 1
+            self:Record("Encounter", "Leviathan model detected: " .. model.Name)
+            self:Alert("Leviathan detected", "A Leviathan model appeared in SeaBeasts.")
+        elseif previousModel then
+            self.Counters.ModelDisappears += 1
+            self:Record("Encounter", "Leviathan model disappeared")
+            self:Alert("Leviathan lost", "The tracked Leviathan model is no longer present.")
+        end
+        self.LastModel = model
+        self.LastHealth = nil
+        self.BestSegment = nil
+    end
+    if model then self:TrackHealth(model) end
+    local nextSnapshot = {
+        Frozen = frozen,
+        Gate = gate ~= nil,
+        Heart = heart ~= nil,
+        SpyCode = Expedition.SpyCode,
+        ModelCount = #models,
+        ActiveSegments = activeSegments,
+        TotalSegments = totalSegments,
+        Boat = boat ~= nil,
+        BoatHealth = boatHealth,
+        PlayerDistance = distance
+    }
+    self.Snapshot = nextSnapshot
+    self.ModelSnapshot = models
+    self.SegmentSnapshot = segmentSnapshot
+    local state, reason = self:Evaluate(nextSnapshot)
+    self:SetState(state, reason)
+    if model and Config.LeviathanHuntAutoLock and distance <= Config.LeviathanHuntMaxLockDistance then
+        local current = getCurrentTarget()
+        if not current or current.Kind ~= "Leviathan" or current.Model ~= model then
+            local position = Core:GetSeaEventSpot(model)
+            if position then
+                local target = {
+                    Model = model,
+                    Kind = "Leviathan",
+                    Position = position,
+                    Root = Core:GetSeaEventRoot(model),
+                    Distance = distance,
+                    Health = self:GetModelHealth(model)
+                }
+                State.Target = target
+                intelLockTarget(target, "leviathan-hunt-auto-lock")
+                self.Counters.Locks += 1
+            end
+        end
+    end
+    if model and Config.LeviathanSegmentTracking then
+        local selected = self:ChooseSegment(segmentSnapshot)
+        if selected and Config.LeviathanSegmentAssist then
+            expeditionRunLeviathanSegmentAssist()
+        end
+    end
+    return true
+end
+
+function LeviathanHunt:GetReport()
+    local snap = self.Snapshot
+    local model = self.LastModel
+    local selected = self.BestSegment
+    local age = self.StateAt > 0 and expeditionNow() - self.StateAt or 0
+    local lines = {
+        "Leviathan Hunt Intel v" .. self.Version,
+        "State: " .. self.State,
+        "Reason: " .. self.StateReason,
+        "State age: " .. tostring(math.floor(age)) .. "s",
+        "Frozen Dimension: " .. tostring(snap.Frozen),
+        "Gate: " .. tostring(snap.Gate),
+        "Frozen Heart: " .. tostring(snap.Heart),
+        "Spy: " .. self:GetSpyStage(),
+        "Spy code: " .. tostring(snap.SpyCode or "N/A"),
+        "Models: " .. tostring(snap.ModelCount),
+        "Tracked model: " .. tostring(model and model.Name or "None"),
+        "Distance: " .. tostring(snap.PlayerDistance and math.floor(snap.PlayerDistance) or "N/A"),
+        "Health: " .. tostring(self.LastHealth or "N/A"),
+        "Health trend: " .. self.HealthTrend,
+        "Health delta: " .. tostring(self.HealthDelta),
+        "Segments: " .. tostring(snap.ActiveSegments) .. "/" .. tostring(snap.TotalSegments),
+        "Priority segment: " .. tostring(selected and selected.Name or "None"),
+        "Boat: " .. tostring(snap.Boat),
+        "Boat health: " .. tostring(snap.BoatHealth or "N/A"),
+        "Scans: " .. tostring(self.Counters.Scans),
+        "State changes: " .. tostring(self.Counters.StateChanges),
+        "Model appearances: " .. tostring(self.Counters.ModelAppearances),
+        "Model disappearances: " .. tostring(self.Counters.ModelDisappears),
+        "Segment changes: " .. tostring(self.Counters.SegmentChanges),
+        "Health samples: " .. tostring(self.Counters.HealthSamples),
+        "Alerts: " .. tostring(self.Counters.Alerts),
+        "Auto lock: " .. tostring(Config.LeviathanHuntAutoLock),
+        "Segment assist: " .. tostring(Config.LeviathanSegmentAssist)
+    }
+    return table.concat(lines, "\n")
+end
+
+function LeviathanHunt:GetSegmentReport()
+    local lines = {"Leviathan segment intelligence"}
+    for index, item in ipairs(self.SegmentSnapshot) do
+        table.insert(lines, string.format(
+            "%02d. %s | enabled=%s | HP=%s | distance=%s | alive=%s",
+            index,
+            tostring(item.Name),
+            tostring(item.HealthEnabled),
+            tostring(item.Health or "N/A"),
+            item.Distance < math.huge and tostring(math.floor(item.Distance)) or "N/A",
+            tostring(item.Alive)
+        ))
+    end
+    return #lines > 1 and table.concat(lines, "\n") or "No Leviathan segments found"
+end
+
+function LeviathanHunt:GetHistory(limit)
+    local lines = {}
+    local start = math.max(1, #self.History - (tonumber(limit) or 25) + 1)
+    for index = start, #self.History do
+        local item = self.History[index]
+        table.insert(lines, string.format("[%.1f] %s: %s", item.Time, item.Category, item.Detail))
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No hunt history"
+end
+
+function LeviathanHunt:Reset()
+    self.LastModel = nil
+    self.LastHealth = nil
+    self.BestSegment = nil
+    self.SegmentSnapshot = {}
+    self.ModelSnapshot = {}
+    self.History = {}
+    self:SetState("Searching", "Manual reset")
+    self:Record("System", "Hunt intelligence reset")
+    return true
+end
+
+function LeviathanHunt:SetEnabled(value)
+    self.Enabled = value == true
+    if not self.Enabled then
+        self:SetState("Disabled", "Hunt intelligence disabled")
+    else
+        self:SetState("Searching", "Hunt intelligence enabled")
+    end
+    return self.Enabled
+end
+
+local function expeditionBuildLeviathanHuntUI()
+    local section = LeviathanTab:AddSection("Leviathan Hunt Intelligence")
+    section:AddToggle("Leviathan Hunt Intel", {
+        Title = "Enable hunt intelligence",
+        Description = "Tracks Leviathan discovery, Frozen Dimension stages, spy status, health and active segments.",
+        Icon = "radar",
+        Default = true,
+        Callback = function(value)
+            Config.LeviathanHuntIntel = value
+            LeviathanHunt:SetEnabled(value)
+        end
+    })
+    section:AddToggle("Leviathan Hunt Alerts", {
+        Title = "Encounter alerts",
+        Description = "Notifies when the Leviathan appears or disappears.",
+        Icon = "bell",
+        Default = true,
+        Callback = function(value) Config.LeviathanHuntAlerts = value end
+    })
+    section:AddToggle("Leviathan Hunt Auto Lock", {
+        Title = "Auto lock Leviathan",
+        Description = "Locks the detected Leviathan as the current target inside the configured distance.",
+        Icon = "target",
+        Default = false,
+        Callback = function(value) Config.LeviathanHuntAutoLock = value end
+    })
+    section:AddToggle("Leviathan Hunt Segment Tracking", {
+        Title = "Track active segments",
+        Description = "Builds a health-enabled segment snapshot and preserves the selected segment briefly to prevent target flicker.",
+        Icon = "scan",
+        Default = true,
+        Callback = function(value)
+            Config.LeviathanHuntSegmentTracking = value
+            if not value then
+                LeviathanHunt.BestSegment = nil
+                LeviathanHunt.SegmentSnapshot = {}
+            end
+        end
+    })
+    section:AddSlider("Leviathan Hunt Scan Rate", {
+        Title = "Intel scan interval",
+        Description = "Controls how often Leviathan world state is sampled.",
+        Icon = "timer",
+        Min = 0.5,
+        Max = 5,
+        Default = 1,
+        Suffix = " s",
+        Callback = function(value) Config.LeviathanHuntScanRate = value end
+    })
+    section:AddSlider("Leviathan Hunt Alert Cooldown", {
+        Title = "Alert cooldown",
+        Description = "Minimum time between hunt notifications.",
+        Icon = "bell-ring",
+        Min = 5,
+        Max = 60,
+        Default = 15,
+        Suffix = " s",
+        Callback = function(value) Config.LeviathanHuntAlertCooldown = value end
+    })
+    section:AddSlider("Leviathan Hunt Segment Lock", {
+        Title = "Segment lock duration",
+        Description = "Keeps a valid active segment selected to reduce target switching.",
+        Icon = "lock",
+        Min = 1,
+        Max = 12,
+        Default = 3,
+        Suffix = " s",
+        Callback = function(value) Config.LeviathanHuntSegmentLock = value end
+    })
+    section:AddSlider("Leviathan Hunt Max Distance", {
+        Title = "Auto-lock distance",
+        Description = "Maximum range for optional automatic target locking.",
+        Icon = "radius",
+        Min = 300,
+        Max = 6000,
+        Default = 1800,
+        Suffix = " studs",
+        Callback = function(value) Config.LeviathanHuntMaxLockDistance = value end
+    })
+    section:AddButton("Leviathan Hunt Report", {
+        Title = "Full hunt report",
+        Description = "Shows encounter phase, spy progression, model health, segments and boat readiness.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Hunt", LeviathanHunt:GetReport(), 10)
+        end
+    })
+    section:AddButton("Leviathan Segment Report", {
+        Title = "Active segment report",
+        Description = "Lists the current segment snapshot sorted by active state, health and distance.",
+        Icon = "list",
+        ButtonTitle = "Segments",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Segments", LeviathanHunt:GetSegmentReport(), 10)
+        end
+    })
+    section:AddButton("Leviathan Hunt History", {
+        Title = "Encounter timeline",
+        Description = "Displays recent hunt state changes and segment switches.",
+        Icon = "history",
+        ButtonTitle = "History",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Timeline", LeviathanHunt:GetHistory(20), 10)
+        end
+    })
+    section:AddButton("Leviathan Hunt Reset", {
+        Title = "Reset hunt intelligence",
+        Description = "Clears local tracking history and starts a fresh hunt session.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Reset",
+        Callback = function()
+            LeviathanHunt:Reset()
+            GodLib:NotifySuccess("Leviathan Hunt", "Local hunt intelligence reset.", 4)
+        end
+    })
+end
+
 local function expeditionRunFrozen()
     if not Config.ExpeditionEnabled or not Config.FrozenDimensionMonitor then return end
     if not expeditionAllowedForSea() then return end
@@ -4552,6 +5079,8 @@ local function expeditionUpdate()
     if not ok then expeditionError("Island scan", err) end
     ok, err = pcall(expeditionScanPrehistoric)
     if not ok then expeditionError("Prehistoric scan", err) end
+    ok, err = pcall(function() LeviathanHunt:Scan(false) end)
+    if not ok then expeditionError("Leviathan hunt intelligence", err) end
     if Config.FrozenSpyMonitor and now - Expedition.LastSpyQuery >= Config.FrozenSpyInterval then
         task.spawn(function() pcall(expeditionQuerySpy, false) end)
     end
@@ -11314,6 +11843,7 @@ local function expeditionBuildWorldUI()
 end
 
 expeditionBuildFrozenUI()
+expeditionBuildLeviathanHuntUI()
 expeditionBuildKitsuneUI()
 expeditionBuildPrehistoricUI()
 expeditionBuildWorldUI()
@@ -11341,6 +11871,7 @@ SettingsTab:AddButton("Unload Sea Hub", {
         Core:StopMovement()
         SeaNavigation:CancelAll("Sea Hub unloading")
         SeaEventPhaseDirector:SetEnabled(false)
+        LeviathanHunt:SetEnabled(false)
         stopSeaEventPilot()
         for name in pairs(Core.Jobs) do Core:StopJob(name) end
         for _, connection in ipairs(Core.Connections) do
