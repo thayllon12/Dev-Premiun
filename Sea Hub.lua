@@ -4043,6 +4043,10 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
         local deadline = expeditionNow() + 30
         while Core:IsActive(job) and expeditionNow() < deadline do
             if not expeditionIsAlive(object) then return end
+            if not expeditionCanMove() then
+                task.wait(0.25)
+                continue
+            end
             local position = expeditionPosition(object)
             local root = expeditionPlayerRoot()
             if not position or not root then return end
@@ -4295,6 +4299,19 @@ local function expeditionTradeEmbers()
     if not Expedition.KitsuneIsland then return false end
     local count = expeditionGetMaterialCount("Azure Ember")
     if count < Config.KitsuneEmberGoal then return false end
+    local shrine = Expedition.KitsuneShrine or expeditionFindKitsuneShrine(Expedition.KitsuneIsland)
+    if not shrine then return false end
+    local root = expeditionPlayerRoot()
+    if not root then return false end
+    local distance = expeditionDistance(root.Position, shrine.Position)
+    if distance > 18 then
+        if not Core.Jobs["ExpeditionKitsuneShrine"] then
+            expeditionStartMove("ExpeditionKitsuneShrine", function()
+                return expeditionFindKitsuneShrine(expeditionFindKitsuneIsland())
+            end, 8)
+        end
+        return false
+    end
     local now = expeditionNow()
     if now - Expedition.LastPrayer < Config.KitsunePrayerCooldown then return false end
     Expedition.LastPrayer = now
@@ -8625,6 +8642,7 @@ local SeaEventRuntime = {
         DespawnEvents = 0,
         CombatPauses = 0,
         NavigationPauses = 0,
+        ShipFlees = 0,
         LastEvent = "None"
     },
     Profiles = {
@@ -8771,6 +8789,8 @@ Config.SeaEventEngineTargetLock = true
 Config.SeaEventEngineUseFarScan = true
 Config.SeaEventEngineUseSpawnPoints = true
 Config.SeaEventEngineCircleWhenIdle = true
+Config.SeaEventEngineFleeShipRaids = true
+Config.SeaEventEngineFleeDistance = 1500
 Config.SeaEventEngineRespectSelectedKinds = true
 Config.SeaEventEngineUseProfileWeapons = true
 Config.SeaEventEngineShipSideSwitch = true
@@ -9928,6 +9948,7 @@ local function seaEngineGetSessionReport()
         "M1 actions: " .. tostring(session.M1Actions),
         "Zone changes: " .. tostring(session.ZoneChanges),
         "Combat pauses: " .. tostring(session.CombatPauses),
+        "Ship raid evasions: " .. tostring(session.ShipFlees or 0),
         "Last event: " .. tostring(session.LastEvent)
     }
     for kind, count in pairs(SeaEventRuntime.EventCounts) do
@@ -10868,6 +10889,22 @@ local function seaEngineCircleZone(boatStatus, job)
     return seaEngineDriveToward(point, boatStatus, job)
 end
 
+local function seaEngineGetShipFleeDestination(boatStatus, target)
+    if not boatStatus or not target or not target.Position then return nil end
+    local origin = boatStatus.Position
+        or (boatStatus.Seat and boatStatus.Seat.Position)
+        or seaEnginePlayerPosition()
+    if typeof(origin) ~= "Vector3" then return nil end
+    local away = Vector3.new(origin.X - target.Position.X, 0, origin.Z - target.Position.Z)
+    if away.Magnitude < 1 then
+        local look = boatStatus.Seat and boatStatus.Seat.CFrame.LookVector or Vector3.new(0, 0, -1)
+        away = Vector3.new(-look.X, 0, -look.Z)
+    end
+    if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
+    local distance = math.max(500, tonumber(Config.SeaEventEngineFleeDistance) or 1500)
+    return Vector3.new(origin.X, origin.Y, origin.Z) + away.Unit * distance
+end
+
 local function seaEngineCheckTerrorThreats()
     local target = seaEngineFindTarget("Terrorshark", 500)
     if target then
@@ -10952,6 +10989,17 @@ local function seaEngineRunAutomation(job)
     if target then
         seaEngineSetCurrentTarget(target, "Sea Event Engine target selection")
         seaEngineSetState("Selecting Target", target.Kind .. " / " .. target.Model.Name)
+        if (target.Kind == "Ship" or target.Kind == "Ghost Ship") and Config.SeaEventEngineFleeShipRaids then
+            local destination = seaEngineGetShipFleeDestination(boatStatus, target)
+            if destination then
+                SeaEventRuntime.Session.ShipFlees += 1
+                seaEngineSetState("Sailing to Zone", "Fleeing ship raid: " .. target.Model.Name)
+                seaOpRecord("Ship Raid Evasion", target.Model.Name,
+                    "Sailing away from ship raid; " .. tostring(math.floor(target.Distance)) .. " studs")
+                seaEngineDriveToward(destination, boatStatus, job)
+                return
+            end
+        end
         if target.Distance > Config.SeaEventEngineTargetRadius then
             seaEngineSetState("Sailing to Zone", "Target outside combat radius")
             seaEngineNavigateZone(boatStatus, target, job)
@@ -11237,6 +11285,23 @@ local function seaEngineBuildUI()
         Icon = "orbit",
         Default = true,
         Callback = function(value) Config.SeaEventEngineCircleWhenIdle = value end
+    })
+    main:AddToggle("SeaEngine FleeShips", {
+        Title = "Avoid ship raids",
+        Description = "Sails away from Pirate Brigades and Ghost Ships instead of engaging them.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineFleeShipRaids = value end
+    })
+    main:AddSlider("SeaEngine FleeDistance", {
+        Title = "Ship raid escape distance",
+        Description = "Distance of each escape leg away from the ship raid.",
+        Icon = "route",
+        Min = 500,
+        Max = 4000,
+        Default = 1500,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineFleeDistance = value end
     })
 
     local navigation = OperationsTab:AddSection("Advanced Boat Navigation")
