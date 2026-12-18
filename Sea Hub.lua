@@ -1132,7 +1132,31 @@ local LeviathanTab = Window:AddTab({Title = "Leviathan", Icon = "fish"})
 local KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
 local ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
 local OperationsTab = Window:AddTab({Title = "Sea Operations", Icon = "ship"})
+
 local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
+
+local function validateGodLibAPI()
+    local requiredLibraryMethods = {"NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
+    for _, methodName in ipairs(requiredLibraryMethods) do
+        assert(type(GodLib[methodName]) == "function", "GodLib incompatível: método " .. methodName .. " ausente")
+    end
+
+    local tabs = {SeaTab, LeviathanTab, KitsuneTab, ExpeditionTab, OperationsTab, SettingsTab}
+    local requiredTabMethods = {"AddTab", "AddSection", "AddParagraph", "AddLabel", "AddButton", "AddToggle", "AddSlider", "AddDropdown"}
+    for _, tab in ipairs(tabs) do
+        for _, methodName in ipairs(requiredTabMethods) do
+            assert(type(tab[methodName]) == "function", "GodLib incompatível: " .. tostring(tab._name) .. "." .. methodName .. " ausente")
+        end
+
+        local originalAddSection = tab.AddSection
+        tab.AddSection = function(self, title, ...)
+            originalAddSection(self, title, ...)
+            return self
+        end
+    end
+end
+
+validateGodLibAPI()
 
 local Config = {
     ESP = true,
