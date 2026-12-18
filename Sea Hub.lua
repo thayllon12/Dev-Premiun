@@ -3438,6 +3438,8 @@ Config.PrehistoricAutoEgg = false
 Config.PrehistoricAutoBones = false
 Config.PrehistoricAutoGolemCombat = false
 Config.PrehistoricAutoCloseVents = false
+Config.PrehistoricGolemContainment = false
+Config.PrehistoricGolemContainmentDistance = 45
 Config.PrehistoricGolemWeaponName = "Cursed Dual Katana"
 Config.PrehistoricVentWeaponCategory = "Gun"
 Config.PrehistoricVentKeys = {Z = true, X = true, C = true, V = false}
@@ -4700,6 +4702,8 @@ local function expeditionGetPrehistoricEventReport()
         "Active vents: " .. tostring(data.ActiveVents) .. " / " .. tostring(data.TotalVents),
         "Vents closed this session: " .. tostring(Expedition.Counters.VentsClosed or 0),
         "Living Lava Golems: " .. tostring(data.LivingGolems),
+        "Contained Golems: " .. tostring(data.ContainedGolems or 0),
+        "Golem cage position: " .. tostring(data.GolemCagePosition),
         "Relic health: " .. tostring(health or "Unknown") .. " / " .. tostring(maximum or "Unknown"),
         "Relic health percent: " .. tostring(percent and (percent .. "%") or "Unknown"),
         "Participant: " .. tostring(player:GetAttribute("PrehistoricIslandParticipant")),
@@ -5017,6 +5021,7 @@ local function expeditionStopAll()
     Config.PrehistoricAutoBones = false
     Config.PrehistoricAutoGolemCombat = false
     Config.PrehistoricAutoCloseVents = false
+    Config.PrehistoricGolemContainment = false
     Config.ExpeditionAutoStartPrehistoric = false
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
@@ -10478,6 +10483,118 @@ local function seaEngineGetPrehistoricVentTarget()
     return selected
 end
 
+local function seaEngineRestorePrehistoricGolem(model, memory)
+    memory = memory or (Expedition.Prehistoric.GolemMemory and Expedition.Prehistoric.GolemMemory[model])
+    if not memory then return false end
+    local humanoid = memory.Humanoid
+    local root = memory.Root
+    if humanoid and humanoid.Parent then
+        pcall(function()
+            humanoid.WalkSpeed = memory.WalkSpeed
+            humanoid.JumpPower = memory.JumpPower
+            humanoid.PlatformStand = memory.PlatformStand
+            humanoid.AutoRotate = memory.AutoRotate
+        end)
+    end
+    if root and root.Parent and memory.RootCFrame then
+        pcall(function()
+            root.CFrame = memory.RootCFrame
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+    if Expedition.Prehistoric.GolemMemory then
+        Expedition.Prehistoric.GolemMemory[model] = nil
+    end
+    return true
+end
+
+local function seaEngineRestorePrehistoricGolems()
+    local memory = Expedition.Prehistoric.GolemMemory
+    if not memory then return 0 end
+    local restored = 0
+    for model, state in pairs(memory) do
+        if seaEngineRestorePrehistoricGolem(model, state) then restored += 1 end
+    end
+    return restored
+end
+
+local function seaEngineUpdatePrehistoricGolemContainment()
+    local data = Expedition.Prehistoric
+    if not Config.PrehistoricGolemContainment or not data.Active or not data.Relic then
+        seaEngineRestorePrehistoricGolems()
+        return false
+    end
+    local relicPosition = expeditionPosition(data.Relic)
+    if not relicPosition then
+        seaEngineRestorePrehistoricGolems()
+        return false
+    end
+    local vents = data.Vents or {}
+    local volcanoPosition, count = Vector3.zero, 0
+    for _, vent in ipairs(vents) do
+        if vent.Position then
+            volcanoPosition += vent.Position
+            count += 1
+        end
+    end
+    if count > 0 then volcanoPosition /= count else volcanoPosition = relicPosition + Vector3.new(0, 0, -100) end
+    local away = Vector3.new(relicPosition.X - volcanoPosition.X, 0, relicPosition.Z - volcanoPosition.Z)
+    if away.Magnitude < 0.1 then away = Vector3.new(0, 0, 1) else away = away.Unit end
+    local cage = relicPosition + away * Config.PrehistoricGolemContainmentDistance + Vector3.new(0, 28, 0)
+    local memory = data.GolemMemory
+    if not memory then memory = setmetatable({}, {__mode = "k"}); data.GolemMemory = memory end
+    local currentTarget = SeaEventRuntime.CurrentTarget
+    local fighting = currentTarget and currentTarget.Kind == "Lava Golem" and currentTarget.Model or nil
+    local activeModels = {}
+    local index = 0
+    for _, model in ipairs(data.Golems or {}) do
+        if model and model.Parent then
+            activeModels[model] = true
+            if model == fighting then
+                seaEngineRestorePrehistoricGolem(model)
+            else
+                local humanoid = model:FindFirstChildOfClass("Humanoid")
+                local root = Core:GetSeaEventRoot(model)
+                if humanoid and root then
+                    local state = memory[model]
+                    if not state then
+                        state = {
+                            Humanoid = humanoid,
+                            Root = root,
+                            WalkSpeed = humanoid.WalkSpeed,
+                            JumpPower = humanoid.JumpPower,
+                            PlatformStand = humanoid.PlatformStand,
+                            AutoRotate = humanoid.AutoRotate,
+                            RootCFrame = root.CFrame
+                        }
+                        memory[model] = state
+                    end
+                    index += 1
+                    local angle = index * (math.pi * (3 - math.sqrt(5)))
+                    local destination = cage + Vector3.new(math.cos(angle) * 8, 0, math.sin(angle) * 8)
+                    pcall(function()
+                        humanoid.WalkSpeed = 0
+                        humanoid.JumpPower = 0
+                        humanoid.PlatformStand = true
+                        humanoid.AutoRotate = false
+                        root.CFrame = CFrame.new(destination)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                    end)
+                    state.LastCageDestination = destination
+                end
+            end
+        end
+    end
+    for model, state in pairs(memory) do
+        if not activeModels[model] then seaEngineRestorePrehistoricGolem(model, state) end
+    end
+    data.ContainedGolems = index
+    data.GolemCagePosition = cage
+    return index > 0
+end
+
 local function seaEngineGetPrehistoricGolemTarget()
     if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active then return nil end
     local playerPosition = seaEnginePlayerPosition()
@@ -11541,6 +11658,7 @@ local function seaEngineRunAutomation(job)
     local boatReady = seaEngineUpdateBoat(job)
     if not boatReady then return end
     local boatStatus = seaEngineGetBoatStatus()
+    seaEngineUpdatePrehistoricGolemContainment()
     local target = seaEngineChooseTarget()
     if target then
         seaEngineSetCurrentTarget(target, "Sea Event Engine target selection")
@@ -11617,6 +11735,7 @@ end
 
 local function seaEngineStopAutomation()
     Config.SeaEventEngineAutoPilot = false
+    seaEngineRestorePrehistoricGolems()
     if SeaEventRuntime.AutomationJob then
         Core:StopJob("SeaEventEngineFull")
         SeaEventRuntime.AutomationJob = nil
@@ -13255,6 +13374,23 @@ local function expeditionBuildPrehistoricUI()
         Icon = "target",
         Default = true,
         Callback = function(value) Config.PrehistoricVentM1Fallback = value end
+    })
+    section:AddToggle("Expedition Prehistoric GolemContainment", {
+        Title = "Keep Golems away from relic",
+        Description = "Holds non-target Lava Golems in a safe ring away from the relic while the event is active. Restores their movement when disabled.",
+        Icon = "shield",
+        Default = false,
+        Callback = function(value) Config.PrehistoricGolemContainment = value end
+    })
+    section:AddSlider("Expedition Prehistoric GolemDistance", {
+        Title = "Golem containment distance",
+        Description = "Distance of the holding ring from the relic, away from the volcano.",
+        Icon = "radius",
+        Min = 20,
+        Max = 100,
+        Default = 45,
+        Suffix = " studs",
+        Callback = function(value) Config.PrehistoricGolemContainmentDistance = value end
     })
     section:AddToggle("Expedition Prehistoric GolemCombat", {
         Title = "Auto combat Lava Golems",
