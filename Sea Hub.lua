@@ -9,7 +9,7 @@ if type(setfenv) ~= "function" then
     error("[SeaHub] Este executor não oferece setfenv; não é possível inicializar o ambiente isolado.")
 end
 setfenv(1, _SEA_HUB_ENV)
- GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/refs/heads/main/GodLib"
+ GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/167b7d7bc9bb088657fb10a5e3ff9a10c705119c/GodLib"
  Players = game:GetService("Players")
  RunService = game:GetService("RunService")
  Workspace = game:GetService("Workspace")
