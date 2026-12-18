@@ -729,10 +729,10 @@ g.TargetTab = SapaoWindow:CreateTab("Target", "rbxassetid://10734975692")
 g.MiscTab = SapaoWindow:CreateTab("Misc", "rbxassetid://10723424963")
 g.ConfigTab = SapaoWindow:CreateTab("Config", "rbxassetid://10734950309", true)
 
-SapaoWindow:CreateSection(g.MainTab, "MAIN CONTROLS")
-SapaoWindow:CreateSection(g.MovementTab, "MOVEMENT")
-SapaoWindow:CreateSection(g.TargetTab, "TARGET SELECTION")
-SapaoWindow:CreateSection(g.MiscTab, "MISCELLANEOUS")
+g.MainTab:CreateSection("MAIN CONTROLS")
+g.MovementTab:CreateSection("MOVEMENT")
+g.TargetTab:CreateSection("TARGET SELECTION")
+g.MiscTab:CreateSection("MISCELLANEOUS")
 g.ConfigFrame = g.ConfigTab.Page
 g.ConfigScroll = g.ConfigTab.Content
 g.ConfigFrame.Visible = false
@@ -754,7 +754,7 @@ g.AddBtn = function(parent, text, pos)
     elseif text == "Rejoin / Fix 🛠️" or text == "Misc" or text == "To Island 🏝️" then
         tab = g.MiscTab
     end
-    local button = SapaoWindow:CreateButton(tab, text, function()
+    local button = tab:CreateButton(text, function()
         pcall(function() g.uiClickSound:Play() end)
     end)
     return button
