@@ -172,6 +172,16 @@ function SapaoLib:CreateWindow(options)
         self.Root.Visible = value == true
     end
 
+    function window:Destroy()
+        if self.Root then self.Root:Destroy() end
+        self.Tabs = {}
+        self.CurrentTab = nil
+    end
+
+    function window:GetTab(name)
+        return self.Tabs[name]
+    end
+
     function window:SelectTab(name)
         local selected = self.Tabs[name]
         if not selected then return false end
@@ -267,6 +277,31 @@ function SapaoLib:CreateWindow(options)
             Content = content
         }
         self.Tabs[name] = tab
+
+        function tab:CreateSection(text)
+            return window:CreateSection(self, text)
+        end
+        function tab:CreateLabel(text, description)
+            return window:CreateLabel(self, text, description)
+        end
+        function tab:CreateButton(text, callback)
+            return window:CreateButton(self, text, callback)
+        end
+        function tab:CreateToggle(text, default, callback)
+            return window:CreateToggle(self, text, default, callback)
+        end
+        function tab:CreateSlider(text, minimum, maximum, default, callback)
+            return window:CreateSlider(self, text, minimum, maximum, default, callback)
+        end
+        function tab:CreateDropdown(text, optionsList, default, callback)
+            return window:CreateDropdown(self, text, optionsList, default, callback)
+        end
+        function tab:CreatePlayerDropdown(text, callback)
+            return window:CreatePlayerDropdown(self, text, callback)
+        end
+        function tab:CreateMultiDropdown(text, optionsList, defaults, callback)
+            return window:CreateMultiDropdown(self, text, optionsList, defaults, callback)
+        end
 
         tabButton.Activated:Connect(function()
             self:SelectTab(name)
