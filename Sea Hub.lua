@@ -4150,16 +4150,18 @@ local function expeditionFindAllEmbers()
     local result = {}
     local seen = {}
     local attached = expeditionFindAttachedEmber()
-    if attached and not seen[attached] then
-        seen[attached] = true
-        table.insert(result, attached)
-    end
+    Expedition.AttachedEmber = attached
     local template = expeditionGetEmberTemplate()
     local templatePart = expeditionGetEmberPart(template)
+    if templatePart and templatePart.Position.Y > 0 and not seen[templatePart] then
+        seen[templatePart] = true
+        table.insert(result, templatePart)
+    end
     for _, object in ipairs(Workspace:GetDescendants()) do
         local name = string.lower(object.Name)
         if object:IsA("BasePart") and object ~= templatePart
             and (not template or not object:IsDescendantOf(template))
+            and (not attached or not object:IsDescendantOf(attached))
             and (name == "azureember" or name == "azure ember" or name == "ember") then
             if not seen[object] then
                 seen[object] = true
@@ -8613,6 +8615,7 @@ local SeaEventRuntime = {
     EventCounts = {},
     KindCounts = {},
     SeenModels = setmetatable({}, {__mode = "k"}),
+    FledShipModels = setmetatable({}, {__mode = "k"}),
     SpawnTimes = setmetatable({}, {__mode = "k"}),
     TargetHealth = setmetatable({}, {__mode = "k"}),
     AnimationConnections = setmetatable({}, {__mode = "k"}),
@@ -10992,10 +10995,13 @@ local function seaEngineRunAutomation(job)
         if (target.Kind == "Ship" or target.Kind == "Ghost Ship") and Config.SeaEventEngineFleeShipRaids then
             local destination = seaEngineGetShipFleeDestination(boatStatus, target)
             if destination then
-                SeaEventRuntime.Session.ShipFlees += 1
+                if not SeaEventRuntime.FledShipModels[target.Model] then
+                    SeaEventRuntime.FledShipModels[target.Model] = true
+                    SeaEventRuntime.Session.ShipFlees += 1
+                    seaOpRecord("Ship Raid Evasion", target.Model.Name,
+                        "Sailing away from ship raid; " .. tostring(math.floor(target.Distance)) .. " studs")
+                end
                 seaEngineSetState("Sailing to Zone", "Fleeing ship raid: " .. target.Model.Name)
-                seaOpRecord("Ship Raid Evasion", target.Model.Name,
-                    "Sailing away from ship raid; " .. tostring(math.floor(target.Distance)) .. " studs")
                 seaEngineDriveToward(destination, boatStatus, job)
                 return
             end
