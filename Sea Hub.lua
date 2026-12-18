@@ -1101,9 +1101,8 @@ end)
 table.insert(Core.Connections, Core.Heartbeat)
 
 local playerGui = player:WaitForChild("PlayerGui")
-local env = (getgenv and getgenv()) or _G
-if env.SeaHubLoaded then return end
-env.SeaHubLoaded = true
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if env.SeaHubLoaded == "SeaHub-2026-12-18" then return end
 
 local function loadGodLib()
     local ok, source = pcall(function() return game:HttpGet(GODLIB_URL) end)
@@ -14521,4 +14520,5 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     end
 end))
 
+env.SeaHubLoaded = "SeaHub-2026-12-18"
 GodLib:NotifySuccess("Sea Hub", "Carregado com GodLib " .. tostring(GodLib:GetVersion()), 5)
