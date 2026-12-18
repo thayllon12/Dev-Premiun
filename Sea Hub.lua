@@ -481,7 +481,8 @@ Core.SeaEvent = {
         Ship = true,
         Shark = true,
         Terrorshark = true,
-        Piranha = true
+        Piranha = true,
+        Leviathan = true
     },
     MaxScanDistance = 2000,
     ThreatDistance = 300,
@@ -759,7 +760,7 @@ function Core:WatchSeaBeastAnimations()
                     local distance = (beastRoot.Position - playerRoot.Position).Magnitude
                     if distance > 1500 then return end
                     local target = self.SeaEvent.SeaBeastDodgeTracks
-                    target[track] = now + (track.Length * multiplier) + 0.3
+                    target[track] = os.clock() + (track.Length * multiplier) + 0.3
                     local offset = (playerRoot.Position - beastRoot.Position) * Vector3.new(1, 0, 1)
                     local side = offset.Magnitude > 1
                         and Vector3.new(-offset.Z, 0, offset.X).Unit
@@ -1020,7 +1021,7 @@ SeaTab:AddSlider("Sea Event Scan Distance", {
     Suffix = " studs",
     Callback = function(value) Core.SeaEvent.MaxScanDistance = value end
 })
-for _, eventName in ipairs({"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha"}) do
+for _, eventName in ipairs({"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"}) do
     SeaTab:AddToggle("Sea Event " .. eventName, {
         Title = "Detectar " .. eventName,
         Description = "Inclui este tipo na seleção de alvos marítimos.",
