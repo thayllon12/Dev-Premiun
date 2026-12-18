@@ -713,19 +713,26 @@ local SapaoWindow = SapaoLib:CreateWindow({
     Name = "Divine V4",
     Title = "DIVINE HUB  |  V4",
     Parent = g.Gui,
-    Size = UDim2.fromOffset(490, 330),
-    Visible = false
+    Size = UDim2.fromOffset(460, 310),
+    Visible = false,
+    Version = "V4",
+    Icon = "rbxassetid://75330746621779"
 })
 
 g.SapaoWindow = SapaoWindow
 g.MenuFrame = SapaoWindow.Root
 g.MenuFrame.Draggable = false
 
-g.MainTab = SapaoWindow:CreateTab("Main")
-g.MovementTab = SapaoWindow:CreateTab("Movement")
-g.TargetTab = SapaoWindow:CreateTab("Target")
-g.MiscTab = SapaoWindow:CreateTab("Misc")
-g.ConfigTab = SapaoWindow:CreateTab("Config", nil, true)
+g.MainTab = SapaoWindow:CreateTab("Main", "rbxassetid://10723407389")
+g.MovementTab = SapaoWindow:CreateTab("Movement", "rbxassetid://10723425539")
+g.TargetTab = SapaoWindow:CreateTab("Target", "rbxassetid://10734975692")
+g.MiscTab = SapaoWindow:CreateTab("Misc", "rbxassetid://10723424963")
+g.ConfigTab = SapaoWindow:CreateTab("Config", "rbxassetid://10734950309", true)
+
+SapaoWindow:CreateSection(g.MainTab, "MAIN CONTROLS")
+SapaoWindow:CreateSection(g.MovementTab, "MOVEMENT")
+SapaoWindow:CreateSection(g.TargetTab, "TARGET SELECTION")
+SapaoWindow:CreateSection(g.MiscTab, "MISCELLANEOUS")
 g.ConfigFrame = g.ConfigTab.Page
 g.ConfigScroll = g.ConfigTab.Content
 g.ConfigFrame.Visible = false
@@ -983,7 +990,7 @@ g.criarBotaoModo(g.KillModoFrame,"Orbita",UDim2.new(0,0,0,0),function() g.ORBIT_
 g.criarBotaoModo(g.KillModoFrame,"Wazure",UDim2.new(0,130,0,0),function() g.ORBIT_MODE_KILL = 2 end)
 g.criarBotaoModo(g.KillModoFrame,"Estrela",UDim2.new(0,260,0,0),function() g.ORBIT_MODE_KILL = 3 end)
 
-g.SelectedLabel = Instance.new("TextLabel", g.MainTab.Content)
+g.SelectedLabel = Instance.new("TextLabel", g.TargetTab.Content)
 g.SelectedLabel.Size = UDim2.new(1,-5,0,25)
 g.SelectedLabel.LayoutOrder = 1000
 g.SelectedLabel.BackgroundTransparency = 1
