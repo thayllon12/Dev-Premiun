@@ -1,14 +1,20 @@
-local GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/refs/heads/main/GodLib"
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local player = Players.LocalPlayer
+local _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _G
+local _SEA_HUB_ENV = setmetatable({}, {__index = _SEA_HUB_BACKING})
+if type(setfenv) ~= "function" then
+    error("[SeaHub] Este executor não oferece setfenv; não é possível inicializar o ambiente isolado.")
+end
+setfenv(1, _SEA_HUB_ENV)
+ GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/refs/heads/main/GodLib"
+ Players = game:GetService("Players")
+ RunService = game:GetService("RunService")
+ Workspace = game:GetService("Workspace")
+ player = Players.LocalPlayer
 
-local TweenService = game:GetService("TweenService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local HttpService = game:GetService("HttpService")
+ TweenService = game:GetService("TweenService")
+ ReplicatedStorage = game:GetService("ReplicatedStorage")
+ HttpService = game:GetService("HttpService")
 
-local Core = {
+ Core = {
     Version = "0.2.0-part1",
     Cache = {},
     Tasks = {},
@@ -21,18 +27,18 @@ local Core = {
     Alive = true
 }
 
-local function traceback(err)
+ function traceback(err)
     return debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)
 end
 
-local SEA_HUB_DEBUG_STAGE = "Inicialização"
-local SEA_HUB_DEBUG_CONNECTIONS = {}
+ SEA_HUB_DEBUG_STAGE = "Inicialização"
+ SEA_HUB_DEBUG_CONNECTIONS = {}
 
-local function seaHubDebug(message)
+ function seaHubDebug(message)
     print("[SeaHub DEBUG][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
 end
 
-local function seaHubTraceback(err)
+ function seaHubTraceback(err)
     local trace = traceback(err)
     warn("[SeaHub ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(trace))
     return trace
@@ -1159,11 +1165,11 @@ Core.Heartbeat = RunService.Heartbeat:Connect(function()
 end)
 table.insert(Core.Connections, Core.Heartbeat)
 
-local playerGui = player:WaitForChild("PlayerGui")
-local env = (type(getgenv) == "function" and getgenv()) or _G
+ playerGui = player:WaitForChild("PlayerGui")
+ env = (type(getgenv) == "function" and getgenv()) or _G
 if env.SeaHubLoaded == "SeaHub-2026-12-18" then return end
 
-local function loadGodLib()
+ function loadGodLib()
     SEA_HUB_DEBUG_STAGE = "Carregando GodLib"
     seaHubDebug("Iniciando download da biblioteca.")
     local ok, source = pcall(function() return game:HttpGet(GODLIB_URL) end)
@@ -1177,7 +1183,7 @@ local function loadGodLib()
 end
 
 SEA_HUB_DEBUG_STAGE = "Executando loadGodLib"
-local GodLib = loadGodLib()
+ GodLib = loadGodLib()
 seaHubDebug("GodLib carregada; versão=" .. tostring(GodLib.GetVersion and GodLib:GetVersion() or "indisponível"))
 Core:StartTerrorsharkWarningMonitor()
 Core.NotifyCallback = function(title, message)
@@ -1185,7 +1191,7 @@ Core.NotifyCallback = function(title, message)
 end
 SEA_HUB_DEBUG_STAGE = "Criando janela"
 seaHubDebug("Criando janela principal.")
-local Window = GodLib:CreateWindow({
+ Window = GodLib:CreateWindow({
     Title = "SEA",
     SubTitle = "HUB",
     Size = UDim2.fromOffset(540, 390),
@@ -1193,17 +1199,17 @@ local Window = GodLib:CreateWindow({
     AutoBackground = false
 })
 
-local SeaTab = Window:AddTab({Title = "Sea Events", Icon = "waves"})
-local LeviathanTab = Window:AddTab({Title = "Leviathan", Icon = "fish"})
-local KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
-local ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
-local OperationsTab = Window:AddTab({Title = "Sea Operations", Icon = "ship"})
+ SeaTab = Window:AddTab({Title = "Sea Events", Icon = "waves"})
+ LeviathanTab = Window:AddTab({Title = "Leviathan", Icon = "fish"})
+ KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
+ ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
+ OperationsTab = Window:AddTab({Title = "Sea Operations", Icon = "ship"})
 
 SEA_HUB_DEBUG_STAGE = "Criando abas"
-local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
+ SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
 seaHubDebug("Abas criadas.")
 
-local function validateGodLibAPI()
+ function validateGodLibAPI()
     local requiredLibraryMethods = {"NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
     for _, methodName in ipairs(requiredLibraryMethods) do
         assert(type(GodLib[methodName]) == "function", "GodLib incompatível: método " .. methodName .. " ausente")
@@ -1223,7 +1229,7 @@ SEA_HUB_DEBUG_STAGE = "Validando GodLib API"
 validateGodLibAPI()
 seaHubDebug("API validada; iniciando montagem dos recursos.")
 
-local Config = {
+ Config = {
     ESP = true,
     Health = true,
     AutoAttack = false,
@@ -1240,7 +1246,7 @@ local Config = {
     SkillInterval = 1.35,
     PilotStopDistance = 280
 }
-local State = {
+ State = {
     Running = true,
     Targets = {},
     Target = nil,
@@ -1257,7 +1263,7 @@ local State = {
     BoatCriticalSince = nil
 }
 
-local SeaNames = {
+ SeaNames = {
     ["Sea Beast"] = "Sea Beast",
     ["Terrorshark"] = "Terrorshark",
     ["Shark"] = "Shark",
@@ -1267,7 +1273,7 @@ local SeaNames = {
     ["Ghost Ship"] = "Ghost Ship"
 }
 
-local function rootOf(model)
+ function rootOf(model)
     if not model then return nil end
     return model:FindFirstChild("HumanoidRootPart")
         or model:FindFirstChild("Engine")
@@ -1275,7 +1281,7 @@ local function rootOf(model)
         or model:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function healthOf(model)
+ function healthOf(model)
     local value = model and model:FindFirstChild("Health")
     if value and (value:IsA("NumberValue") or value:IsA("IntValue")) then
         return value.Value
@@ -1291,7 +1297,7 @@ local function healthOf(model)
     return nil
 end
 
-local function kindOf(model)
+ function kindOf(model)
     if not model or not model:IsA("Model") then return nil end
     if SeaNames[model.Name] then return SeaNames[model.Name] end
     if model.Name:find("Terrorshark") then return "Terrorshark" end
@@ -1300,7 +1306,7 @@ local function kindOf(model)
     return nil
 end
 
-local function scanTargets()
+ function scanTargets()
     local _, _, characterRoot = Core:GetCharacter()
     if not characterRoot then return {} end
     local targets = Core:ScanSeaEvents(characterRoot.Position)
@@ -1313,7 +1319,7 @@ local function scanTargets()
     return targets
 end
 
-local function removeESP(model)
+ function removeESP(model)
     local gui = State.ESP[model]
     if gui then
         pcall(function() gui:Destroy() end)
@@ -1321,7 +1327,7 @@ local function removeESP(model)
     end
 end
 
-local function drawESP(target)
+ function drawESP(target)
     if not Config.ESP or not target.Model.Parent then
         removeESP(target.Model)
         return
@@ -1358,13 +1364,13 @@ local function drawESP(target)
     end
 end
 
-local function alertOnce(key, title, message)
+ function alertOnce(key, title, message)
     if State.Alerts[key] then return end
     State.Alerts[key] = true
     GodLib:NotifyInfo(title, message, 5)
 end
 
-local function scanWorld()
+ function scanWorld()
     State.Targets = scanTargets()
     State.Target = State.Targets[1]
     for _, target in ipairs(State.Targets) do drawESP(target) end
@@ -1392,7 +1398,7 @@ local function scanWorld()
     end
 end
 
-local function getToolCategory(tool)
+ function getToolCategory(tool)
     if not tool then return nil end
     local category = tool:GetAttribute("WeaponType") or tool:GetAttribute("ToolType")
     if type(category) == "string" then
@@ -1409,7 +1415,7 @@ local function getToolCategory(tool)
     return "Melee"
 end
 
-local function findWeapon()
+ function findWeapon()
     local character = player.Character
     local backpack = player:FindFirstChildOfClass("Backpack")
     local containers = {character, backpack}
@@ -1430,7 +1436,7 @@ local function findWeapon()
     return fallback
 end
 
-local function getCurrentTarget()
+ function getCurrentTarget()
     local target = State.Target
     if not target then return nil end
     local snapshot = Core:GetSeaEventTargetSnapshot(target)
@@ -1438,7 +1444,7 @@ local function getCurrentTarget()
     return snapshot
 end
 
-local function attackTarget()
+ function attackTarget()
     if not Config.AutoAttack then return end
     local target = getCurrentTarget()
     if not target then return end
@@ -1470,7 +1476,7 @@ local function attackTarget()
 end
 
 
-local function useSeaEventSkill(target)
+ function useSeaEventSkill(target)
     if not Config.AutoSkills or not target or not target.Model or not target.Model.Parent then return end
     if Core:GetSeaEventDodgeState() then return end
     if os.clock() - State.LastSkill < Config.SkillInterval then return end
@@ -1496,7 +1502,7 @@ local function useSeaEventSkill(target)
     end
 end
 
-local function refreshBoatStatus()
+ function refreshBoatStatus()
     local boat = Core:FindPlayerBoat()
     local seat = boat and Core:GetBoatSeat(boat)
     local health = Core:GetBoatHealth(boat)
@@ -1507,12 +1513,12 @@ local function refreshBoatStatus()
 end
 
 
-local function updatePilotStatus(message)
+ function updatePilotStatus(message)
     State.PilotMessage = tostring(message)
     if State.PilotStatus then State.PilotStatus.Text = "Autopilot: " .. State.PilotMessage end
 end
 
-local function getPilotTarget(origin)
+ function getPilotTarget(origin)
     local targets = Core:ScanSeaEvents(origin)
     if #targets == 0 then
         local farTarget = Core:FindFarSeaEvent(origin, 6000)
@@ -1521,7 +1527,7 @@ local function getPilotTarget(origin)
     return targets[1]
 end
 
-local function startSeaEventPilot()
+ function startSeaEventPilot()
     State.PilotEnabled = true
     Core:StartJob("SeaEventAutopilot", function(job)
         local boatRequestAt = 0
@@ -1641,14 +1647,14 @@ local function startSeaEventPilot()
     end)
 end
 
-local function stopSeaEventPilot()
+ function stopSeaEventPilot()
     State.PilotEnabled = false
     Core:StopJob("SeaEventAutopilot")
     Core:StopBoat(Core:FindPlayerBoat())
     updatePilotStatus("Stopped")
 end
 
-local function buySelectedBoat()
+ function buySelectedBoat()
     local boatKey = Core:GetBoatKey(Config.BoatDisplayName)
     if not boatKey then
         GodLib:NotifyInfo("Boat", "Não foi possível localizar a chave desse barco para sua equipe.", 5)
@@ -1697,7 +1703,7 @@ for _, eventName in ipairs({"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranh
 end
 
 SeaTab:AddSection("Boat Control")
-local boatNames = Core:GetAvailableBoatNames()
+ boatNames = Core:GetAvailableBoatNames()
 if #boatNames == 0 then boatNames = {"Sloop"} end
 Config.BoatDisplayName = boatNames[1]
 SeaTab:AddDropdown("Sea Event Boat", {
@@ -1715,7 +1721,7 @@ SeaTab:AddButton("Buy Sea Event Boat", {
     ButtonTitle = "Comprar",
     Callback = buySelectedBoat
 })
-local boatStatus = SeaTab:AddLabel("Barco: verificando...")
+ boatStatus = SeaTab:AddLabel("Barco: verificando...")
 State.PilotStatus = SeaTab:AddLabel("Autopilot: stopped")
 SeaTab:AddToggle("Sea Event Auto Buy Boat", {
     Title = "Comprar barco automaticamente",
@@ -1829,7 +1835,7 @@ SeaTab:AddButton("Leave Sea Event Boat", {
 })
 
 SeaTab:AddSection("Sea Event Scanner")
-local status = SeaTab:AddLabel("Scanner inicializando...")
+ status = SeaTab:AddLabel("Scanner inicializando...")
 SeaTab:AddToggle("Sea Event ESP", {
     Title = "Sea Event ESP",
     Description = "Nome, distância e vida dos eventos marítimos.",
@@ -1949,7 +1955,7 @@ KitsuneTab:AddButton("Find Kitsune", {
 })
 
 
-local Intel = {
+ Intel = {
     Enabled = true,
     History = {},
     HistoryOrder = {},
@@ -2011,36 +2017,36 @@ Config.SeaCombatRetargetDelay = 1.5
 Config.SeaCombatDodgeDuration = 1.1
 Config.SeaCombatDodgeDistance = 180
 
-local function intelNow()
+ function intelNow()
     return os.clock()
 end
 
-local function intelSafeName(object)
+ function intelSafeName(object)
     if not object then return "Unknown" end
     local ok, value = pcall(function() return object.Name end)
     return ok and tostring(value) or "Unknown"
 end
 
-local function intelSafeFullName(object)
+ function intelSafeFullName(object)
     if not object then return "nil" end
     local ok, value = pcall(function() return object:GetFullName() end)
     return ok and tostring(value) or intelSafeName(object)
 end
 
-local function intelIsAlive(object)
+ function intelIsAlive(object)
     if not object then return false end
     local ok, parent = pcall(function() return object.Parent end)
     return ok and parent ~= nil
 end
 
-local function intelGetAttribute(object, name)
+ function intelGetAttribute(object, name)
     if not object then return nil end
     local ok, value = pcall(function() return object:GetAttribute(name) end)
     if ok then return value end
     return nil
 end
 
-local function intelGetPosition(object)
+ function intelGetPosition(object)
     if not object then return nil end
     local ok, position = pcall(function()
         if object:IsA("BasePart") then return object.Position end
@@ -2053,18 +2059,18 @@ local function intelGetPosition(object)
     return ok and position or nil
 end
 
-local function intelDistance(a, b)
+ function intelDistance(a, b)
     if not a or not b then return math.huge end
     local ok, distance = pcall(function() return (a - b).Magnitude end)
     return ok and distance or math.huge
 end
 
-local function intelPlayerPosition()
+ function intelPlayerPosition()
     local _, _, root = Core:GetCharacter()
     return root and root.Position or nil
 end
 
-local function intelPushDiagnostic(category, message, data)
+ function intelPushDiagnostic(category, message, data)
     local item = {
         Time = intelNow(),
         Category = tostring(category),
@@ -2084,7 +2090,7 @@ local function intelPushDiagnostic(category, message, data)
     end
 end
 
-local function intelNotify(key, title, message, cooldown)
+ function intelNotify(key, title, message, cooldown)
     local now = intelNow()
     local previous = Intel.LastNotification[key] or 0
     if now - previous < (cooldown or 10) then return false end
@@ -2093,12 +2099,12 @@ local function intelNotify(key, title, message, cooldown)
     return true
 end
 
-local function intelCountEvent(kind)
+ function intelCountEvent(kind)
     Intel.EventCounters[kind] = (Intel.EventCounters[kind] or 0) + 1
     return Intel.EventCounters[kind]
 end
 
-local function intelRecord(kind, subject, detail)
+ function intelRecord(kind, subject, detail)
     if not Config.SeaEventHistory then return end
     local entry = {
         Time = intelNow(),
@@ -2114,7 +2120,7 @@ local function intelRecord(kind, subject, detail)
     intelPushDiagnostic("History", entry.Kind .. ": " .. entry.Subject, entry.Detail)
 end
 
-local function intelGetHistory(limit)
+ function intelGetHistory(limit)
     local output = {}
     local first = math.max(1, #Intel.History - (limit or 20) + 1)
     for index = first, #Intel.History do
@@ -2123,7 +2129,7 @@ local function intelGetHistory(limit)
     return output
 end
 
-local function intelFindAncestorModel(object)
+ function intelFindAncestorModel(object)
     local current = object
     for _ = 1, 8 do
         if not current then return nil end
@@ -2133,7 +2139,7 @@ local function intelFindAncestorModel(object)
     return nil
 end
 
-local function intelGetModelParts(model)
+ function intelGetModelParts(model)
     local parts = {}
     if not model then return parts end
     local ok, descendants = pcall(function() return model:GetDescendants() end)
@@ -2146,7 +2152,7 @@ local function intelGetModelParts(model)
     return parts
 end
 
-local function intelGetHealthValue(object)
+ function intelGetHealthValue(object)
     if not object then return nil end
     local health = healthOf(object)
     if type(health) == "number" then return health end
@@ -2158,7 +2164,7 @@ local function intelGetHealthValue(object)
     return nil
 end
 
-local function intelGetMaxHealth(object)
+ function intelGetMaxHealth(object)
     if not object then return nil end
     local humanoid = object:FindFirstChildOfClass("Humanoid")
     if humanoid then return humanoid.MaxHealth end
@@ -2174,14 +2180,14 @@ local function intelGetMaxHealth(object)
     return nil
 end
 
-local function intelHealthPercent(model)
+ function intelHealthPercent(model)
     local current = intelGetHealthValue(model)
     local maximum = intelGetMaxHealth(model)
     if not current or not maximum or maximum <= 0 then return nil end
     return math.clamp(current / maximum, 0, 1) * 100
 end
 
-local function intelUpdateHealth(model)
+ function intelUpdateHealth(model)
     if not model then return nil end
     local current = intelGetHealthValue(model)
     if not current then return nil end
@@ -2206,7 +2212,7 @@ local function intelUpdateHealth(model)
     return current
 end
 
-local function intelGetHealthTrend(model)
+ function intelGetHealthTrend(model)
     local samples = Intel.HealthSamples[model]
     if not samples or #samples < 2 then return 0 end
     local first = samples[1]
@@ -2216,14 +2222,14 @@ local function intelGetHealthTrend(model)
     return (last.Health - first.Health) / elapsed
 end
 
-local function intelGetHealthETA(model)
+ function intelGetHealthETA(model)
     local current = intelGetHealthValue(model)
     local rate = intelGetHealthTrend(model)
     if not current or rate >= -0.01 then return nil end
     return current / -rate
 end
 
-local function intelSetPhase(model, phase, detail)
+ function intelSetPhase(model, phase, detail)
     if not model then return end
     local previous = Intel.Phase[model]
     if previous and previous.Name == phase then
@@ -2240,17 +2246,17 @@ local function intelSetPhase(model, phase, detail)
     intelRecord("Phase", intelSafeName(model), tostring(phase) .. " " .. tostring(detail or ""))
 end
 
-local function intelGetPhase(model)
+ function intelGetPhase(model)
     local phase = model and Intel.Phase[model]
     return phase and phase.Name or "Unknown"
 end
 
-local function intelGetPhaseAge(model)
+ function intelGetPhaseAge(model)
     local phase = model and Intel.Phase[model]
     return phase and intelNow() - phase.Updated or math.huge
 end
 
-local function intelFindNamed(root, names, recursive)
+ function intelFindNamed(root, names, recursive)
     if not root then return nil end
     for _, name in ipairs(names) do
         local found = root:FindFirstChild(name, recursive == true)
@@ -2259,7 +2265,7 @@ local function intelFindNamed(root, names, recursive)
     return nil
 end
 
-local function intelFindNamedContains(root, fragments)
+ function intelFindNamedContains(root, fragments)
     if not root then return nil end
     local ok, descendants = pcall(function() return root:GetDescendants() end)
     if not ok then return nil end
@@ -2274,7 +2280,7 @@ local function intelFindNamedContains(root, fragments)
     return nil
 end
 
-local function intelGetWorldFolders()
+ function intelGetWorldFolders()
     local folders = {}
     local candidates = {
         Workspace:FindFirstChild("Enemies"),
@@ -2290,21 +2296,21 @@ local function intelGetWorldFolders()
     return folders
 end
 
-local function intelGetMap()
+ function intelGetMap()
     return Workspace:FindFirstChild("Map")
 end
 
-local function intelGetFrozenHeart()
+ function intelGetFrozenHeart()
     local map = intelGetMap()
     return map and intelFindNamed(map, {"FrozenHeart", "Frozen Heart"}, true) or nil
 end
 
-local function intelGetKitsuneIsland()
+ function intelGetKitsuneIsland()
     local map = intelGetMap()
     return map and intelFindNamed(map, {"KitsuneIsland", "Kitsune Island"}, true) or nil
 end
 
-local function intelIsKitsuneObject(object)
+ function intelIsKitsuneObject(object)
     if not object then return false end
     local name = string.lower(intelSafeName(object))
     return name:find("ember", 1, true) ~= nil
@@ -2312,7 +2318,7 @@ local function intelIsKitsuneObject(object)
         or name:find("fox", 1, true) ~= nil
 end
 
-local function intelGetAzureEmbers()
+ function intelGetAzureEmbers()
     local output = {}
     for _, object in ipairs(Workspace:GetDescendants()) do
         local name = string.lower(object.Name)
@@ -2332,7 +2338,7 @@ local function intelGetAzureEmbers()
     return output
 end
 
-local function intelGetKitsuneResources()
+ function intelGetKitsuneResources()
     local resources = {}
     local island = intelGetKitsuneIsland()
     if island then
@@ -2350,7 +2356,7 @@ local function intelGetKitsuneResources()
     return resources
 end
 
-local function intelGetNearestResource(resources, origin)
+ function intelGetNearestResource(resources, origin)
     local best
     local bestDistance = math.huge
     for _, resource in ipairs(resources) do
@@ -2366,7 +2372,7 @@ local function intelGetNearestResource(resources, origin)
     return best
 end
 
-local function intelScanKitsune()
+ function intelScanKitsune()
     if not Config.KitsuneTracking then return end
     local now = intelNow()
     if now - Intel.LastResourceScan < Config.ResourceScanRate then return end
@@ -2400,12 +2406,12 @@ local function intelScanKitsune()
     end
 end
 
-local function intelIsLeviathanModel(model)
+ function intelIsLeviathanModel(model)
     if not model or not model:IsA("Model") then return false end
     return string.lower(model.Name):find("leviathan", 1, true) ~= nil
 end
 
-local function intelFindLeviathan()
+ function intelFindLeviathan()
     local candidates = {}
     local roots = {
         Workspace:FindFirstChild("Enemies"),
@@ -2434,7 +2440,7 @@ local function intelFindLeviathan()
     return candidates
 end
 
-local function intelIsLikelyLeviathanSegment(part)
+ function intelIsLikelyLeviathanSegment(part)
     if not part or not part:IsA("BasePart") then return false end
     local name = string.lower(part.Name)
     local fragments = {"segment", "body", "head", "tail", "fin", "spine", "neck", "leviathan"}
@@ -2444,7 +2450,7 @@ local function intelIsLikelyLeviathanSegment(part)
     return false
 end
 
-local function intelGetLeviathanSegments(model)
+ function intelGetLeviathanSegments(model)
     local segments = {}
     if not model then return segments end
     local parts = intelGetModelParts(model)
@@ -2466,7 +2472,7 @@ local function intelGetLeviathanSegments(model)
     return segments
 end
 
-local function intelGetLeviathanSummary(model)
+ function intelGetLeviathanSummary(model)
     if not model then return nil end
     local segments = intelGetLeviathanSegments(model)
     local health = intelGetHealthValue(model)
@@ -2490,7 +2496,7 @@ local function intelGetLeviathanSummary(model)
     }
 end
 
-local function intelUpdateLeviathan()
+ function intelUpdateLeviathan()
     if not Config.LeviathanTracking then return end
     local candidates = intelFindLeviathan()
     local model = candidates[1]
@@ -2522,7 +2528,7 @@ local function intelUpdateLeviathan()
     end
 end
 
-local function intelRefreshTargetLock()
+ function intelRefreshTargetLock()
     if not Config.SeaEventSmartLock then return end
     local current = State.Target
     local now = intelNow()
@@ -2537,7 +2543,7 @@ local function intelRefreshTargetLock()
     end
 end
 
-local function intelLockTarget(target, reason)
+ function intelLockTarget(target, reason)
     if not target or not target.Model then return false end
     local now = intelNow()
     Intel.TargetLocks[target.Model] = {
@@ -2550,7 +2556,7 @@ local function intelLockTarget(target, reason)
     return true
 end
 
-local function intelGetLockedTarget()
+ function intelGetLockedTarget()
     local model = Intel.LockedTarget
     local lock = model and Intel.TargetLocks[model]
     if model and lock and intelIsAlive(model) and intelNow() <= lock.Expires then
@@ -2562,7 +2568,7 @@ local function intelGetLockedTarget()
     return nil
 end
 
-local function intelChooseTarget()
+ function intelChooseTarget()
     local locked = intelGetLockedTarget()
     if locked then return locked end
     if not Config.SeaEventAutoTarget then return State.Targets[1] end
@@ -2584,13 +2590,13 @@ local function intelChooseTarget()
     return best
 end
 
-local function intelGetTargetAge(target)
+ function intelGetTargetAge(target)
     if not target or not target.Model then return math.huge end
     local started = Intel.EventStartedAt[target.Model]
     return started and intelNow() - started or 0
 end
 
-local function intelTrackTargets()
+ function intelTrackTargets()
     for _, target in ipairs(State.Targets) do
         local model = target.Model
         if model then
@@ -2612,7 +2618,7 @@ local function intelTrackTargets()
     end
 end
 
-local function intelGetTargetReport(target)
+ function intelGetTargetReport(target)
     if not target then return "No target" end
     local model = target.Model
     local health = model and intelGetHealthValue(model)
@@ -2634,7 +2640,7 @@ local function intelGetTargetReport(target)
     return table.concat(lines, "\n")
 end
 
-local function intelGetNearestThreat(position, maxDistance)
+ function intelGetNearestThreat(position, maxDistance)
     local nearest
     local nearestDistance = maxDistance or math.huge
     for _, target in ipairs(State.Targets) do
@@ -2647,25 +2653,25 @@ local function intelGetNearestThreat(position, maxDistance)
     return nearest, nearestDistance
 end
 
-local function intelGetBoatPosition()
+ function intelGetBoatPosition()
     local boat = Core:FindPlayerBoat()
     local root = boat and Core:GetBoatRoot(boat)
     return root and root.Position or nil
 end
 
-local function intelGetBoatThreat()
+ function intelGetBoatThreat()
     local position = intelGetBoatPosition()
     if not position then return nil end
     return intelGetNearestThreat(position, Config.ResourceMaxDistance)
 end
 
-local function intelGetSafeOrbitPoint(center, radius, index, height)
+ function intelGetSafeOrbitPoint(center, radius, index, height)
     local angle = (index or 0) * 0.78539816339
     local distance = radius or 200
     return center + Vector3.new(math.cos(angle) * distance, height or 0, math.sin(angle) * distance)
 end
 
-local function intelGetCombatPosition(target, preferredDistance)
+ function intelGetCombatPosition(target, preferredDistance)
     if not target or not target.Root then return nil end
     local playerPosition = intelPlayerPosition()
     if not playerPosition then return nil end
@@ -2675,7 +2681,7 @@ local function intelGetCombatPosition(target, preferredDistance)
     return target.Root.Position + direction * (preferredDistance or Config.SeaCombatPreferredDistance)
 end
 
-local function intelGetDodgeVector()
+ function intelGetDodgeVector()
     local state = Core:GetSeaEventDodgeState()
     if not state then return nil end
     local position = intelPlayerPosition()
@@ -2692,7 +2698,7 @@ local function intelGetDodgeVector()
     return direction.Unit
 end
 
-local function intelTryDodge()
+ function intelTryDodge()
     if not Config.SeaEventDodge then return false end
     if not Core:GetSeaEventDodgeState() then return false end
     if Core.Jobs["SeaIntelDodge"] then return true end
@@ -2709,7 +2715,7 @@ local function intelTryDodge()
     return true
 end
 
-local function intelGetResourceReport()
+ function intelGetResourceReport()
     local output = {}
     local origin = intelPlayerPosition()
     for _, resource in ipairs(Intel.ResourceCache) do
@@ -2723,7 +2729,7 @@ local function intelGetResourceReport()
     return table.concat(output, "\n")
 end
 
-local function intelGetLeviathanReport()
+ function intelGetLeviathanReport()
     local summary = Intel.LeviathanSummary
     if not summary then return "Leviathan not detected" end
     local lines = {
@@ -2742,7 +2748,7 @@ local function intelGetLeviathanReport()
     return table.concat(lines, "\n")
 end
 
-local function intelGetEventCountersReport()
+ function intelGetEventCountersReport()
     local keys = {}
     for kind in pairs(Intel.EventCounters) do table.insert(keys, kind) end
     table.sort(keys)
@@ -2753,7 +2759,7 @@ local function intelGetEventCountersReport()
     return #output > 0 and table.concat(output, "\n") or "No events recorded"
 end
 
-local function intelGetDiagnosticsReport()
+ function intelGetDiagnosticsReport()
     local output = {}
     local first = math.max(1, #Intel.DiagnosticsOrder - 14)
     for index = first, #Intel.DiagnosticsOrder do
@@ -2766,7 +2772,7 @@ local function intelGetDiagnosticsReport()
     return #output > 0 and table.concat(output, "\n") or "No diagnostics"
 end
 
-local function intelCleanCaches()
+ function intelCleanCaches()
     for model in pairs(Intel.LastKnownHealth) do
         if not intelIsAlive(model) then
             Intel.LastKnownHealth[model] = nil
@@ -2787,7 +2793,7 @@ local function intelCleanCaches()
     end
 end
 
-local function intelRunUpdate()
+ function intelRunUpdate()
     if not Intel.Enabled or not Config.IntelEnabled or not State.Running then return end
     local now = intelNow()
     if now - Intel.LastUpdate < Config.IntelRefreshRate then return end
@@ -2808,7 +2814,7 @@ local function intelRunUpdate()
     end
 end
 
-local function intelForceScan()
+ function intelForceScan()
     Intel.LastResourceScan = 0
     Intel.LastUpdate = 0
     pcall(intelScanKitsune)
@@ -2818,7 +2824,7 @@ local function intelForceScan()
     GodLib:NotifySuccess("Sea Intel", "Varredura de inteligência concluída.", 4)
 end
 
-local function intelSetEnabled(value)
+ function intelSetEnabled(value)
     Intel.Enabled = value
     Config.IntelEnabled = value
     if not value then
@@ -2827,7 +2833,7 @@ local function intelSetEnabled(value)
     end
 end
 
-local function intelSetTargetLock(value)
+ function intelSetTargetLock(value)
     Config.SeaEventSmartLock = value
     if not value then
         Intel.LockedTarget = nil
@@ -2837,12 +2843,12 @@ local function intelSetTargetLock(value)
     end
 end
 
-local function intelSetTracking(value)
+ function intelSetTracking(value)
     Config.SeaEventHistory = value
     if not value then table.clear(Intel.History) end
 end
 
-local function intelSetKitsuneTracking(value)
+ function intelSetKitsuneTracking(value)
     Config.KitsuneTracking = value
     if not value then
         Intel.ResourceCache = {}
@@ -2850,7 +2856,7 @@ local function intelSetKitsuneTracking(value)
     end
 end
 
-local function intelSetLeviathanTracking(value)
+ function intelSetLeviathanTracking(value)
     Config.LeviathanTracking = value
     if not value then
         Intel.LastLeviathan = nil
@@ -2859,7 +2865,7 @@ local function intelSetLeviathanTracking(value)
     end
 end
 
-local function intelLockCurrentTarget()
+ function intelLockCurrentTarget()
     local target = getCurrentTarget()
     if not target then
         GodLib:NotifyInfo("Target Lock", "Nenhum alvo válido para travar.", 4)
@@ -2869,34 +2875,34 @@ local function intelLockCurrentTarget()
     GodLib:NotifySuccess("Target Lock", "Alvo travado: " .. tostring(target.Kind), 4)
 end
 
-local function intelClearTargetLock()
+ function intelClearTargetLock()
     Intel.LockedTarget = nil
     table.clear(Intel.TargetLocks)
     GodLib:NotifyInfo("Target Lock", "Trava de alvo removida.", 4)
 end
 
-local function intelShowTargetReport()
+ function intelShowTargetReport()
     local target = getCurrentTarget()
     GodLib:NotifyInfo("Sea Event Report", intelGetTargetReport(target), 8)
 end
 
-local function intelShowLeviathanReport()
+ function intelShowLeviathanReport()
     GodLib:NotifyInfo("Leviathan Intel", intelGetLeviathanReport(), 8)
 end
 
-local function intelShowKitsuneReport()
+ function intelShowKitsuneReport()
     GodLib:NotifyInfo("Kitsune Intel", intelGetResourceReport(), 8)
 end
 
-local function intelShowHistoryReport()
+ function intelShowHistoryReport()
     GodLib:NotifyInfo("Sea Event History", intelGetEventCountersReport(), 8)
 end
 
-local function intelShowDiagnosticsReport()
+ function intelShowDiagnosticsReport()
     GodLib:NotifyInfo("Sea Diagnostics", intelGetDiagnosticsReport(), 8)
 end
 
-local function intelGetCurrentSeaStatus()
+ function intelGetCurrentSeaStatus()
     local target = getCurrentTarget()
     local boat = Core:FindPlayerBoat()
     local boatHealth = Core:GetBoatHealth(boat)
@@ -2917,11 +2923,11 @@ local function intelGetCurrentSeaStatus()
     )
 end
 
-local function intelShowStatus()
+ function intelShowStatus()
     GodLib:NotifyInfo("Sea Hub Status", intelGetCurrentSeaStatus(), 8)
 end
 
-local function intelGetTargetPriority(target)
+ function intelGetTargetPriority(target)
     if not target then return math.huge end
     local priority = Core.SeaEvent.Priority[target.Kind] or 99
     local distance = target.Distance or math.huge
@@ -2930,14 +2936,14 @@ local function intelGetTargetPriority(target)
     return priority * 1000 + distance + kindBonus + threatBonus
 end
 
-local function intelSortTargets()
+ function intelSortTargets()
     table.sort(State.Targets, function(a, b)
         return intelGetTargetPriority(a) < intelGetTargetPriority(b)
     end)
     return State.Targets
 end
 
-local function intelRefreshTargetSnapshot()
+ function intelRefreshTargetSnapshot()
     local refreshed = {}
     for _, target in ipairs(State.Targets) do
         local snapshot = Core:GetSeaEventTargetSnapshot(target)
@@ -2952,14 +2958,14 @@ local function intelRefreshTargetSnapshot()
     return State.Targets
 end
 
-local function intelFindTargetByKind(kind)
+ function intelFindTargetByKind(kind)
     for _, target in ipairs(State.Targets) do
         if target.Kind == kind then return target end
     end
     return nil
 end
 
-local function intelGetTargetByName(fragment)
+ function intelGetTargetByName(fragment)
     local query = string.lower(tostring(fragment or ""))
     if query == "" then return nil end
     for _, target in ipairs(State.Targets) do
@@ -2968,7 +2974,7 @@ local function intelGetTargetByName(fragment)
     return nil
 end
 
-local function intelLockLeviathan()
+ function intelLockLeviathan()
     local target = intelFindTargetByKind("Leviathan")
     if not target and Intel.LastLeviathan then
         local snapshot = Core:GetSeaEventTargetSnapshot({
@@ -2987,7 +2993,7 @@ local function intelLockLeviathan()
     GodLib:NotifySuccess("Leviathan", "Leviathan selecionado como alvo prioritário.", 5)
 end
 
-local function intelLockNearestSeaBeast()
+ function intelLockNearestSeaBeast()
     local target = intelFindTargetByKind("Sea Beast")
     if not target then
         GodLib:NotifyInfo("Sea Beast", "Nenhum Sea Beast foi detectado.", 5)
@@ -2998,7 +3004,7 @@ local function intelLockNearestSeaBeast()
     GodLib:NotifySuccess("Sea Beast", "Sea Beast selecionado.", 5)
 end
 
-local function intelLockNearestTerrorshark()
+ function intelLockNearestTerrorshark()
     local target = intelFindTargetByKind("Terrorshark")
     if not target then
         GodLib:NotifyInfo("Terrorshark", "Nenhum Terrorshark foi detectado.", 5)
@@ -3009,7 +3015,7 @@ local function intelLockNearestTerrorshark()
     GodLib:NotifySuccess("Terrorshark", "Terrorshark selecionado.", 5)
 end
 
-local function intelSetTargetKind(kind)
+ function intelSetTargetKind(kind)
     local target = intelFindTargetByKind(kind)
     if not target then return false end
     State.Target = target
@@ -3017,43 +3023,43 @@ local function intelSetTargetKind(kind)
     return true
 end
 
-local function intelGetSegmentList()
+ function intelGetSegmentList()
     local summary = Intel.LeviathanSummary
     if not summary then return {} end
     return summary.Segments or {}
 end
 
-local function intelGetNearestLeviathanSegment()
+ function intelGetNearestLeviathanSegment()
     local summary = Intel.LeviathanSummary
     return summary and summary.NearestSegment or nil
 end
 
-local function intelGetLeviathanSegmentCount()
+ function intelGetLeviathanSegmentCount()
     local summary = Intel.LeviathanSummary
     return summary and summary.SegmentCount or 0
 end
 
-local function intelGetLeviathanHealth()
+ function intelGetLeviathanHealth()
     local summary = Intel.LeviathanSummary
     return summary and summary.Health or nil
 end
 
-local function intelGetLeviathanHealthPercent()
+ function intelGetLeviathanHealthPercent()
     local summary = Intel.LeviathanSummary
     return summary and summary.Percent or nil
 end
 
-local function intelIsLeviathanCritical()
+ function intelIsLeviathanCritical()
     local percent = intelGetLeviathanHealthPercent()
     return percent ~= nil and percent <= 25
 end
 
-local function intelIsLeviathanDefeated()
+ function intelIsLeviathanDefeated()
     local health = intelGetLeviathanHealth()
     return health ~= nil and health <= 0
 end
 
-local function intelGetKitsuneEmberCount()
+ function intelGetKitsuneEmberCount()
     local count = 0
     for _, resource in ipairs(Intel.ResourceCache) do
         if resource.Type == "Azure Ember" then count += 1 end
@@ -3061,63 +3067,63 @@ local function intelGetKitsuneEmberCount()
     return count
 end
 
-local function intelGetKitsuneIslandPosition()
+ function intelGetKitsuneIslandPosition()
     local island = intelGetKitsuneIsland()
     return intelGetPosition(island)
 end
 
-local function intelGetFrozenHeartPosition()
+ function intelGetFrozenHeartPosition()
     local heart = intelGetFrozenHeart()
     return intelGetPosition(heart)
 end
 
-local function intelIsNearKitsuneResource()
+ function intelIsNearKitsuneResource()
     local nearest = Intel.NearestKitsuneResource
     return nearest ~= nil and nearest.Distance <= Config.KitsuneEmberRadius
 end
 
-local function intelGetNearestKitsuneDistance()
+ function intelGetNearestKitsuneDistance()
     local nearest = Intel.NearestKitsuneResource
     return nearest and nearest.Distance or math.huge
 end
 
-local function intelGetNearestKitsuneName()
+ function intelGetNearestKitsuneName()
     local nearest = Intel.NearestKitsuneResource
     return nearest and nearest.Name or "None"
 end
 
-local function intelGetTargetHealthPercent()
+ function intelGetTargetHealthPercent()
     local target = getCurrentTarget()
     if not target or not target.Model then return nil end
     return intelHealthPercent(target.Model)
 end
 
-local function intelGetTargetHealthTrend()
+ function intelGetTargetHealthTrend()
     local target = getCurrentTarget()
     if not target or not target.Model then return 0 end
     return intelGetHealthTrend(target.Model)
 end
 
-local function intelGetTargetPhase()
+ function intelGetTargetPhase()
     local target = getCurrentTarget()
     return target and target.Model and intelGetPhase(target.Model) or "Unknown"
 end
 
-local function intelGetTargetLockRemaining()
+ function intelGetTargetLockRemaining()
     local model = Intel.LockedTarget
     local lock = model and Intel.TargetLocks[model]
     return lock and math.max(0, lock.Expires - intelNow()) or 0
 end
 
-local function intelIsTargetLocked()
+ function intelIsTargetLocked()
     return intelGetTargetLockRemaining() > 0
 end
 
-local function intelGetTargetCount()
+ function intelGetTargetCount()
     return #State.Targets
 end
 
-local function intelGetTargetCountByKind(kind)
+ function intelGetTargetCountByKind(kind)
     local count = 0
     for _, target in ipairs(State.Targets) do
         if target.Kind == kind then count += 1 end
@@ -3125,7 +3131,7 @@ local function intelGetTargetCountByKind(kind)
     return count
 end
 
-local function intelGetThreatLevel()
+ function intelGetThreatLevel()
     local target = getCurrentTarget()
     if not target then return "Clear" end
     if target.Kind == "Terrorshark" or target.Kind == "Leviathan" then return "High" end
@@ -3133,7 +3139,7 @@ local function intelGetThreatLevel()
     return "Low"
 end
 
-local function intelGetBoatHealthPercent()
+ function intelGetBoatHealthPercent()
     local boat = Core:FindPlayerBoat()
     local health = Core:GetBoatHealth(boat)
     if not health then return nil end
@@ -3142,12 +3148,12 @@ local function intelGetBoatHealthPercent()
     return math.clamp(health / maximum, 0, 1) * 100
 end
 
-local function intelIsBoatCritical()
+ function intelIsBoatCritical()
     local percent = intelGetBoatHealthPercent()
     return percent ~= nil and percent <= 20
 end
 
-local function intelGetBoatStatus()
+ function intelGetBoatStatus()
     local boat = Core:FindPlayerBoat()
     if not boat then return "No boat" end
     local health = Core:GetBoatHealth(boat)
@@ -3158,7 +3164,7 @@ local function intelGetBoatStatus()
     return "Operational"
 end
 
-local function intelShouldPauseCombat()
+ function intelShouldPauseCombat()
     if Core:GetSeaEventDodgeState() then return true end
     if intelIsBoatCritical() then return true end
     local _, humanoid = Core:GetCharacter()
@@ -3166,7 +3172,7 @@ local function intelShouldPauseCombat()
     return false
 end
 
-local function intelGetCombatRecommendation()
+ function intelGetCombatRecommendation()
     local target = getCurrentTarget()
     if not target then return "Search for sea events" end
     if intelShouldPauseCombat() then return "Defensive pause" end
@@ -3177,7 +3183,7 @@ local function intelGetCombatRecommendation()
     return "Engage selected sea event"
 end
 
-local function intelApplyCombatAssist()
+ function intelApplyCombatAssist()
     if not Config.SeaEventCombatAssist then return end
     if intelShouldPauseCombat() then
         Core:StopBoat(Core:FindPlayerBoat())
@@ -3193,7 +3199,7 @@ local function intelApplyCombatAssist()
     end
 end
 
-local function intelUpdate()
+ function intelUpdate()
     local ok, err = pcall(intelRunUpdate)
     if not ok then
         intelPushDiagnostic("Error", "Intel update failed", tostring(err))
@@ -3201,11 +3207,11 @@ local function intelUpdate()
     end
 end
 
-local function intelCreateSection(tab, title)
+ function intelCreateSection(tab, title)
     return tab:AddSection(title)
 end
 
-local function intelBuildLeviathanUI()
+ function intelBuildLeviathanUI()
     local section = intelCreateSection(LeviathanTab, "Leviathan Intelligence")
     section:AddToggle("Leviathan Intel Tracking", {
         Title = "Leviathan tracking",
@@ -3247,7 +3253,7 @@ local function intelBuildLeviathanUI()
     })
 end
 
-local function intelBuildKitsuneUI()
+ function intelBuildKitsuneUI()
     local section = intelCreateSection(KitsuneTab, "Kitsune Intelligence")
     section:AddToggle("Kitsune Intel Tracking", {
         Title = "Kitsune tracking",
@@ -3282,7 +3288,7 @@ local function intelBuildKitsuneUI()
     })
 end
 
-local function intelBuildTargetUI()
+ function intelBuildTargetUI()
     local section = intelCreateSection(SeaTab, "Target Intelligence")
     section:AddToggle("Sea Intel Enabled", {
         Title = "Sea Intel",
@@ -3433,7 +3439,7 @@ end))
 
 
 
-local Expedition = {
+ Expedition = {
     Enabled = true,
     LastTick = 0,
     LastSpyQuery = 0,
@@ -3583,24 +3589,24 @@ Config.ExpeditionDebug = false
 Config.LeviathanSegmentAssist = false
 Config.LeviathanSegmentPickInterval = 2
 
-local function expeditionNow()
+ function expeditionNow()
     return os.clock()
 end
 
-local function expeditionLog(message)
+ function expeditionLog(message)
     Expedition.LastAction = tostring(message)
     if Config.ExpeditionDebug then
         print("[Sea Hub/Expedition] " .. tostring(message))
     end
 end
 
-local function expeditionError(where, err)
+ function expeditionError(where, err)
     Expedition.LastError = tostring(where) .. ": " .. tostring(err)
     Expedition.Counters.RemoteFailures += 1
     warn("[Sea Hub/Expedition] " .. Expedition.LastError)
 end
 
-local function expeditionSafe(callback, ...)
+ function expeditionSafe(callback, ...)
     if type(callback) ~= "function" then return false, "callback missing" end
     local args = table.pack(...)
     local result = table.pack(pcall(function()
@@ -3613,7 +3619,7 @@ local function expeditionSafe(callback, ...)
     return true, table.unpack(result, 2, result.n)
 end
 
-local function expeditionFind(root, names, recursive)
+ function expeditionFind(root, names, recursive)
     if not root then return nil end
     for _, name in ipairs(names) do
         local ok, object = pcall(function()
@@ -3624,19 +3630,19 @@ local function expeditionFind(root, names, recursive)
     return nil
 end
 
-local function expeditionDescendants(root)
+ function expeditionDescendants(root)
     if not root then return {} end
     local ok, result = pcall(function() return root:GetDescendants() end)
     return ok and result or {}
 end
 
-local function expeditionIsAlive(object)
+ function expeditionIsAlive(object)
     if not object then return false end
     local ok, parent = pcall(function() return object.Parent end)
     return ok and parent ~= nil
 end
 
-local function expeditionPosition(object)
+ function expeditionPosition(object)
     if not object then return nil end
     local ok, position = pcall(function()
         if object:IsA("BasePart") then return object.Position end
@@ -3647,46 +3653,46 @@ local function expeditionPosition(object)
     return ok and position or nil
 end
 
-local function expeditionDistance(a, b)
+ function expeditionDistance(a, b)
     if not a or not b then return math.huge end
     local ok, result = pcall(function() return (a - b).Magnitude end)
     return ok and result or math.huge
 end
 
-local function expeditionPlayerRoot()
+ function expeditionPlayerRoot()
     local _, _, root = Core:GetCharacter()
     return root
 end
 
-local function expeditionPlayerPosition()
+ function expeditionPlayerPosition()
     local root = expeditionPlayerRoot()
     return root and root.Position or nil
 end
 
-local function expeditionWorldOrigin()
+ function expeditionWorldOrigin()
     return Workspace:FindFirstChild("_WorldOrigin")
 end
 
-local function expeditionLocations()
+ function expeditionLocations()
     local origin = expeditionWorldOrigin()
     return origin and origin:FindFirstChild("Locations") or nil
 end
 
-local function expeditionLocation(name)
+ function expeditionLocation(name)
     local locations = expeditionLocations()
     return locations and locations:FindFirstChild(name) or nil
 end
 
-local function expeditionMap()
+ function expeditionMap()
     return Workspace:FindFirstChild("Map")
 end
 
-local function expeditionFindMapObject(names)
+ function expeditionFindMapObject(names)
     local map = expeditionMap()
     return expeditionFind(map, names, true)
 end
 
-local function expeditionSeaNumber()
+ function expeditionSeaNumber()
     local ok, sea = pcall(function() return Core:GetSea() end)
     if not ok then return nil end
     if type(sea) == "number" then return sea end
@@ -3697,19 +3703,19 @@ local function expeditionSeaNumber()
     return nil
 end
 
-local function expeditionIsThirdSea()
+ function expeditionIsThirdSea()
     local sea = expeditionSeaNumber()
     if sea then return sea == 3 end
     local place = game.PlaceId
     return place == 7449423635 or place == 100117331123089
 end
 
-local function expeditionAllowedForSea()
+ function expeditionAllowedForSea()
     if not Config.ExpeditionRequireThirdSea then return true end
     return expeditionIsThirdSea()
 end
 
-local function expeditionNotify(key, title, message, cooldown)
+ function expeditionNotify(key, title, message, cooldown)
     local now = expeditionNow()
     local last = Expedition.LastNotification[key] or 0
     if now - last < (cooldown or 12) then return false end
@@ -3718,7 +3724,7 @@ local function expeditionNotify(key, title, message, cooldown)
     return true
 end
 
-local function expeditionRecord(category, name, detail)
+ function expeditionRecord(category, name, detail)
     if not Config.ExpeditionEventLog then return end
     local record = {
         Time = os.time(),
@@ -3740,7 +3746,7 @@ local function expeditionRecord(category, name, detail)
     end
 end
 
-local function expeditionGetRecentEvents(limit)
+ function expeditionGetRecentEvents(limit)
     local result = {}
     local first = math.max(1, #Expedition.EventOrder - (limit or 20) + 1)
     for index = first, #Expedition.EventOrder do
@@ -3749,7 +3755,7 @@ local function expeditionGetRecentEvents(limit)
     return result
 end
 
-local function expeditionSetIsland(key, object, title, detail)
+ function expeditionSetIsland(key, object, title, detail)
     local previous = Expedition.IslandRecords[key]
     local isUp = object ~= nil and expeditionIsAlive(object)
     if isUp and (not previous or not previous.Up or previous.Object ~= object) then
@@ -3772,41 +3778,41 @@ local function expeditionSetIsland(key, object, title, detail)
     return isUp
 end
 
-local function expeditionGetIslandAge(key)
+ function expeditionGetIslandAge(key)
     local seen = Expedition.IslandSeenAt[key]
     return seen and expeditionNow() - seen or nil
 end
 
-local function expeditionGetIslandRecord(key)
+ function expeditionGetIslandRecord(key)
     return Expedition.IslandRecords[key] or {Up = false}
 end
 
-local function expeditionFindFrozenLocation()
+ function expeditionFindFrozenLocation()
     return expeditionLocation("Frozen Dimension")
         or expeditionFindMapObject({"FrozenDimension", "Frozen Dimension"})
 end
 
-local function expeditionFindFrozenGate()
+ function expeditionFindFrozenGate()
     return expeditionFindMapObject({"LeviathanGate", "Leviathan Gate"})
 end
 
-local function expeditionFindFrozenHeartObject()
+ function expeditionFindFrozenHeartObject()
     return expeditionFindMapObject({"FrozenHeart", "Frozen Heart"})
 end
 
-local function expeditionFindKitsuneIsland()
+ function expeditionFindKitsuneIsland()
     return expeditionFindMapObject({"KitsuneIsland", "Kitsune Island"})
         or expeditionLocation("Kitsune Island")
 end
 
-local function expeditionIsKitsuneIslandLoaded()
+ function expeditionIsKitsuneIslandLoaded()
     local map = Workspace:FindFirstChild("Map")
     return (map and (map:FindFirstChild("KitsuneIsland") or map:FindFirstChild("Kitsune Island")))
         or Workspace:FindFirstChild("KitsuneIsland")
         or Workspace:FindFirstChild("Kitsune Island")
 end
 
-local function expeditionFindKitsuneShrine(island)
+ function expeditionFindKitsuneShrine(island)
     if not island then return nil end
     local active = expeditionFind(island, {"ShrineActive", "Shrine"}, true)
     if not active then return nil end
@@ -3814,13 +3820,13 @@ local function expeditionFindKitsuneShrine(island)
         or (active:IsA("BasePart") and active or nil)
 end
 
-local function expeditionFindPrehistoricIsland()
+ function expeditionFindPrehistoricIsland()
     return expeditionFindMapObject({"PrehistoricIsland", "Prehistoric Island", "HistoricIsland", "Historic Island"})
         or expeditionLocation("Prehistoric Island")
         or expeditionLocation("Historic Island")
 end
 
-local function expeditionIsPrehistoricIslandLoaded()
+ function expeditionIsPrehistoricIslandLoaded()
     local map = Workspace:FindFirstChild("Map")
     return (map and (map:FindFirstChild("PrehistoricIsland") or map:FindFirstChild("Prehistoric Island")
         or map:FindFirstChild("HistoricIsland") or map:FindFirstChild("Historic Island")))
@@ -3830,12 +3836,12 @@ local function expeditionIsPrehistoricIslandLoaded()
         or Workspace:FindFirstChild("Historic Island")
 end
 
-local function expeditionFindMirageIsland()
+ function expeditionFindMirageIsland()
     return expeditionFindMapObject({"MysticIsland", "MirageIsland", "Mirage Island"})
         or expeditionLocation("Mirage Island")
 end
 
-local function expeditionFindIslandMarker(key)
+ function expeditionFindIslandMarker(key)
     local definitions = {
         frozen = {"Frozen Dimension", "FrozenDimension", "Frozen Dimension"},
         kitsune = {"Kitsune Island", "KitsuneIsland", "Kitsune Island"},
@@ -3848,7 +3854,7 @@ local function expeditionFindIslandMarker(key)
         or expeditionLocation(definition[3])
 end
 
-local function expeditionScanIslands()
+ function expeditionScanIslands()
     if not Config.ExpeditionEnabled then return end
     local frozen = expeditionFindFrozenLocation()
     local kitsune = expeditionFindKitsuneIsland()
@@ -3867,14 +3873,14 @@ local function expeditionScanIslands()
     Expedition.KitsuneShrine = expeditionFindKitsuneShrine(kitsune)
 end
 
-local function expeditionFindSpyRemote()
+ function expeditionFindSpyRemote()
     local remotes = ReplicatedStorage:FindFirstChild("Remotes")
     local commF = remotes and remotes:FindFirstChild("CommF_")
     if commF and commF:IsA("RemoteFunction") then return commF end
     return nil
 end
 
-local function expeditionSpyText(code)
+ function expeditionSpyText(code)
     if code == 1 then return "On cooldown - spy has no new information" end
     if code == 2 then return "Cooldown passed - fragment stage 1" end
     if code == 3 then return "Cooldown passed - fragment stage 2" end
@@ -3883,7 +3889,7 @@ local function expeditionSpyText(code)
     return "Unknown response: " .. tostring(code)
 end
 
-local function expeditionQuerySpy(force)
+ function expeditionQuerySpy(force)
     if not Config.FrozenSpyMonitor then return false end
     local now = expeditionNow()
     if not force and now - Expedition.LastSpyQuery < Config.FrozenSpyInterval then
@@ -3914,7 +3920,7 @@ local function expeditionQuerySpy(force)
     return true
 end
 
-local function expeditionBuySpy()
+ function expeditionBuySpy()
     local now = expeditionNow()
     if now - Expedition.LastSpyPurchase < 3 then
         GodLib:NotifyInfo("Leviathan Spy", "Wait before trying again.", 4)
@@ -3931,21 +3937,21 @@ local function expeditionBuySpy()
     expeditionQuerySpy(true)
 end
 
-local function expeditionGetGatePart(gate)
+ function expeditionGetGatePart(gate)
     if not gate then return nil end
     if gate:IsA("BasePart") then return gate end
     return expeditionFind(gate, {"Gate", "Main", "Door", "Part"}, true)
         or gate:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function expeditionMoveToObject(object, job, height)
+ function expeditionMoveToObject(object, job, height)
     local position = expeditionPosition(object)
     if not position then return false end
     local target = position + Vector3.new(0, height or 5, 0)
     return Core:MoveTo(target, job, "Expedition navigation", 8)
 end
 
-local function expeditionCanMove()
+ function expeditionCanMove()
     local character, humanoid, root = Core:GetCharacter()
     if not character or not humanoid or not root then return false end
     if humanoid.Health <= 0 then return false end
@@ -3953,7 +3959,7 @@ local function expeditionCanMove()
     return true
 end
 
-local function expeditionStartMove(name, targetGetter, height, onArrival)
+ function expeditionStartMove(name, targetGetter, height, onArrival)
     if Core.Jobs[name] then return false end
     Core:StartJob(name, function(job)
         local started = expeditionNow()
@@ -3994,12 +4000,12 @@ local function expeditionStartMove(name, targetGetter, height, onArrival)
     return true
 end
 
-local function expeditionStopJob(name)
+ function expeditionStopJob(name)
     Core:StopJob(name)
     Expedition.Jobs[name] = nil
 end
 
-local function expeditionStopAllJobs()
+ function expeditionStopAllJobs()
     local names = {}
     for name in pairs(Expedition.Jobs) do table.insert(names, name) end
     for _, name in ipairs(names) do expeditionStopJob(name) end
@@ -4009,7 +4015,7 @@ local function expeditionStopAllJobs()
     Core:StopMovement()
 end
 
-local function expeditionOpenFrozenGate()
+ function expeditionOpenFrozenGate()
     if not Config.FrozenAutoOpenGate then return false end
     local now = expeditionNow()
     if now - Expedition.LastGateAttempt < Config.FrozenGateCooldown then return false end
@@ -4035,7 +4041,7 @@ local function expeditionOpenFrozenGate()
     return result ~= nil
 end
 
-local function expeditionFrozenApproach()
+ function expeditionFrozenApproach()
     if not Config.FrozenAutoApproach then return false end
     if not Expedition.Frozen then return false end
     local gate = expeditionFindFrozenGate()
@@ -4052,7 +4058,7 @@ local function expeditionFrozenApproach()
     return true
 end
 
-local EXPEDITION_ITEM_IDS = {
+ EXPEDITION_ITEM_IDS = {
     ["Dinosaur Bones"] = {585},
     ["Dragon Egg"] = {565},
     ["Volcanic Magnet"] = {550},
@@ -4060,7 +4066,7 @@ local EXPEDITION_ITEM_IDS = {
     ["Scrap Metal"] = {566}
 }
 
-local function expeditionFindItemRemote(groupName, remoteName)
+ function expeditionFindItemRemote(groupName, remoteName)
     local modules = ReplicatedStorage:FindFirstChild("Modules")
     local net = modules and modules:FindFirstChild("Net")
     local group = net and net:FindFirstChild(groupName)
@@ -4070,7 +4076,7 @@ local function expeditionFindItemRemote(groupName, remoteName)
     return flat
 end
 
-local function expeditionReadItemValues(force)
+ function expeditionReadItemValues(force)
     expeditionConnectItemValueUpdates()
     local now = expeditionNow()
     if not force and now - Expedition.LastItemValueQuery < 2 then
@@ -4100,7 +4106,7 @@ local function expeditionReadItemValues(force)
     return true
 end
 
-local function expeditionConnectItemValueUpdates()
+ function expeditionConnectItemValueUpdates()
     if Expedition.ItemValueConnection then
         local connected = false
         pcall(function() connected = Expedition.ItemValueConnection.Connected end)
@@ -4135,7 +4141,7 @@ local function expeditionConnectItemValueUpdates()
     return true
 end
 
-local function expeditionReadLegacyInventory()
+ function expeditionReadLegacyInventory()
     local inventory = Core:Invoke("getInventory")
     if type(inventory) ~= "table" then
         Expedition.LastMaterialError = "getInventory did not return a table"
@@ -4160,7 +4166,7 @@ local function expeditionReadLegacyInventory()
     return true
 end
 
-local function expeditionRefreshInventory(force)
+ function expeditionRefreshInventory(force)
     local now = expeditionNow()
     if not force and now - Expedition.LastMaterialQuery < Config.ExpeditionMaterialRefresh then
         return Expedition.InventoryAt > 0 or Expedition.ItemValuesAt > 0
@@ -4190,21 +4196,21 @@ local function expeditionRefreshInventory(force)
     return true
 end
 
-local function expeditionGetMaterialCount(materialName, force)
+ function expeditionGetMaterialCount(materialName, force)
     if force or expeditionNow() - Expedition.LastMaterialQuery >= Config.ExpeditionMaterialRefresh then
         expeditionRefreshInventory(force == true)
     end
     return Expedition.Materials[materialName] or 0
 end
 
-local function expeditionIsPhysicalFruit(tool)
+ function expeditionIsPhysicalFruit(tool)
     if not tool or not tool:IsA("Tool") then return false end
     if string.match(tool.Name, " Fruit$") then return true end
     local ok, remote = pcall(function() return tool:FindFirstChild("EatRemote", true) end)
     return ok and remote ~= nil
 end
 
-local function expeditionSnapshotPhysicalFruits()
+ function expeditionSnapshotPhysicalFruits()
     local snapshot = {}
     for _, holder in ipairs({player:FindFirstChildOfClass("Backpack"), player.Character}) do
         for _, tool in ipairs(holder and holder:GetChildren() or {}) do
@@ -4214,7 +4220,7 @@ local function expeditionSnapshotPhysicalFruits()
     return snapshot
 end
 
-local function expeditionBeginLootAudit(materialName, object, source, beforeOverride, readableOverride, fruitSnapshot)
+ function expeditionBeginLootAudit(materialName, object, source, beforeOverride, readableOverride, fruitSnapshot)
     if not Config.ExpeditionVerifyLoot then return false end
     local before = beforeOverride
     local readable = readableOverride
@@ -4239,7 +4245,7 @@ local function expeditionBeginLootAudit(materialName, object, source, beforeOver
     return true
 end
 
-local function expeditionStartCollectibleTouch(jobName, object, materialName, source, height)
+ function expeditionStartCollectibleTouch(jobName, object, materialName, source, height)
     if not object or not object.Parent or Core.Jobs[jobName] then return false end
     local before
     local beforeReadable = false
@@ -4292,7 +4298,7 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
     return true
 end
 
-local function expeditionUpdateLootAudit()
+ function expeditionUpdateLootAudit()
     if not Config.ExpeditionVerifyLoot or next(Expedition.PendingLoot) == nil then return end
     local now = expeditionNow()
     if now - (Expedition.LastLootAuditRefresh or 0) < 1.5 then return end
@@ -4335,7 +4341,7 @@ local function expeditionUpdateLootAudit()
     end
 end
 
-local function expeditionGetLootAuditReport()
+ function expeditionGetLootAuditReport()
     local pending = 0
     for _ in pairs(Expedition.PendingLoot) do pending += 1 end
     return table.concat({
@@ -4352,15 +4358,15 @@ local function expeditionGetLootAuditReport()
     }, "\n")
 end
 
-local function expeditionFindEmberTemplate()
+ function expeditionFindEmberTemplate()
     return Workspace:FindFirstChild("EmberTemplate")
 end
 
-local function expeditionGetEmberTemplate()
+ function expeditionGetEmberTemplate()
     return expeditionFindEmberTemplate()
 end
 
-local function expeditionGetEmberPart(template)
+ function expeditionGetEmberPart(template)
     if not template then return nil end
     local part = template:IsA("BasePart") and template or expeditionFind(template, {"Part", "Handle"}, true)
     if part and part:IsA("BasePart") then return part end
@@ -4368,7 +4374,7 @@ local function expeditionGetEmberPart(template)
     return nil
 end
 
-local function expeditionFindAttachedEmber()
+ function expeditionFindAttachedEmber()
     local attached = Workspace:FindFirstChild("AttachedAzureEmber")
     if not attached then return nil end
     if attached:IsA("BasePart") then return attached end
@@ -4377,7 +4383,7 @@ local function expeditionFindAttachedEmber()
     return expeditionFind(attached, {"Part", "Handle"}, true)
 end
 
-local function expeditionFindAllEmbers()
+ function expeditionFindAllEmbers()
     local result = {}
     local seen = {}
     local attached = expeditionFindAttachedEmber()
@@ -4403,7 +4409,7 @@ local function expeditionFindAllEmbers()
     return result
 end
 
-local function expeditionScanEmbers()
+ function expeditionScanEmbers()
     local now = expeditionNow()
     if now - Expedition.LastEmberScan < 1 then return Expedition.EmberParts end
     Expedition.LastEmberScan = now
@@ -4423,7 +4429,7 @@ local function expeditionScanEmbers()
     return parts
 end
 
-local function expeditionCollectEmber()
+ function expeditionCollectEmber()
     if not Config.KitsuneAutoCollect then return false end
     if not expeditionAllowedForSea() then return false end
     if not Expedition.KitsuneIsland then return false end
@@ -4446,7 +4452,7 @@ local function expeditionCollectEmber()
     return true
 end
 
-local function expeditionFindShrinePrompt(shrine)
+ function expeditionFindShrinePrompt(shrine)
     if not shrine then return nil end
     for _, object in ipairs(shrine:GetDescendants()) do
         if object:IsA("ProximityPrompt") and object.Enabled then return object end
@@ -4454,7 +4460,7 @@ local function expeditionFindShrinePrompt(shrine)
     return nil
 end
 
-local function expeditionActivatePrompt(prompt, cooldownKey)
+ function expeditionActivatePrompt(prompt, cooldownKey)
     if not Config.ExpeditionPromptActions then return false end
     if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then return false end
     local now = expeditionNow()
@@ -4475,7 +4481,7 @@ local function expeditionActivatePrompt(prompt, cooldownKey)
     return true
 end
 
-local function expeditionShrinePrayer()
+ function expeditionShrinePrayer()
     if not Config.KitsuneAutoShrine then return false end
     if not expeditionAllowedForSea() then return false end
     if not Expedition.KitsuneIsland then return false end
@@ -4516,7 +4522,7 @@ local function expeditionShrinePrayer()
     return true
 end
 
-local function expeditionTradeEmbers()
+ function expeditionTradeEmbers()
     if not Config.KitsuneAutoTrade then return false end
     if not Expedition.KitsuneIsland then return false end
     local count = expeditionGetMaterialCount("Azure Ember")
@@ -4553,7 +4559,7 @@ local function expeditionTradeEmbers()
     return true
 end
 
-local function expeditionFindDragonEggPrompt(island)
+ function expeditionFindDragonEggPrompt(island)
     if not island then return nil end
     local core = island:FindFirstChild("Core", true)
     local eggs = core and core:FindFirstChild("SpawnedDragonEggs", true)
@@ -4566,7 +4572,7 @@ local function expeditionFindDragonEggPrompt(island)
     return nil
 end
 
-local function expeditionFindDinosaurBones()
+ function expeditionFindDinosaurBones()
     local result = {}
     local seen = {}
     for _, object in ipairs(Workspace:GetChildren()) do
@@ -4597,7 +4603,7 @@ local function expeditionFindDinosaurBones()
     return result
 end
 
-local function expeditionCollectDragonEgg()
+ function expeditionCollectDragonEgg()
     if not Config.PrehistoricAutoEgg then return false end
     if not Expedition.PrehistoricIsland then return false end
     local prompt = expeditionFindDragonEggPrompt(Expedition.PrehistoricIsland)
@@ -4635,7 +4641,7 @@ local function expeditionCollectDragonEgg()
     return activated
 end
 
-local function expeditionCollectBone()
+ function expeditionCollectBone()
     if not Config.PrehistoricAutoBones then return false end
     if not Expedition.PrehistoricIsland then return false end
     local bones = expeditionFindDinosaurBones()
@@ -4657,7 +4663,7 @@ local function expeditionCollectBone()
     return true
 end
 
-local function expeditionScanPrehistoric()
+ function expeditionScanPrehistoric()
     if not Config.PrehistoricMonitor then return end
     local now = expeditionNow()
     if now - Expedition.LastPrehistoricScan < 1 then return end
@@ -4686,7 +4692,7 @@ local function expeditionScanPrehistoric()
     end
 end
 
-local function expeditionPrehistoricVentIsActive(vent)
+ function expeditionPrehistoricVentIsActive(vent)
     if not vent then return false end
     local vfx = expeditionFind(vent, {"VFXLayer"}, true)
     local specs = vfx and vfx:FindFirstChild("Specs")
@@ -4717,7 +4723,7 @@ local function expeditionPrehistoricVentIsActive(vent)
     return false
 end
 
-local function expeditionGetPrehistoricRelic(island)
+ function expeditionGetPrehistoricRelic(island)
     local core = island and expeditionFind(island, {"Core"}, true)
     local relic = core and expeditionFind(core, {"PrehistoricRelic"}, true)
     if not relic then return nil, nil, nil end
@@ -4733,7 +4739,7 @@ local function expeditionGetPrehistoricRelic(island)
     return relic, health, maximum
 end
 
-local function expeditionParsePercentText(value)
+ function expeditionParsePercentText(value)
     local text = tostring(value or "")
     local percent = text:match("([%d%.]+)%s*%%")
     if percent then return math.clamp(tonumber(percent) or 0, 0, 100) end
@@ -4750,7 +4756,7 @@ local function expeditionParsePercentText(value)
     return nil
 end
 
-local function expeditionValuePercent(value, maximum)
+ function expeditionValuePercent(value, maximum)
     value, maximum = tonumber(value), tonumber(maximum)
     if not value then return nil end
     if maximum and maximum > 0 then return math.clamp(value / maximum * 100, 0, 100) end
@@ -4759,7 +4765,7 @@ local function expeditionValuePercent(value, maximum)
     return nil
 end
 
-local function expeditionAttributePercent(instance, words)
+ function expeditionAttributePercent(instance, words)
     if not instance then return nil end
     local ok, attributes = pcall(function() return instance:GetAttributes() end)
     if not ok or type(attributes) ~= "table" then return nil end
@@ -4784,7 +4790,7 @@ local function expeditionAttributePercent(instance, words)
     return nil
 end
 
-local function expeditionFindMeterText(root, words, cacheKey)
+ function expeditionFindMeterText(root, words, cacheKey)
     local cache = Expedition.Prehistoric.GuiHits
     local cached = cache[cacheKey]
     if cached and cached.Parent then
@@ -4810,7 +4816,7 @@ local function expeditionFindMeterText(root, words, cacheKey)
     return nil
 end
 
-local function expeditionGetPrehistoricMeters(island, relic, health, maximum)
+ function expeditionGetPrehistoricMeters(island, relic, health, maximum)
     local relicPercent, relicSource
     if health and maximum and maximum > 0 then
         relicPercent = expeditionValuePercent(health, maximum)
@@ -4876,7 +4882,7 @@ local function expeditionGetPrehistoricMeters(island, relic, health, maximum)
     return relicPercent, relicSource, pressurePercent, pressureSource
 end
 
-local function expeditionGetPrehistoricGolems()
+ function expeditionGetPrehistoricGolems()
     local folder = Workspace:FindFirstChild("Enemies")
     local result = {}
     for _, model in ipairs(folder and folder:GetChildren() or {}) do
@@ -4888,7 +4894,7 @@ local function expeditionGetPrehistoricGolems()
     return result
 end
 
-local function expeditionGetPrehistoricVentSnapshot(island)
+ function expeditionGetPrehistoricVentSnapshot(island)
     local core = island and expeditionFind(island, {"Core"}, true)
     local folder = core and expeditionFind(core, {"VolcanoRocks"}, true)
     local snapshot = {}
@@ -4910,7 +4916,7 @@ local function expeditionGetPrehistoricVentSnapshot(island)
     return snapshot
 end
 
-local function expeditionScanPrehistoricEvent()
+ function expeditionScanPrehistoricEvent()
     local now = expeditionNow()
     local data = Expedition.Prehistoric
     if now - (data.LastScan or 0) < Config.ExpeditionPrehistoricScanInterval then return data end
@@ -5050,7 +5056,7 @@ local function expeditionScanPrehistoricEvent()
     return data
 end
 
-local function expeditionGetPrehistoricEventReport()
+ function expeditionGetPrehistoricEventReport()
     local data = expeditionScanPrehistoricEvent()
     local health, maximum = data.RelicHealth, data.RelicMaxHealth
     local percent = health and maximum and maximum > 0 and math.floor(health / maximum * 100) or nil
@@ -5087,7 +5093,7 @@ local function expeditionGetPrehistoricEventReport()
     return table.concat(lines, "\n")
 end
 
-local function expeditionGetLeviathanModels()
+ function expeditionGetLeviathanModels()
     local folder = Workspace:FindFirstChild("SeaBeasts")
     local result = {}
     if not folder then return result end
@@ -5099,7 +5105,7 @@ local function expeditionGetLeviathanModels()
     return result
 end
 
-local function expeditionPartHealth(part)
+ function expeditionPartHealth(part)
     if not part then return nil end
     local health = part:FindFirstChild("Health")
     if health and (health:IsA("NumberValue") or health:IsA("IntValue")) then
@@ -5110,7 +5116,7 @@ local function expeditionPartHealth(part)
     return nil
 end
 
-local function expeditionHealthEnabled(part)
+ function expeditionHealthEnabled(part)
     if not part then return false end
     local value = part:GetAttribute("HealthEnabled")
     if value == nil then
@@ -5120,7 +5126,7 @@ local function expeditionHealthEnabled(part)
     return value == true
 end
 
-local function expeditionGetLeviathanParts(model)
+ function expeditionGetLeviathanParts(model)
     local result = {}
     if not model then return result end
     for _, object in ipairs(model:GetDescendants()) do
@@ -5159,7 +5165,7 @@ local function expeditionGetLeviathanParts(model)
     return result
 end
 
-local function expeditionGetLeviathanReport()
+ function expeditionGetLeviathanReport()
     local models = expeditionGetLeviathanModels()
     if #models == 0 then return "No Leviathan model in Workspace.SeaBeasts" end
     local output = {}
@@ -5177,9 +5183,9 @@ local function expeditionGetLeviathanReport()
     return table.concat(output, "\n")
 end
 
-local LeviathanHunt
+ LeviathanHunt
 
-local function expeditionGetLeviathanPriorityPart(modelFilter)
+ function expeditionGetLeviathanPriorityPart(modelFilter)
     local tracked = LeviathanHunt and LeviathanHunt.BestSegment
     if tracked and tracked.Root and tracked.Root.Parent
         and tracked.HealthEnabled and tracked.Alive ~= false
@@ -5201,7 +5207,7 @@ local function expeditionGetLeviathanPriorityPart(modelFilter)
     return selected
 end
 
-local function expeditionLockLeviathan()
+ function expeditionLockLeviathan()
     local target
     for _, candidate in ipairs(State.Targets) do
         if candidate.Kind == "Leviathan" then target = candidate break end
@@ -5232,7 +5238,7 @@ local function expeditionLockLeviathan()
     return true
 end
 
-local function expeditionRunLeviathanSegmentAssist()
+ function expeditionRunLeviathanSegmentAssist()
     if not Config.LeviathanSegmentAssist then return false end
     local now = expeditionNow()
     if now - Expedition.LastSegmentPick < Config.LeviathanSegmentPickInterval then return false end
@@ -5265,7 +5271,7 @@ local function expeditionRunLeviathanSegmentAssist()
     return true
 end
 
-local function expeditionGetFrozenReport()
+ function expeditionGetFrozenReport()
     local frozen = expeditionGetIslandRecord("frozen")
     local gate = expeditionFindFrozenGate()
     local heart = expeditionFindFrozenHeartObject()
@@ -5283,7 +5289,7 @@ local function expeditionGetFrozenReport()
     return table.concat(lines, "\n")
 end
 
-local function expeditionGetKitsuneReport()
+ function expeditionGetKitsuneReport()
     expeditionScanEmbers()
     local root = expeditionPlayerRoot()
     local nearest = Expedition.NearestEmber
@@ -5303,7 +5309,7 @@ local function expeditionGetKitsuneReport()
     return table.concat(lines, "\n")
 end
 
-local function expeditionGetPrehistoricReport()
+ function expeditionGetPrehistoricReport()
     local island = Expedition.PrehistoricIsland
     local egg = island and expeditionFindDragonEggPrompt(island)
     local bones = island and expeditionFindDinosaurBones() or {}
@@ -5325,7 +5331,7 @@ local function expeditionGetPrehistoricReport()
     }, "\n")
 end
 
-local function expeditionGetEventLogReport()
+ function expeditionGetEventLogReport()
     local output = {}
     for _, item in ipairs(expeditionGetRecentEvents(18)) do
         table.insert(output, string.format("[%s] %s: %s",
@@ -5336,7 +5342,7 @@ local function expeditionGetEventLogReport()
     return #output > 0 and table.concat(output, "\n") or "No expedition events recorded"
 end
 
-local function expeditionGetCountersReport()
+ function expeditionGetCountersReport()
     local output = {}
     for key, value in pairs(Expedition.Counters) do
         table.insert(output, tostring(key) .. ": " .. tostring(value))
@@ -5345,7 +5351,7 @@ local function expeditionGetCountersReport()
     return table.concat(output, "\n")
 end
 
-local function expeditionGetStatusReport()
+ function expeditionGetStatusReport()
     local root = expeditionPlayerRoot()
     local boat = Core:FindPlayerBoat()
     local target = getCurrentTarget()
@@ -5365,7 +5371,7 @@ local function expeditionGetStatusReport()
     return table.concat(lines, "\n")
 end
 
-local function expeditionForceRefresh()
+ function expeditionForceRefresh()
     Expedition.LastIslandScan = 0
     Expedition.LastEmberScan = 0
     Expedition.LastPrehistoricScan = 0
@@ -5378,7 +5384,7 @@ local function expeditionForceRefresh()
     GodLib:NotifySuccess("Expedition", "World scan refreshed.", 4)
 end
 
-local function expeditionStopAll()
+ function expeditionStopAll()
     expeditionStopAllJobs()
     Config.FrozenAutoApproach = false
     Config.FrozenAutoOpenGate = false
@@ -5400,7 +5406,7 @@ local function expeditionStopAll()
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
 
-local function expeditionSetEnabled(value)
+ function expeditionSetEnabled(value)
     Config.ExpeditionEnabled = value
     Expedition.Enabled = value
     if not value then expeditionStopAllJobs() end
@@ -5816,7 +5822,7 @@ function LeviathanHunt:SetEnabled(value)
 end
 
 
-local LeviathanReadiness = {
+ LeviathanReadiness = {
     Enabled = true,
     LastScan = 0,
     LastState = "Unknown",
@@ -6069,7 +6075,7 @@ function LeviathanReadiness:SetEnabled(value)
     return self.Enabled
 end
 
-local function expeditionBuildLeviathanReadinessUI()
+ function expeditionBuildLeviathanReadinessUI()
     local section = LeviathanTab:AddSection("Crew and Boat Readiness")
     section:AddToggle("Leviathan Readiness", {
         Title = "Monitor crew and boat readiness",
@@ -6132,7 +6138,7 @@ local function expeditionBuildLeviathanReadinessUI()
     })
 end
 
-local function expeditionBuildLeviathanHuntUI()
+ function expeditionBuildLeviathanHuntUI()
     local section = LeviathanTab:AddSection("Leviathan Hunt Intelligence")
     section:AddToggle("Leviathan Hunt Intel", {
         Title = "Enable hunt intelligence",
@@ -6250,7 +6256,7 @@ local function expeditionBuildLeviathanHuntUI()
     })
 end
 
-local function expeditionRunFrozen()
+ function expeditionRunFrozen()
     if not Config.ExpeditionEnabled or not Config.FrozenDimensionMonitor then return end
     if not expeditionAllowedForSea() then return end
     if Config.FrozenAutoApproach then expeditionFrozenApproach() end
@@ -6258,7 +6264,7 @@ local function expeditionRunFrozen()
     expeditionRunLeviathanSegmentAssist()
 end
 
-local function expeditionRunKitsune()
+ function expeditionRunKitsune()
     if not Config.ExpeditionEnabled then return end
     if not Expedition.KitsuneIsland then return end
     if Config.KitsuneAutoCollect then expeditionCollectEmber() end
@@ -6266,14 +6272,14 @@ local function expeditionRunKitsune()
     if Config.KitsuneAutoTrade then expeditionTradeEmbers() end
 end
 
-local function expeditionRunPrehistoric()
+ function expeditionRunPrehistoric()
     if not Config.ExpeditionEnabled or not Expedition.PrehistoricIsland then return end
     if Config.PrehistoricAutoEgg then expeditionCollectDragonEgg() end
     if Config.PrehistoricAutoBones then expeditionCollectBone() end
 end
 
 
-local CIAEventEngine = {
+ CIAEventEngine = {
     Version = "1.0.0",
     Enabled = true,
     LastScan = 0,
@@ -6603,7 +6609,7 @@ function CIAEventEngine:SetEnabled(value)
     return self.Enabled
 end
 
-local function expeditionUpdate()
+ function expeditionUpdate()
     if not State.Running or not Config.ExpeditionEnabled then return end
     local now = expeditionNow()
     if now - Expedition.LastTick < Config.ExpeditionRefresh then return end
@@ -6638,7 +6644,7 @@ local function expeditionUpdate()
 end
 
 
-local SeaOperations = {
+ SeaOperations = {
     Enabled = true,
     LastUpdate = 0,
     LastThreatScan = 0,
@@ -6771,7 +6777,7 @@ Config.SeaOperationAutoClearTarget = true
 Config.SeaOperationTargetLockSeconds = 20
 Config.SeaOperationRouteName = "Level 6"
 
-local SeaOperationPriority = {
+ SeaOperationPriority = {
     Threat = 1,
     Leviathan = 2,
     ["Sea Beast"] = 3,
@@ -6782,7 +6788,7 @@ local SeaOperationPriority = {
     Shark = 8
 }
 
-local SeaOperationProfiles = {
+ SeaOperationProfiles = {
     Leviathan = {
         StopDistance = 150,
         PreferredRange = 220,
@@ -6848,17 +6854,17 @@ local SeaOperationProfiles = {
     }
 }
 
-local function seaOpNow()
+ function seaOpNow()
     return os.clock()
 end
 
-local function seaOpLog(message)
+ function seaOpLog(message)
     if Config.SeaOperationDebug then
         print("[Sea Hub/Operations] " .. tostring(message))
     end
 end
 
-local function seaOpError(scope, err)
+ function seaOpError(scope, err)
     local entry = {
         At = os.time(),
         Scope = tostring(scope),
@@ -6873,7 +6879,7 @@ local function seaOpError(scope, err)
     warn("[Sea Hub/Operations] " .. entry.Scope .. ": " .. entry.Error)
 end
 
-local function seaOpProtected(scope, callback, ...)
+ function seaOpProtected(scope, callback, ...)
     if type(callback) ~= "function" then return false, "callback unavailable" end
     local args = table.pack(...)
     local packed = table.pack(pcall(function()
@@ -6886,18 +6892,18 @@ local function seaOpProtected(scope, callback, ...)
     return true, table.unpack(packed, 2, packed.n)
 end
 
-local function seaOpIsAlive(instance)
+ function seaOpIsAlive(instance)
     if not instance then return false end
     local ok, parent = pcall(function() return instance.Parent end)
     return ok and parent ~= nil
 end
 
-local function seaOpRoot(model)
+ function seaOpRoot(model)
     if not model then return nil end
     return Core:GetSeaEventRoot(model) or rootOf(model)
 end
 
-local function seaOpPosition(instance)
+ function seaOpPosition(instance)
     if not instance then return nil end
     local ok, position = pcall(function()
         if instance:IsA("BasePart") then return instance.Position end
@@ -6908,28 +6914,28 @@ local function seaOpPosition(instance)
     return ok and position or nil
 end
 
-local function seaOpDistance(a, b)
+ function seaOpDistance(a, b)
     if not a or not b then return math.huge end
     local ok, distance = pcall(function() return (a - b).Magnitude end)
     return ok and distance or math.huge
 end
 
-local function seaOpPlayer()
+ function seaOpPlayer()
     local character, humanoid, root = Core:GetCharacter()
     return character, humanoid, root
 end
 
-local function seaOpPlayerPosition()
+ function seaOpPlayerPosition()
     local _, _, root = seaOpPlayer()
     return root and root.Position or nil
 end
 
-local function seaOpSeaAllowed()
+ function seaOpSeaAllowed()
     if not Config.SeaOperationRequireThirdSea then return true end
     return expeditionIsThirdSea()
 end
 
-local function seaOpNormalizeKind(kind)
+ function seaOpNormalizeKind(kind)
     if type(kind) ~= "string" then return "Unknown" end
     if kind == "Ghost Ship" then return "Ghost Ship" end
     if kind == "Ship" then return "Ship" end
@@ -6939,7 +6945,7 @@ local function seaOpNormalizeKind(kind)
     return kind
 end
 
-local function seaOpTargetValid(target)
+ function seaOpTargetValid(target)
     if type(target) ~= "table" or not target.Model then return false end
     if not seaOpIsAlive(target.Model) then return false end
     local root = seaOpRoot(target.Model)
@@ -6955,7 +6961,7 @@ local function seaOpTargetValid(target)
     return true
 end
 
-local function seaOpRecord(category, name, detail, extra)
+ function seaOpRecord(category, name, detail, extra)
     if not Config.SeaOperationLog then return end
     SeaOperations.EventCounter += 1
     local record = {
@@ -6974,7 +6980,7 @@ local function seaOpRecord(category, name, detail, extra)
     expeditionRecord(category, name, detail)
 end
 
-local function seaOpNotify(key, title, message, cooldown)
+ function seaOpNotify(key, title, message, cooldown)
     local now = seaOpNow()
     local last = SeaOperations.LastWarning[key] or 0
     if now - last < (cooldown or Config.SeaThreatAlertCooldown) then return false end
@@ -6983,7 +6989,7 @@ local function seaOpNotify(key, title, message, cooldown)
     return true
 end
 
-local function seaOpGetThreatClass(kind, distance, health)
+ function seaOpGetThreatClass(kind, distance, health)
     if kind == "Threat" or kind == "Leviathan" or kind == "Terrorshark" then
         return "Critical"
     end
@@ -6999,7 +7005,7 @@ local function seaOpGetThreatClass(kind, distance, health)
     return "Info"
 end
 
-local function seaOpThreatScore(target)
+ function seaOpThreatScore(target)
     local kind = seaOpNormalizeKind(target.Kind)
     local base = SeaOperationPriority[kind] or 20
     local distance = tonumber(target.Distance) or math.huge
@@ -7015,7 +7021,7 @@ local function seaOpThreatScore(target)
     return base * 100 + distanceBonus + healthBonus
 end
 
-local function seaOpSortTargets(targets)
+ function seaOpSortTargets(targets)
     table.sort(targets, function(a, b)
         local scoreA = seaOpThreatScore(a)
         local scoreB = seaOpThreatScore(b)
@@ -7027,7 +7033,7 @@ local function seaOpSortTargets(targets)
     return targets
 end
 
-local function seaOpRefreshTargetSnapshot(target)
+ function seaOpRefreshTargetSnapshot(target)
     if not seaOpTargetValid(target) then return nil end
     local snapshot = Core:GetSeaEventTargetSnapshot(target)
     if not snapshot then return nil end
@@ -7042,7 +7048,7 @@ local function seaOpRefreshTargetSnapshot(target)
     return snapshot
 end
 
-local function seaOpGetAllTargets()
+ function seaOpGetAllTargets()
     local position = seaOpPlayerPosition()
     if not position then return {} end
     local targets = {}
@@ -7083,7 +7089,7 @@ local function seaOpGetAllTargets()
     return seaOpSortTargets(targets)
 end
 
-local function seaOpFindByKind(kind)
+ function seaOpFindByKind(kind)
     kind = seaOpNormalizeKind(kind)
     for _, target in ipairs(seaOpGetAllTargets()) do
         if target.Kind == kind then return target end
@@ -7091,7 +7097,7 @@ local function seaOpFindByKind(kind)
     return nil
 end
 
-local function seaOpGetTargetReport(target)
+ function seaOpGetTargetReport(target)
     if not target then return "No active target" end
     local snapshot = seaOpRefreshTargetSnapshot(target)
     if not snapshot then return "Target disappeared or is no longer valid" end
@@ -7107,7 +7113,7 @@ local function seaOpGetTargetReport(target)
     }, "\n")
 end
 
-local function seaOpSetTarget(target, reason)
+ function seaOpSetTarget(target, reason)
     if not target or not seaOpTargetValid(target) then return false end
     local snapshot = seaOpRefreshTargetSnapshot(target)
     if not snapshot then return false end
@@ -7131,7 +7137,7 @@ local function seaOpSetTarget(target, reason)
     return true
 end
 
-local function seaOpClearTarget(reason)
+ function seaOpClearTarget(reason)
     local old = State.Target
     State.Target = nil
     if old and old.Model then
@@ -7142,7 +7148,7 @@ local function seaOpClearTarget(reason)
     return true
 end
 
-local function seaOpSelectTarget(force)
+ function seaOpSelectTarget(force)
     local now = seaOpNow()
     if not force and now - SeaOperations.LastTargetCycle < Config.SeaTargetRefresh then
         return State.Target
@@ -7166,7 +7172,7 @@ local function seaOpSelectTarget(force)
     return selected
 end
 
-local function seaOpGetProfile(target)
+ function seaOpGetProfile(target)
     if not Config.SeaCombatProfiles or not target then
         return {
             StopDistance = Config.SeaCombatStopDistance,
@@ -7193,7 +7199,7 @@ local function seaOpGetProfile(target)
     return profile
 end
 
-local function seaOpGetTargetFocus(target)
+ function seaOpGetTargetFocus(target)
     if not target or not target.Model then return nil end
     local kind = seaOpNormalizeKind(target.Kind)
     if kind == "Leviathan" and Config.SeaCombatLeviathanSegments then
@@ -7209,7 +7215,7 @@ local function seaOpGetTargetFocus(target)
     return seaOpRoot(target.Model), target.Model
 end
 
-local function seaOpGetBoatStatus()
+ function seaOpGetBoatStatus()
     local boat = Core:FindPlayerBoat()
     if not boat then
         return {
@@ -7256,7 +7262,7 @@ local function seaOpGetBoatStatus()
     }
 end
 
-local function seaOpUpdateBoatTelemetry()
+ function seaOpUpdateBoatTelemetry()
     local status = seaOpGetBoatStatus()
     SeaOperations.BoatTelemetry = status
     if not status.Exists then
@@ -7281,7 +7287,7 @@ local function seaOpUpdateBoatTelemetry()
     return status
 end
 
-local function seaOpDetectStuckBoat(status)
+ function seaOpDetectStuckBoat(status)
     if not status or not status.Exists or not status.Position then
         SeaOperations.LastPosition = nil
         SeaOperations.StuckCount = 0
@@ -7310,7 +7316,7 @@ local function seaOpDetectStuckBoat(status)
     return false
 end
 
-local function seaOpRecoverBoat(status)
+ function seaOpRecoverBoat(status)
     if not Config.SeaBoatRecoveryEnabled or not status or not status.Exists then return false end
     local boat = status.Model
     local seat = status.Seat
@@ -7327,7 +7333,7 @@ local function seaOpRecoverBoat(status)
     return true
 end
 
-local function seaOpThreatScan()
+ function seaOpThreatScan()
     if not Config.SeaThreatMonitor then return {} end
     local now = seaOpNow()
     if now - SeaOperations.LastThreatScan < Config.SeaThreatInterval then
@@ -7368,7 +7374,7 @@ local function seaOpThreatScan()
     return threats
 end
 
-local function seaOpGetThreatReport()
+ function seaOpGetThreatReport()
     local threats = seaOpThreatScan()
     local lines = {}
     for index, target in ipairs(threats) do
@@ -7383,7 +7389,7 @@ local function seaOpGetThreatReport()
     return #lines > 0 and table.concat(lines, "\n") or "No sea threats detected"
 end
 
-local function seaOpFindShipComponents(model)
+ function seaOpFindShipComponents(model)
     if not model then return {} end
     local components = {}
     local seen = {}
@@ -7422,7 +7428,7 @@ local function seaOpFindShipComponents(model)
     return components
 end
 
-local function seaOpGetShipReport()
+ function seaOpGetShipReport()
     local target = State.Target
     if not target or (target.Kind ~= "Ship" and target.Kind ~= "Ghost Ship") then
         for _, candidate in ipairs(SeaOperations.Threats) do
@@ -7445,7 +7451,7 @@ local function seaOpGetShipReport()
     return table.concat(lines, "\n")
 end
 
-local function seaOpGetLeviathanFocusReport()
+ function seaOpGetLeviathanFocusReport()
     local model = expeditionGetLeviathanModels()[1]
     if not model then return "No Leviathan detected" end
     local segments = expeditionGetLeviathanParts(model)
@@ -7460,7 +7466,7 @@ local function seaOpGetLeviathanFocusReport()
     return table.concat(lines, "\n")
 end
 
-local function seaOpGetCombatPosition(target)
+ function seaOpGetCombatPosition(target)
     if not target then return nil end
     local profile = seaOpGetProfile(target)
     local focus = seaOpGetTargetFocus(target)
@@ -7482,7 +7488,7 @@ local function seaOpGetCombatPosition(target)
     return destination
 end
 
-local function seaOpIsSubmerged(target)
+ function seaOpIsSubmerged(target)
     if not target or not target.Model then return false end
     local model = target.Model
     local attributes = {"Submerged", "IsSubmerged", "Underwater", "IsUnderwater"}
@@ -7499,7 +7505,7 @@ local function seaOpIsSubmerged(target)
     return false
 end
 
-local function seaOpIsTargetInvulnerable(target)
+ function seaOpIsTargetInvulnerable(target)
     if not target or not target.Model then return false end
     local model = target.Model
     for _, attribute in ipairs({"Invulnerable", "IsInvulnerable", "Shielded", "DamageDisabled"}) do
@@ -7510,7 +7516,7 @@ local function seaOpIsTargetInvulnerable(target)
     return false
 end
 
-local function seaOpTargetHealthChanged(target)
+ function seaOpTargetHealthChanged(target)
     if not target or not target.Model then return false, nil end
     local health = Core:GetSeaEventHealth(target.Model)
     if health == nil then return false, nil end
@@ -7525,7 +7531,7 @@ local function seaOpTargetHealthChanged(target)
     return changed, health
 end
 
-local function seaOpRecordCombat(target, action, detail)
+ function seaOpRecordCombat(target, action, detail)
     SeaOperations.ActionCounter += 1
     SeaOperations.SessionStats.CombatActions += 1
     seaOpRecord("Combat", target and target.Model and target.Model.Name or "Unknown",
@@ -7535,7 +7541,7 @@ local function seaOpRecordCombat(target, action, detail)
         })
 end
 
-local function seaOpEquipPreferredWeapon(target)
+ function seaOpEquipPreferredWeapon(target)
     if not Config.SeaCombatAutoWeapon then return false end
     local profile = seaOpGetProfile(target)
     local preferred = profile.Weapon or Config.Weapon
@@ -7555,7 +7561,7 @@ local function seaOpEquipPreferredWeapon(target)
     return false
 end
 
-local function seaOpCanAttack(target)
+ function seaOpCanAttack(target)
     if not target or not seaOpTargetValid(target) then return false end
     if Config.SeaCombatRespectDodge and Core:GetSeaEventDodgeState() then return false end
     if seaOpIsSubmerged(target) then return false end
@@ -7565,7 +7571,7 @@ local function seaOpCanAttack(target)
     return true
 end
 
-local function seaOpActivateWeapon(target)
+ function seaOpActivateWeapon(target)
     if not Config.SeaCombatAutoAttack or not seaOpCanAttack(target) then return false end
     local now = seaOpNow()
     if now - SeaOperations.LastCombatAction < Config.SeaCombatAttackCooldown then return false end
@@ -7598,7 +7604,7 @@ local function seaOpActivateWeapon(target)
     return true
 end
 
-local function seaOpActivateSkills(target)
+ function seaOpActivateSkills(target)
     if not Config.SeaCombatAutoSkills or not target or not target.Model then return false end
     if Config.SeaCombatRespectDodge and Core:GetSeaEventDodgeState() then return false end
     if seaOpIsSubmerged(target) or seaOpIsTargetInvulnerable(target) then return false end
@@ -7632,7 +7638,7 @@ local function seaOpActivateSkills(target)
     return false
 end
 
-local function seaOpCombatStep(target)
+ function seaOpCombatStep(target)
     if not Config.SeaCombatAssist or not target then return false end
     if not seaOpTargetValid(target) then return false end
     local snapshot = seaOpRefreshTargetSnapshot(target)
@@ -7692,7 +7698,7 @@ local function seaOpCombatStep(target)
     return true
 end
 
-local function seaOpSelectByButton(kind)
+ function seaOpSelectByButton(kind)
     local target = seaOpFindByKind(kind)
     if not target then
         GodLib:NotifyInfo("Sea Operations", "No " .. tostring(kind) .. " target detected.", 5)
@@ -7705,7 +7711,7 @@ local function seaOpSelectByButton(kind)
     return false
 end
 
-local function seaOpCycleTarget(direction)
+ function seaOpCycleTarget(direction)
     local targets = seaOpGetAllTargets()
     if #targets == 0 then
         seaOpClearTarget("No targets available")
@@ -7724,7 +7730,7 @@ local function seaOpCycleTarget(direction)
     return seaOpSetTarget(targets[nextIndex], "Manual target cycle")
 end
 
-local function seaOpGetTargetHealthHistory()
+ function seaOpGetTargetHealthHistory()
     local target = State.Target
     if not target or not target.Model then return "No target selected" end
     local current = Core:GetSeaEventHealth(target.Model)
@@ -7740,7 +7746,7 @@ local function seaOpGetTargetHealthHistory()
     return table.concat(lines, "\n")
 end
 
-local function seaOpFindResourceObjects()
+ function seaOpFindResourceObjects()
     local result = {}
     local seen = {}
     local roots = {
@@ -7780,7 +7786,7 @@ local function seaOpFindResourceObjects()
     return result
 end
 
-local function seaOpScanResources(force)
+ function seaOpScanResources(force)
     local now = seaOpNow()
     if not force and now - SeaOperations.LastResourceScan < Config.SeaResourceInterval then
         return SeaOperations.Resources
@@ -7805,7 +7811,7 @@ local function seaOpScanResources(force)
     return resources
 end
 
-local function seaOpGetResourceReport()
+ function seaOpGetResourceReport()
     local resources = seaOpScanResources(true)
     local lines = {}
     for index, resource in ipairs(resources) do
@@ -7816,7 +7822,7 @@ local function seaOpGetResourceReport()
     return #lines > 0 and table.concat(lines, "\n") or "No recognized resources detected"
 end
 
-local function seaOpApproachNearestResource()
+ function seaOpApproachNearestResource()
     if not Config.SeaResourceAutoApproach then return false end
     local resources = seaOpScanResources(true)
     local resource = resources[1]
@@ -7835,14 +7841,14 @@ local function seaOpApproachNearestResource()
     return true
 end
 
-local function seaOpGetZonePosition(name)
+ function seaOpGetZonePosition(name)
     local zone = Core:GetSeaZonePosition(name)
     if typeof(zone) == "Vector3" then return zone end
     if type(zone) == "table" and typeof(zone.Position) == "Vector3" then return zone.Position end
     return nil
 end
 
-local function seaOpBuildRoute(name)
+ function seaOpBuildRoute(name)
     local route = {}
     local zonePosition = seaOpGetZonePosition(name)
     if zonePosition then
@@ -7857,7 +7863,7 @@ local function seaOpBuildRoute(name)
     return route
 end
 
-local function seaOpSetRoute(route)
+ function seaOpSetRoute(route)
     if type(route) ~= "table" then return false end
     local valid = {}
     for _, waypoint in ipairs(route) do
@@ -7874,7 +7880,7 @@ local function seaOpSetRoute(route)
     return #valid > 0
 end
 
-local function seaOpStartRoute()
+ function seaOpStartRoute()
     if Core.Jobs["SeaOperationsRoute"] then return false end
     if #SeaOperations.Route == 0 then
         if Config.SeaRouteUseZones then
@@ -7936,7 +7942,7 @@ local function seaOpStartRoute()
     return true
 end
 
-local function seaOpStopRoute()
+ function seaOpStopRoute()
     Config.SeaRouteEnabled = false
     Core:StopJob("SeaOperationsRoute")
     SeaOperations.RouteJob = nil
@@ -7944,7 +7950,7 @@ local function seaOpStopRoute()
     if boat then Core:StopBoat(boat) end
 end
 
-local function seaOpGetRouteReport()
+ function seaOpGetRouteReport()
     local lines = {
         "Route enabled: " .. tostring(Config.SeaRouteEnabled),
         "Route name: " .. tostring(Config.SeaOperationRouteName),
@@ -7958,7 +7964,7 @@ local function seaOpGetRouteReport()
     return table.concat(lines, "\n")
 end
 
-local function seaOpGetSessionReport()
+ function seaOpGetSessionReport()
     local stats = {}
     for key, value in pairs(SeaOperations.SessionStats) do
         table.insert(stats, tostring(key) .. ": " .. tostring(value))
@@ -7971,7 +7977,7 @@ local function seaOpGetSessionReport()
     return table.concat(stats, "\n")
 end
 
-local function seaOpGetErrorReport()
+ function seaOpGetErrorReport()
     local lines = {}
     for index = math.max(1, #SeaOperations.Errors - 19), #SeaOperations.Errors do
         local item = SeaOperations.Errors[index]
@@ -7980,7 +7986,7 @@ local function seaOpGetErrorReport()
     return #lines > 0 and table.concat(lines, "\n") or "No errors recorded"
 end
 
-local function seaOpGetHistoryReport()
+ function seaOpGetHistoryReport()
     local lines = {}
     for index = math.max(1, #SeaOperations.TargetHistory - 24), #SeaOperations.TargetHistory do
         local item = SeaOperations.TargetHistory[index]
@@ -7990,7 +7996,7 @@ local function seaOpGetHistoryReport()
     return #lines > 0 and table.concat(lines, "\n") or "No Sea Operations events recorded"
 end
 
-local function seaOpUpdateTelemetry()
+ function seaOpUpdateTelemetry()
     local target = State.Target
     if target and seaOpTargetValid(target) then
         local snapshot = seaOpRefreshTargetSnapshot(target)
@@ -8005,7 +8011,7 @@ local function seaOpUpdateTelemetry()
     seaOpUpdateBoatTelemetry()
 end
 
-local function seaOpUpdate()
+ function seaOpUpdate()
     if not State.Running or not Config.SeaOperationsEnabled or not SeaOperations.Enabled then return end
     if not seaOpSeaAllowed() then return end
     local now = seaOpNow()
@@ -8046,7 +8052,7 @@ local function seaOpUpdate()
     end
 end
 
-local function seaOpSetEnabled(value)
+ function seaOpSetEnabled(value)
     Config.SeaOperationsEnabled = value
     SeaOperations.Enabled = value
     if not value then
@@ -8057,7 +8063,7 @@ local function seaOpSetEnabled(value)
     end
 end
 
-local function seaOpStopAll()
+ function seaOpStopAll()
     Config.SeaOperationsEnabled = false
     Config.SeaCombatAssist = false
     Config.SeaCombatApproach = false
@@ -8075,7 +8081,7 @@ local function seaOpStopAll()
     GodLib:NotifyInfo("Sea Operations", "All Sea Operations movement and combat assists stopped.", 5)
 end
 
-local function seaOpManualRefresh()
+ function seaOpManualRefresh()
     SeaOperations.LastThreatScan = 0
     SeaOperations.LastResourceScan = 0
     pcall(seaOpThreatScan)
@@ -8087,7 +8093,7 @@ end
 
 
 
-local SeaNavigation = {
+ SeaNavigation = {
     Version = "1.0.0",
     Active = true,
     Token = 0,
@@ -9324,7 +9330,7 @@ end
 SeaNavigation:ValidateSettings()
 
 
-local SeaEventRuntime = {
+ SeaEventRuntime = {
     Enabled = true,
     LastTick = 0,
     LastTargetScan = 0,
@@ -9692,11 +9698,11 @@ Config.SeaEventEngineSelectedKinds = {
     Leviathan = true
 }
 
-local function seaEngineNow()
+ function seaEngineNow()
     return os.clock()
 end
 
-local function seaEngineSafeCall(label, callback, ...)
+ function seaEngineSafeCall(label, callback, ...)
     local args = table.pack(...)
     local ok, a, b, c, d = pcall(function()
         return callback(table.unpack(args, 1, args.n))
@@ -9708,26 +9714,26 @@ local function seaEngineSafeCall(label, callback, ...)
     return a, b, c, d
 end
 
-local function seaEngineIsAlive(instance)
+ function seaEngineIsAlive(instance)
     return instance ~= nil and instance.Parent ~= nil
 end
 
-local function seaEngineDistance(a, b)
+ function seaEngineDistance(a, b)
     if typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" then return math.huge end
     return (a - b).Magnitude
 end
 
-local function seaEnginePlayer()
+ function seaEnginePlayer()
     local character, humanoid, root = Core:GetCharacter()
     return character, humanoid, root
 end
 
-local function seaEnginePlayerPosition()
+ function seaEnginePlayerPosition()
     local _, _, root = seaEnginePlayer()
     return root and root.Position or nil
 end
 
-local function seaEngineSetState(nextState, detail)
+ function seaEngineSetState(nextState, detail)
     if type(nextState) ~= "string" then return false end
     if SeaEventRuntime.CurrentState == nextState then
         if detail then SeaEventRuntime.CurrentSubstate = tostring(detail) end
@@ -9757,7 +9763,7 @@ local function seaEngineSetState(nextState, detail)
     return true
 end
 
-local function seaEngineSetZone(zoneName)
+ function seaEngineSetZone(zoneName)
     local position = Core:GetSeaZonePosition(zoneName)
     if not position then return false end
     if SeaEventRuntime.CurrentZone ~= zoneName then
@@ -9771,14 +9777,14 @@ local function seaEngineSetZone(zoneName)
     return true
 end
 
-local function seaEngineIsThirdSea()
+ function seaEngineIsThirdSea()
     if not Config.SeaEventEngineRequireThirdSea then return true end
     local ok, result = pcall(expeditionIsThirdSea)
     if ok then return result == true end
     return false
 end
 
-local function seaEngineGetHealth(model)
+ function seaEngineGetHealth(model)
     if not model then return nil end
     local health = Core:GetSeaEventHealth(model)
     if type(health) == "number" then return health end
@@ -9787,7 +9793,7 @@ local function seaEngineGetHealth(model)
     return nil
 end
 
-local function seaEngineGetMaxHealth(model)
+ function seaEngineGetMaxHealth(model)
     if not model then return nil end
     local attribute = model:GetAttribute("MaxHealth")
     if type(attribute) == "number" and attribute > 0 then return attribute end
@@ -9806,14 +9812,14 @@ local function seaEngineGetMaxHealth(model)
     return nil
 end
 
-local function seaEngineGetHealthPercent(model)
+ function seaEngineGetHealthPercent(model)
     local health = seaEngineGetHealth(model)
     local maximum = seaEngineGetMaxHealth(model)
     if not health or not maximum or maximum <= 0 then return nil end
     return math.clamp(health / maximum, 0, 1)
 end
 
-local function seaEngineGetTargetRoot(model, kind)
+ function seaEngineGetTargetRoot(model, kind)
     if not model then return nil end
     kind = seaOpNormalizeKind(kind or Core:SeaEventKind(model, model.Parent and model.Parent.Name == "SeaBeasts"))
     if kind == "Ship" or kind == "Ghost Ship" then
@@ -9833,7 +9839,7 @@ local function seaEngineGetTargetRoot(model, kind)
     return Core:GetSeaEventRoot(model)
 end
 
-local function seaEngineGetTargetPosition(target)
+ function seaEngineGetTargetPosition(target)
     if not target or not target.Model then return nil end
     local kind = seaOpNormalizeKind(target.Kind)
     local root = seaEngineGetTargetRoot(target.Model, kind)
@@ -9841,7 +9847,7 @@ local function seaEngineGetTargetPosition(target)
     return Core:GetSeaEventSpot(target.Model)
 end
 
-local function seaEngineGetTargetPhase(target)
+ function seaEngineGetTargetPhase(target)
     if not target or not target.Model or not seaEngineIsAlive(target.Model) then return "Despawned" end
     local model = target.Model
     local health = seaEngineGetHealth(model)
@@ -9870,13 +9876,13 @@ local function seaEngineGetTargetPhase(target)
     return "Active"
 end
 
-local function seaEngineGetProfile(target)
+ function seaEngineGetProfile(target)
     if not target then return SeaEventRuntime.Profiles.Threat end
     local kind = seaOpNormalizeKind(target.Kind)
     return SeaEventRuntime.Profiles[kind] or SeaEventRuntime.Profiles.Threat
 end
 
-local function seaEngineGetKindFromModel(model)
+ function seaEngineGetKindFromModel(model)
     if not model or not model:IsA("Model") then return nil end
     local isBeast = model.Parent and model.Parent.Name == "SeaBeasts"
     local kind = Core:SeaEventKind(model, isBeast)
@@ -9894,7 +9900,7 @@ local function seaEngineGetKindFromModel(model)
     return kind
 end
 
-local function seaEngineIsSelectedKind(kind)
+ function seaEngineIsSelectedKind(kind)
     if kind == "Lava Golem" then
         return Config.PrehistoricAutoGolemCombat == true and Expedition.Prehistoric.Active == true
     elseif kind == "Volcano Vent" then
@@ -9906,7 +9912,7 @@ local function seaEngineIsSelectedKind(kind)
     return false
 end
 
-local function seaEngineBuildTarget(model, kind)
+ function seaEngineBuildTarget(model, kind)
     if not model or not seaEngineIsAlive(model) then return nil end
     kind = seaOpNormalizeKind(kind or seaEngineGetKindFromModel(model))
     if not seaEngineIsSelectedKind(kind) then return nil end
@@ -9931,7 +9937,7 @@ local function seaEngineBuildTarget(model, kind)
     }
 end
 
-local function seaEngineTargetScore(target)
+ function seaEngineTargetScore(target)
     local profile = seaEngineGetProfile(target)
     local distance = tonumber(target.Distance) or math.huge
     local healthPercent = target.HealthPercent
@@ -9944,7 +9950,7 @@ local function seaEngineTargetScore(target)
     return urgency - math.min(distance / 100, 100)
 end
 
-local function seaEngineSortTargets(targets)
+ function seaEngineSortTargets(targets)
     table.sort(targets, function(a, b)
         local scoreA = seaEngineTargetScore(a)
         local scoreB = seaEngineTargetScore(b)
@@ -9954,7 +9960,7 @@ local function seaEngineSortTargets(targets)
     return targets
 end
 
-local function seaEngineRecordSpawn(target)
+ function seaEngineRecordSpawn(target)
     local model = target.Model
     if SeaEventRuntime.SeenModels[model] then return false end
     SeaEventRuntime.SeenModels[model] = true
@@ -9980,7 +9986,7 @@ local function seaEngineRecordSpawn(target)
     return true
 end
 
-local function seaEngineRecordDespawn(model, kind)
+ function seaEngineRecordDespawn(model, kind)
     if not SeaEventRuntime.SeenModels[model] then return false end
     SeaEventRuntime.SeenModels[model] = nil
     SeaEventRuntime.SpawnTimes[model] = nil
@@ -9994,7 +10000,7 @@ local function seaEngineRecordDespawn(model, kind)
     return true
 end
 
-local function seaEngineScanFolder(folder, targets, seen)
+ function seaEngineScanFolder(folder, targets, seen)
     if not folder then return end
     for _, model in ipairs(folder:GetChildren()) do
         if model:IsA("Model") and not seen[model] then
@@ -10011,7 +10017,7 @@ local function seaEngineScanFolder(folder, targets, seen)
     end
 end
 
-local function seaEngineScanTargets(force)
+ function seaEngineScanTargets(force)
     local now = seaEngineNow()
     if not force and now - SeaEventRuntime.LastTargetScan < Config.SeaEventEngineScanInterval then
         return SeaOperations.Threats
@@ -10042,7 +10048,7 @@ local function seaEngineScanTargets(force)
     return targets
 end
 
-local function seaEngineFindTarget(kind, maxDistance)
+ function seaEngineFindTarget(kind, maxDistance)
     kind = seaOpNormalizeKind(kind)
     for _, target in ipairs(seaEngineScanTargets(true)) do
         if target.Kind == kind and target.Distance <= (maxDistance or Config.SeaEventEngineScanRadius) then
@@ -10052,7 +10058,7 @@ local function seaEngineFindTarget(kind, maxDistance)
     return nil
 end
 
-local function seaEngineGetPriorityTarget()
+ function seaEngineGetPriorityTarget()
     local targets = seaEngineScanTargets(false)
     local playerPosition = seaEnginePlayerPosition()
     if not playerPosition then return nil end
@@ -10083,7 +10089,7 @@ local function seaEngineGetPriorityTarget()
     return selected
 end
 
-local function seaEngineSetCurrentTarget(target, reason)
+ function seaEngineSetCurrentTarget(target, reason)
     if not target or not seaEngineIsAlive(target.Model) then return false end
     SeaEventRuntime.CurrentTarget = target
     State.Target = target
@@ -10095,7 +10101,7 @@ local function seaEngineSetCurrentTarget(target, reason)
     return true
 end
 
-local function seaEngineClearCurrentTarget(reason)
+ function seaEngineClearCurrentTarget(reason)
     local old = SeaEventRuntime.CurrentTarget
     SeaEventRuntime.CurrentTarget = nil
     SeaEventRuntime.LastTargetModel = nil
@@ -10107,7 +10113,7 @@ local function seaEngineClearCurrentTarget(reason)
     return true
 end
 
-local function seaEngineTrackHealth(target)
+ function seaEngineTrackHealth(target)
     if not target or not target.Model then return end
     local health = seaEngineGetHealth(target.Model)
     local previous = SeaEventRuntime.TargetHealth[target.Model]
@@ -10138,7 +10144,7 @@ local function seaEngineTrackHealth(target)
     end
 end
 
-local function seaEngineGetSpawnPoints(mobName)
+ function seaEngineGetSpawnPoints(mobName)
     if not Config.SeaEventEngineUseSpawnPoints then return {} end
     if SeaEventRuntime.SpawnPointCache[mobName] then
         return SeaEventRuntime.SpawnPointCache[mobName]
@@ -10164,7 +10170,7 @@ local function seaEngineGetSpawnPoints(mobName)
     return points
 end
 
-local function seaEngineGetSpawnCyclePoint(mobName, origin)
+ function seaEngineGetSpawnCyclePoint(mobName, origin)
     local points = seaEngineGetSpawnPoints(mobName)
     if #points == 0 then return nil end
     if SeaEventRuntime.CurrentSpawnName ~= mobName then
@@ -10179,13 +10185,13 @@ local function seaEngineGetSpawnCyclePoint(mobName, origin)
     return selected
 end
 
-local function seaEngineInvalidateSpawnCache()
+ function seaEngineInvalidateSpawnCache()
     table.clear(SeaEventRuntime.SpawnPointCache)
     SeaEventRuntime.CurrentSpawnName = nil
     SeaEventRuntime.CurrentSpawnIndex = 1
 end
 
-local function seaEngineGetBoatStatus()
+ function seaEngineGetBoatStatus()
     local status = seaOpGetBoatStatus()
     SeaEventRuntime.CurrentBoat = status.Model
     SeaEventRuntime.CurrentBoatSeat = status.Seat
@@ -10204,14 +10210,14 @@ local function seaEngineGetBoatStatus()
     return status
 end
 
-local function seaEngineGetBoatKey()
+ function seaEngineGetBoatKey()
     local selected = Config.SeaEventEngineBoatName or Config.BoatDisplayName
     local key = Core:GetBoatKey(selected)
     if key then SeaEventRuntime.CurrentBoatKey = key end
     return key
 end
 
-local function seaEngineTryBuyBoat(force)
+ function seaEngineTryBuyBoat(force)
     if not Config.SeaEventEngineAutoBuyBoat then return false end
     local now = seaEngineNow()
     if not force and now - SeaEventRuntime.LastBoatPurchase < Config.SeaEventEnginePurchaseInterval then
@@ -10244,7 +10250,7 @@ local function seaEngineTryBuyBoat(force)
     return false
 end
 
-local function seaEngineBoardBoat(boat, job)
+ function seaEngineBoardBoat(boat, job)
     if not Config.SeaEventEngineAutoBoard or not boat then return false end
     local _, humanoid, root = seaEnginePlayer()
     local seat = Core:GetBoatSeat(boat)
@@ -10265,7 +10271,7 @@ local function seaEngineBoardBoat(boat, job)
     return humanoid.SeatPart == seat
 end
 
-local function seaEngineStopBoat(boat)
+ function seaEngineStopBoat(boat)
     if boat then
         pcall(function() Core:StopBoat(boat) end)
         pcall(function() Core:SetBoatControls(boat, 0, 0) end)
@@ -10277,13 +10283,13 @@ local function seaEngineStopBoat(boat)
     end
 end
 
-local function seaEngineGetZonePoint()
+ function seaEngineGetZonePoint()
     local position = Core:GetSeaZonePosition(Config.SeaEventEngineZone)
     if position then return position end
     return Core:GetSeaZonePosition("Level 6")
 end
 
-local function seaEngineGetDangerLevel()
+ function seaEngineGetDangerLevel()
     local attribute = player:GetAttribute("DangerLevel")
     local danger = tonumber(attribute) or 0
     local util = ReplicatedStorage:FindFirstChild("Util")
@@ -10300,11 +10306,11 @@ local function seaEngineGetDangerLevel()
     return danger
 end
 
-local function seaEngineGetEndlessPoint()
+ function seaEngineGetEndlessPoint()
     return Core.SeaEvent.EndlessSeaPoint or Vector3.new(-118834.52, 0, 999920.06)
 end
 
-local function seaEngineGetSailingDestination(boatStatus, target)
+ function seaEngineGetSailingDestination(boatStatus, target)
     if target and target.Position then return target.Position end
     local zone = seaEngineGetZonePoint()
     if not zone then return nil end
@@ -10322,7 +10328,7 @@ local function seaEngineGetSailingDestination(boatStatus, target)
     return zone
 end
 
-local function seaEngineGetCirclePoint(center, radius)
+ function seaEngineGetCirclePoint(center, radius)
     if typeof(center) ~= "Vector3" then return nil end
     local step = math.max(0.1, Config.SeaEventEngineCircleSpeed)
     SeaEventRuntime.CurrentCircleAngle = (SeaEventRuntime.CurrentCircleAngle + step) % (math.pi * 2)
@@ -10330,13 +10336,13 @@ local function seaEngineGetCirclePoint(center, radius)
         math.sin(SeaEventRuntime.CurrentCircleAngle) * radius)
 end
 
-local function seaEngineShouldCircle(target, danger)
+ function seaEngineShouldCircle(target, danger)
     if not Config.SeaEventEngineCircleWhenIdle or target then return false end
     if Config.SeaEventEngineZone == "Level 6" and danger < 6 then return true end
     return true
 end
 
-local function seaEngineGetShipStand(model, playerPosition)
+ function seaEngineGetShipStand(model, playerPosition)
     if not model then return nil end
     local engine = model:FindFirstChild("Engine")
     if not engine or not engine:IsA("BasePart") then return nil end
@@ -10385,7 +10391,7 @@ local function seaEngineGetShipStand(model, playerPosition)
     return destination, engine.Position, memory
 end
 
-local function seaEngineGetSeaBeastStand(model, playerPosition)
+ function seaEngineGetSeaBeastStand(model, playerPosition)
     if not model then return nil end
     local root = model:FindFirstChild("HumanoidRootPart")
     if not root or not root:IsA("BasePart") then return nil end
@@ -10417,7 +10423,7 @@ local function seaEngineGetSeaBeastStand(model, playerPosition)
     return stand, root.Position, "Surface"
 end
 
-local function seaEngineGetLeviathanStand(target, playerPosition)
+ function seaEngineGetLeviathanStand(target, playerPosition)
     if not target or not target.Model then return nil end
     local segment = expeditionGetLeviathanPriorityPart(target.Model)
     local root = segment and segment.Root or seaEngineGetTargetRoot(target.Model, "Leviathan")
@@ -10429,7 +10435,7 @@ local function seaEngineGetLeviathanStand(target, playerPosition)
     return destination, root.Position, segment
 end
 
-local function seaEngineGetCombatPosition(target)
+ function seaEngineGetCombatPosition(target)
     if not target then return nil end
     local playerPosition = seaEnginePlayerPosition()
     if not playerPosition then return nil end
@@ -10450,7 +10456,7 @@ local function seaEngineGetCombatPosition(target)
     return Vector3.new(position.X, math.max(root.Position.Y + (profile.Height or 80), 40), position.Z), root.Position
 end
 
-local function seaEngineGetWeaponForTarget(target)
+ function seaEngineGetWeaponForTarget(target)
     if target and target.Kind == "Lava Golem" then
         local preferred = Config.PrehistoricGolemWeaponName
         local exact = preferred and preferred ~= "Any" and Core:GetTool(preferred)
@@ -10471,7 +10477,7 @@ local function seaEngineGetWeaponForTarget(target)
     return tool, wanted
 end
 
-local function seaEngineEquipWeapon(tool)
+ function seaEngineEquipWeapon(tool)
     if not tool then return false end
     local character, humanoid = seaEnginePlayer()
     if not character or not humanoid then return false end
@@ -10483,7 +10489,7 @@ local function seaEngineEquipWeapon(tool)
     return false
 end
 
-local function seaEngineCanAttack(target)
+ function seaEngineCanAttack(target)
     if not target or not target.Model or not seaEngineIsAlive(target.Model) then return false end
     if seaEngineGetHealth(target.Model) and seaEngineGetHealth(target.Model) <= 0 then return false end
     if Config.SeaEventEnginePauseWhenSubmerged and target.Kind == "Sea Beast" then
@@ -10494,7 +10500,7 @@ local function seaEngineCanAttack(target)
     return true
 end
 
-local function seaEngineGetSkillCooldownBar(toolName, key)
+ function seaEngineGetSkillCooldownBar(toolName, key)
     local gui = player:FindFirstChildOfClass("PlayerGui")
     local main = gui and gui:FindFirstChild("Main")
     local skills = main and main:FindFirstChild("Skills")
@@ -10507,7 +10513,7 @@ local function seaEngineGetSkillCooldownBar(toolName, key)
     return nil
 end
 
-local function seaEngineGetSkillMemory(toolName, key)
+ function seaEngineGetSkillMemory(toolName, key)
     SeaEventRuntime.SkillCooldowns[toolName] = SeaEventRuntime.SkillCooldowns[toolName] or {}
     local memory = SeaEventRuntime.SkillCooldowns[toolName][key]
     if not memory then
@@ -10517,7 +10523,7 @@ local function seaEngineGetSkillMemory(toolName, key)
     return memory
 end
 
-local function seaEngineUpdateSkillCooldowns()
+ function seaEngineUpdateSkillCooldowns()
     local now = seaEngineNow()
     for toolName, keys in pairs(SeaEventRuntime.SkillCooldowns) do
         for key, memory in pairs(keys) do
@@ -10533,7 +10539,7 @@ local function seaEngineUpdateSkillCooldowns()
     end
 end
 
-local function seaEngineSkillReady(toolName, key)
+ function seaEngineSkillReady(toolName, key)
     local tool = Core:GetTool(toolName)
     local disabled = false
     pcall(function() disabled = tool and tool:GetAttribute("DisabledSkill" .. key) == true end)
@@ -10550,14 +10556,14 @@ local function seaEngineSkillReady(toolName, key)
     return true
 end
 
-local function seaEngineRecordSkillCast(toolName, key)
+ function seaEngineRecordSkillCast(toolName, key)
     local memory = seaEngineGetSkillMemory(toolName, key)
     memory.LastCast = seaEngineNow()
     memory.CoolStart = nil
     memory.Attempts += 1
 end
 
-local function seaEngineTryUseSkill(target, tool, category)
+ function seaEngineTryUseSkill(target, tool, category)
     if not Config.SeaEventEngineAutoSkills then return false end
     local profile = seaEngineGetProfile(target)
     if not profile.Skill then return false end
@@ -10620,7 +10626,7 @@ local function seaEngineTryUseSkill(target, tool, category)
     return false
 end
 
-local function seaEngineTryM1(target, tool)
+ function seaEngineTryM1(target, tool)
     if not Config.SeaEventEngineAutoM1 or not tool then return false end
     local now = seaEngineNow()
     if now - SeaEventRuntime.LastM1 < Config.SeaEventEngineM1Interval then return false end
@@ -10645,17 +10651,17 @@ local function seaEngineTryM1(target, tool)
     return false
 end
 
-local function seaEngineGetPlayerHealthPercent()
+ function seaEngineGetPlayerHealthPercent()
     local _, humanoid = seaEnginePlayer()
     if not humanoid or humanoid.MaxHealth <= 0 then return 1 end
     return humanoid.Health / humanoid.MaxHealth
 end
 
-local function seaEngineIsPlayerLow()
+ function seaEngineIsPlayerLow()
     return seaEngineGetPlayerHealthPercent() <= Config.SeaEventEnginePlayerHealthLimit
 end
 
-local function seaEngineStartDodge(position, reason)
+ function seaEngineStartDodge(position, reason)
     if typeof(position) ~= "Vector3" then return false end
     SeaEventRuntime.LastDodge = seaEngineNow()
     SeaEventRuntime.Session.Dodges += 1
@@ -10672,7 +10678,7 @@ local function seaEngineStartDodge(position, reason)
     return true
 end
 
-local function seaEngineHandleTerrorshark()
+ function seaEngineHandleTerrorshark()
     if not Config.SeaEventEngineAutoDodge then return false end
     local now = seaEngineNow()
     if now < Core.SeaEvent.TerrorsharkDodgeUntil then
@@ -10683,7 +10689,7 @@ local function seaEngineHandleTerrorshark()
     return false
 end
 
-local function seaEngineHandleSeaBeastDodge()
+ function seaEngineHandleSeaBeastDodge()
     if not Config.SeaEventEngineAutoDodge then return false end
     if Core:GetSeaEventDodgeState() then
         local position = Core:GetSeaEventDodgePosition()
@@ -10695,7 +10701,7 @@ local function seaEngineHandleSeaBeastDodge()
     return false
 end
 
-local function seaEngineHandleDodge(target)
+ function seaEngineHandleDodge(target)
     if not target then return false end
     if seaEngineHandleTerrorshark() then return true end
     if target.Kind == "Sea Beast" and seaEngineHandleSeaBeastDodge() then return true end
@@ -10706,7 +10712,7 @@ local function seaEngineHandleDodge(target)
     return false
 end
 
-local function seaEngineUpdateSeaBeastWatchers()
+ function seaEngineUpdateSeaBeastWatchers()
     Core:WatchSeaBeastAnimations()
     local folder = Workspace:FindFirstChild("SeaBeasts")
     if not folder then return end
@@ -10739,7 +10745,7 @@ local function seaEngineUpdateSeaBeastWatchers()
     end
 end
 
-local function seaEngineGetTerrorWarningReport()
+ function seaEngineGetTerrorWarningReport()
     local warning = Core.SeaEvent.TerrorsharkDodgeUntil
     local remaining = math.max(0, warning - seaEngineNow())
     local nearby = seaEngineFindTarget("Terrorshark", 500)
@@ -10752,7 +10758,7 @@ local function seaEngineGetTerrorWarningReport()
     }, "\n")
 end
 
-local function seaEngineGetSeaBeastReport()
+ function seaEngineGetSeaBeastReport()
     local target = seaEngineFindTarget("Sea Beast", Config.SeaEventEngineSeaBeastRange)
     if not target then return "No Sea Beast detected in configured range" end
     local memory = SeaEventRuntime.SeaBeastMemory[target.Model]
@@ -10770,7 +10776,7 @@ local function seaEngineGetSeaBeastReport()
     }, "\n")
 end
 
-local function seaEngineGetShipReport()
+ function seaEngineGetShipReport()
     local target = seaEngineFindTarget("Ship", Config.SeaEventEngineScanRadius)
         or seaEngineFindTarget("Ghost Ship", Config.SeaEventEngineScanRadius)
     if not target then return "No ship detected" end
@@ -10791,7 +10797,7 @@ local function seaEngineGetShipReport()
     return table.concat(lines, "\n")
 end
 
-local function seaEngineGetLeviathanReport()
+ function seaEngineGetLeviathanReport()
     local model = expeditionGetLeviathanModels()[1]
     if not model then return "No Leviathan detected" end
     local segments = expeditionGetLeviathanParts(model)
@@ -10815,7 +10821,7 @@ local function seaEngineGetLeviathanReport()
     return table.concat(lines, "\n")
 end
 
-local function seaEngineGetTargetReport()
+ function seaEngineGetTargetReport()
     local target = SeaEventRuntime.CurrentTarget
     if not target then return "No Sea Event target selected" end
     local current = seaEngineBuildTarget(target.Model, target.Kind)
@@ -10838,7 +10844,7 @@ local function seaEngineGetTargetReport()
     }, "\n")
 end
 
-local function seaEngineGetBoatReport()
+ function seaEngineGetBoatReport()
     local status = seaEngineGetBoatStatus()
     if not status.Exists then return "No player boat found" end
     local _, humanoid = seaEnginePlayer()
@@ -10856,7 +10862,7 @@ local function seaEngineGetBoatReport()
     }, "\n")
 end
 
-local function seaEngineGetSessionReport()
+ function seaEngineGetSessionReport()
     local session = SeaEventRuntime.Session
     local elapsed = math.max(0, os.time() - session.StartedAt)
     local lines = {
@@ -10923,7 +10929,7 @@ function CIAEventEngine:GetUnifiedReport()
     }, "\n\n")
 end
 
-local function seaEngineGetStateReport()
+ function seaEngineGetStateReport()
     return table.concat({
         "Engine: " .. tostring(Config.SeaEventEngineEnabled),
         "Autopilot: " .. tostring(Config.SeaEventEngineAutoPilot),
@@ -10940,7 +10946,7 @@ local function seaEngineGetStateReport()
     }, "\n")
 end
 
-local function seaEngineGetHistoryReport()
+ function seaEngineGetHistoryReport()
     local lines = {}
     for index = math.max(1, #SeaEventRuntime.StateHistory - 25), #SeaEventRuntime.StateHistory do
         local item = SeaEventRuntime.StateHistory[index]
@@ -10949,7 +10955,7 @@ local function seaEngineGetHistoryReport()
     return #lines > 0 and table.concat(lines, "\n") or "No state transitions"
 end
 
-local function seaEngineGetDamageReport()
+ function seaEngineGetDamageReport()
     local lines = {}
     for index = math.max(1, #SeaEventRuntime.DamageHistory - 25), #SeaEventRuntime.DamageHistory do
         local item = SeaEventRuntime.DamageHistory[index]
@@ -10958,7 +10964,7 @@ local function seaEngineGetDamageReport()
     return #lines > 0 and table.concat(lines, "\n") or "No target damage changes recorded"
 end
 
-local function seaEngineGetSpawnReport()
+ function seaEngineGetSpawnReport()
     local lines = {}
     for index = math.max(1, #SeaEventRuntime.SpawnHistory - 30), #SeaEventRuntime.SpawnHistory do
         local item = SeaEventRuntime.SpawnHistory[index]
@@ -10967,7 +10973,7 @@ local function seaEngineGetSpawnReport()
     return #lines > 0 and table.concat(lines, "\n") or "No event spawns recorded"
 end
 
-local function seaEngineRefreshAll()
+ function seaEngineRefreshAll()
     seaEngineInvalidateSpawnCache()
     SeaEventRuntime.LastTargetScan = 0
     SeaOperations.LastThreatScan = 0
@@ -10980,7 +10986,7 @@ local function seaEngineRefreshAll()
     return targets
 end
 
-local function seaEngineGetNearestTarget(kind)
+ function seaEngineGetNearestTarget(kind)
     local best
     local bestDistance = math.huge
     for _, target in ipairs(seaEngineScanTargets(true)) do
@@ -10992,7 +10998,7 @@ local function seaEngineGetNearestTarget(kind)
     return best
 end
 
-local function seaEngineGetThreatTarget()
+ function seaEngineGetThreatTarget()
     local position = seaEnginePlayerPosition()
     if not position then return nil end
     local best
@@ -11028,7 +11034,7 @@ local function seaEngineGetThreatTarget()
     return best
 end
 
-local function seaEngineGetPrehistoricVentTarget()
+ function seaEngineGetPrehistoricVentTarget()
     if not Config.PrehistoricAutoCloseVents or not Expedition.Prehistoric.Active
         or Expedition.Prehistoric.Phase ~= "Close Vents" then return nil end
     local playerPosition = seaEnginePlayerPosition()
@@ -11052,7 +11058,7 @@ local function seaEngineGetPrehistoricVentTarget()
     return selected
 end
 
-local function seaEngineRestorePrehistoricGolem(model, memory)
+ function seaEngineRestorePrehistoricGolem(model, memory)
     memory = memory or (Expedition.Prehistoric.GolemMemory and Expedition.Prehistoric.GolemMemory[model])
     if not memory then return false end
     local humanoid = memory.Humanoid
@@ -11078,7 +11084,7 @@ local function seaEngineRestorePrehistoricGolem(model, memory)
     return true
 end
 
-local function seaEngineRestorePrehistoricGolems()
+ function seaEngineRestorePrehistoricGolems()
     local memory = Expedition.Prehistoric.GolemMemory
     if not memory then return 0 end
     local restored = 0
@@ -11088,7 +11094,7 @@ local function seaEngineRestorePrehistoricGolems()
     return restored
 end
 
-local function seaEngineUpdatePrehistoricGolemContainment()
+ function seaEngineUpdatePrehistoricGolemContainment()
     local data = Expedition.Prehistoric
     if not Config.PrehistoricGolemContainment or not data.Active or not data.Relic then
         seaEngineRestorePrehistoricGolems()
@@ -11164,7 +11170,7 @@ local function seaEngineUpdatePrehistoricGolemContainment()
     return index > 0
 end
 
-local function seaEngineGetPrehistoricGolemTarget()
+ function seaEngineGetPrehistoricGolemTarget()
     if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active
         or Expedition.Prehistoric.Phase ~= "Defeat Lava Golems" then return nil end
     local playerPosition = seaEnginePlayerPosition()
@@ -11183,7 +11189,7 @@ local function seaEngineGetPrehistoricGolemTarget()
     return selected
 end
 
-local function seaEngineChooseTarget()
+ function seaEngineChooseTarget()
     local threat = seaEngineGetThreatTarget()
     if threat then return threat end
     local prehistoricVent = seaEngineGetPrehistoricVentTarget()
@@ -11205,7 +11211,7 @@ local function seaEngineChooseTarget()
     return nil
 end
 
-local function seaEngineUpdateTarget(target)
+ function seaEngineUpdateTarget(target)
     if not target or not target.Model then return false end
     local refreshed = seaEngineBuildTarget(target.Model, target.Kind)
     if not refreshed then
@@ -11219,7 +11225,7 @@ local function seaEngineUpdateTarget(target)
     return true
 end
 
-local function seaEngineMoveToCombatPosition(target, job, destinationOverride)
+ function seaEngineMoveToCombatPosition(target, job, destinationOverride)
     local destination, focus, extra
     if typeof(destinationOverride) == "Vector3" then
         destination = destinationOverride
@@ -11249,7 +11255,7 @@ local function seaEngineMoveToCombatPosition(target, job, destinationOverride)
 end
 
 
-local SeaEventPhaseDirector = {
+ SeaEventPhaseDirector = {
     Version = "1.0.0",
     Enabled = true,
     Memory = setmetatable({}, {__mode = "k"}),
@@ -11788,7 +11794,7 @@ function SeaEventPhaseDirector:SetEnabled(value)
 end
 
 
-local function seaEngineCombatStep(target)
+ function seaEngineCombatStep(target)
     if not Config.SeaEventEngineAutoCombat or not target then return false end
     if not seaEngineUpdateTarget(target) then return false end
     target = SeaEventRuntime.CurrentTarget
@@ -11868,7 +11874,7 @@ local function seaEngineCombatStep(target)
     return false
 end
 
-local function seaEngineHandleBoatHealth(status)
+ function seaEngineHandleBoatHealth(status)
     if not status or not status.Exists then return false end
     if status.HealthPercent and status.HealthPercent <= Config.SeaEventEngineBoatHealthLimit then
         if Config.SeaEventEngineStopAtLowBoatHealth then
@@ -11883,7 +11889,7 @@ local function seaEngineHandleBoatHealth(status)
     return false
 end
 
-local function seaEngineHandleBoatStuck(status)
+ function seaEngineHandleBoatStuck(status)
     if not Config.SeaEventEngineAutoRecoverBoat then return false end
     if not seaOpDetectStuckBoat(status) then return false end
     SeaEventRuntime.LastBoatStuck = seaEngineNow()
@@ -11900,7 +11906,7 @@ local function seaEngineHandleBoatStuck(status)
     return true
 end
 
-local function seaEngineShouldReplaceBoat(status)
+ function seaEngineShouldReplaceBoat(status)
     if not Config.SeaEventEngineAutoRespawnBoat then return false end
     if not status or not status.Exists then return true end
     if status.Health and status.Health <= 0 then return true end
@@ -11908,7 +11914,7 @@ local function seaEngineShouldReplaceBoat(status)
     return false
 end
 
-local function seaEngineWaitForBoatRemoval(previousBoat, job)
+ function seaEngineWaitForBoatRemoval(previousBoat, job)
     local started = seaEngineNow()
     while seaEngineNow() - started < 10 do
         if job and not Core:IsActive(job) then return false end
@@ -11919,7 +11925,7 @@ local function seaEngineWaitForBoatRemoval(previousBoat, job)
     return false
 end
 
-local function seaEngineUpdateBoat(job)
+ function seaEngineUpdateBoat(job)
     local status = seaEngineGetBoatStatus()
     local prehistoricMode = Expedition.Prehistoric.Active
         and (Config.PrehistoricAutoCloseVents or Config.PrehistoricAutoGolemCombat)
@@ -11971,7 +11977,7 @@ local function seaEngineUpdateBoat(job)
     return true
 end
 
-local function seaEngineDriveToward(destination, boatStatus, job)
+ function seaEngineDriveToward(destination, boatStatus, job)
     if typeof(destination) ~= "Vector3" or not boatStatus or not boatStatus.Model then return false end
     local boat = boatStatus.Model
     local seat = boatStatus.Seat or Core:GetBoatSeat(boat)
@@ -12008,7 +12014,7 @@ local function seaEngineDriveToward(destination, boatStatus, job)
     return false
 end
 
-local function seaEngineNavigateZone(boatStatus, target, job)
+ function seaEngineNavigateZone(boatStatus, target, job)
     if not boatStatus or not boatStatus.Exists or not boatStatus.Seat then return false end
     local destination = seaEngineGetSailingDestination(boatStatus, target)
     if not destination then
@@ -12027,7 +12033,7 @@ local function seaEngineNavigateZone(boatStatus, target, job)
     return seaEngineDriveToward(destination, boatStatus, job)
 end
 
-local function seaEngineCircleZone(boatStatus, job)
+ function seaEngineCircleZone(boatStatus, job)
     if not boatStatus or not boatStatus.Seat then return false end
     local center = SeaEventRuntime.CurrentCircleCenter or seaEngineGetZonePoint()
     if not center then return false end
@@ -12038,7 +12044,7 @@ local function seaEngineCircleZone(boatStatus, job)
     return seaEngineDriveToward(point, boatStatus, job)
 end
 
-local function seaEngineReleaseSeatForCombat()
+ function seaEngineReleaseSeatForCombat()
     local _, humanoid = seaEnginePlayer()
     if not humanoid or not humanoid.SeatPart then return true end
     local seat = humanoid.SeatPart
@@ -12051,7 +12057,7 @@ local function seaEngineReleaseSeatForCombat()
     return humanoid.SeatPart == nil
 end
 
-local function seaEngineCircleTarget(boatStatus, job, target)
+ function seaEngineCircleTarget(boatStatus, job, target)
     if not Config.SeaEventEngineKeepBoatMoving or not boatStatus or not boatStatus.Seat or not target then return false end
     if not seaEngineReleaseSeatForCombat() then return false end
     SeaEventRuntime.CurrentCircleCenter = target.Position
@@ -12063,7 +12069,7 @@ local function seaEngineCircleTarget(boatStatus, job, target)
     return moved
 end
 
-local function seaEngineGetShipFleeDestination(boatStatus, target)
+ function seaEngineGetShipFleeDestination(boatStatus, target)
     if not boatStatus or not target or not target.Position then return nil end
     local origin = boatStatus.Position
         or (boatStatus.Seat and boatStatus.Seat.Position)
@@ -12079,7 +12085,7 @@ local function seaEngineGetShipFleeDestination(boatStatus, target)
     return Vector3.new(origin.X, origin.Y, origin.Z) + away.Unit * distance
 end
 
-local function seaEngineRunPrehistoricVent(target, job)
+ function seaEngineRunPrehistoricVent(target, job)
     if not target or not target.Model or not target.Model.Parent then return false end
     local vent = target.Model
     if not expeditionPrehistoricVentIsActive(vent) then return false end
@@ -12191,7 +12197,7 @@ local function seaEngineRunPrehistoricVent(target, job)
     return fired
 end
 
-local function seaEngineCheckTerrorThreats()
+ function seaEngineCheckTerrorThreats()
     local target = seaEngineFindTarget("Terrorshark", 500)
     if target then
         local key = "Terror_" .. target.Model.Name
@@ -12205,7 +12211,7 @@ local function seaEngineCheckTerrorThreats()
     return target
 end
 
-local function seaEngineCheckSeaBeast()
+ function seaEngineCheckSeaBeast()
     local target = seaEngineFindTarget("Sea Beast", Config.SeaEventEngineSeaBeastRange)
     if target and Config.SeaEventEngineSeaBeastAlerts then
         local key = "SeaBeast_" .. target.Model.Name
@@ -12219,7 +12225,7 @@ local function seaEngineCheckSeaBeast()
     return target
 end
 
-local function seaEngineCheckLeviathan()
+ function seaEngineCheckLeviathan()
     local model = expeditionGetLeviathanModels()[1]
     if model and Config.SeaEventEngineLeviathanAlerts then
         local key = "Leviathan_" .. model:GetDebugId()
@@ -12232,7 +12238,7 @@ local function seaEngineCheckLeviathan()
     return model
 end
 
-local function seaEngineUpdateSpecialMonitors()
+ function seaEngineUpdateSpecialMonitors()
     local now = seaEngineNow()
     if now - SeaEventRuntime.LastTerrorTick >= 1 then
         SeaEventRuntime.LastTerrorTick = now
@@ -12257,7 +12263,7 @@ local function seaEngineUpdateSpecialMonitors()
     end
 end
 
-local function seaEngineRunAutomation(job)
+ function seaEngineRunAutomation(job)
     if not Config.SeaEventEngineEnabled or not Config.SeaEventEngineAutoPilot then
         seaEngineSetState("Disabled", "Autopilot disabled")
         return
@@ -12348,7 +12354,7 @@ local function seaEngineRunAutomation(job)
     end
 end
 
-local function seaEngineStartAutomation()
+ function seaEngineStartAutomation()
     if not Config.SeaEventEngineEnabled then return false end
     if SeaEventRuntime.AutomationJob and Core:IsActive(SeaEventRuntime.AutomationJob) then
         return true
@@ -12370,7 +12376,7 @@ local function seaEngineStartAutomation()
     return SeaEventRuntime.AutomationJob ~= nil
 end
 
-local function seaEngineStopAutomation()
+ function seaEngineStopAutomation()
     Config.SeaEventEngineAutoPilot = false
     seaEngineRestorePrehistoricGolems()
     if SeaEventRuntime.AutomationJob then
@@ -12382,7 +12388,7 @@ local function seaEngineStopAutomation()
     return true
 end
 
-local function seaEngineToggleAutomation(value)
+ function seaEngineToggleAutomation(value)
     Config.SeaEventEngineAutoPilot = value == true
     if Config.SeaEventEngineAutoPilot then
         if not seaEngineStartAutomation() then
@@ -12394,7 +12400,7 @@ local function seaEngineToggleAutomation(value)
     end
 end
 
-local function seaEngineSetSelectedKinds(values)
+ function seaEngineSetSelectedKinds(values)
     local selected = {}
     if type(values) == "table" then
         for _, kind in ipairs(values) do selected[kind] = true end
@@ -12404,7 +12410,7 @@ local function seaEngineSetSelectedKinds(values)
     seaOpClearTarget("Sea Event selection changed")
 end
 
-local function seaEngineGetSelectedKinds()
+ function seaEngineGetSelectedKinds()
     local values = {}
     for kind, selected in pairs(Config.SeaEventEngineSelectedKinds) do
         if selected then table.insert(values, kind) end
@@ -12413,7 +12419,7 @@ local function seaEngineGetSelectedKinds()
     return values
 end
 
-local function seaEngineSetWeaponKeys(category, keys)
+ function seaEngineSetWeaponKeys(category, keys)
     if not Config.SeaEventEngineSkillKeys[category] then return false end
     local filtered = {}
     local seen = {}
@@ -12427,7 +12433,7 @@ local function seaEngineSetWeaponKeys(category, keys)
     return true
 end
 
-local function seaEngineSetProfile(kind, property, value)
+ function seaEngineSetProfile(kind, property, value)
     local profile = SeaEventRuntime.Profiles[kind]
     if not profile or profile[property] == nil then return false end
     if type(profile[property]) == "number" then
@@ -12442,7 +12448,7 @@ local function seaEngineSetProfile(kind, property, value)
     return true
 end
 
-local function seaEngineResetSession()
+ function seaEngineResetSession()
     SeaEventRuntime.Session = {
         StartedAt = os.time(),
         EventsSeen = 0,
@@ -12470,7 +12476,7 @@ local function seaEngineResetSession()
     SeaEventRuntime.CurrentSubstate = "Session reset"
 end
 
-local function seaEngineGetProfileReport()
+ function seaEngineGetProfileReport()
     local lines = {}
     for kind, profile in pairs(SeaEventRuntime.Profiles) do
         table.insert(lines, string.format("%s | weapon=%s | stop=%s | range=%s | priority=%s | skills=%s",
@@ -12481,7 +12487,7 @@ local function seaEngineGetProfileReport()
     return table.concat(lines, "\n")
 end
 
-local function seaEngineGetZoneReport()
+ function seaEngineGetZoneReport()
     local lines = {}
     for _, name in ipairs({"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"}) do
         local position = Core:GetSeaZonePosition(name)
@@ -12494,7 +12500,7 @@ local function seaEngineGetZoneReport()
     return table.concat(lines, "\n")
 end
 
-local function seaEngineGetWeaponReport()
+ function seaEngineGetWeaponReport()
     local lines = {}
     for _, category in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
         local tool
@@ -12508,7 +12514,7 @@ local function seaEngineGetWeaponReport()
     return table.concat(lines, "\n")
 end
 
-local function seaEngineBuildUI()
+ function seaEngineBuildUI()
     local main = OperationsTab:AddSection("Sea Event Engine")
     main:AddToggle("SeaEngine Enabled", {
         Title = "Sea Event Engine",
@@ -13342,7 +13348,7 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
 end))
 
 
-local function seaOpBuildTargetUI()
+ function seaOpBuildTargetUI()
     local section = OperationsTab:AddSection("Target Control")
     section:AddToggle("SeaOps Auto Select", {
         Title = "Automatic target selection",
@@ -13459,7 +13465,7 @@ local function seaOpBuildTargetUI()
     })
 end
 
-local function seaOpBuildCombatUI()
+ function seaOpBuildCombatUI()
     local section = OperationsTab:AddSection("Specialized Sea Combat")
     section:AddToggle("SeaOps Combat Profiles", {
         Title = "Use event combat profiles",
@@ -13597,7 +13603,7 @@ local function seaOpBuildCombatUI()
     })
 end
 
-local function seaOpBuildThreatUI()
+ function seaOpBuildThreatUI()
     local section = OperationsTab:AddSection("Threat Monitor")
     section:AddToggle("SeaOps Threat Monitor", {
         Title = "Monitor sea threats",
@@ -13655,7 +13661,7 @@ local function seaOpBuildThreatUI()
     })
 end
 
-local function seaOpBuildBoatUI()
+ function seaOpBuildBoatUI()
     local section = OperationsTab:AddSection("Boat Diagnostics")
     section:AddToggle("SeaOps Boat Telemetry", {
         Title = "Boat health and speed monitor",
@@ -13727,7 +13733,7 @@ local function seaOpBuildBoatUI()
     })
 end
 
-local function seaOpBuildRouteUI()
+ function seaOpBuildRouteUI()
     local section = OperationsTab:AddSection("Sea Route Planner")
     section:AddDropdown("SeaOps Route Zone", {
         Title = "Route destination",
@@ -13806,7 +13812,7 @@ local function seaOpBuildRouteUI()
     })
 end
 
-local function seaOpBuildResourceUI()
+ function seaOpBuildResourceUI()
     local section = OperationsTab:AddSection("Sea Resource Scanner")
     section:AddToggle("SeaOps Resource Monitor", {
         Title = "Monitor sea resources",
@@ -13863,7 +13869,7 @@ local function seaOpBuildResourceUI()
     })
 end
 
-local function seaOpBuildSystemUI()
+ function seaOpBuildSystemUI()
     local section = OperationsTab:AddSection("System Controls")
     section:AddToggle("SeaOps Master", {
         Title = "Sea Operations master switch",
@@ -13933,7 +13939,7 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
 end))
 
 
-local function expeditionBuildFrozenUI()
+ function expeditionBuildFrozenUI()
     local section = ExpeditionTab:AddSection("Frozen Dimension")
     section:AddToggle("Expedition Frozen Monitor", {
         Title = "Monitor Frozen Dimension",
@@ -14037,7 +14043,7 @@ local function expeditionBuildFrozenUI()
     })
 end
 
-local function expeditionBuildKitsuneUI()
+ function expeditionBuildKitsuneUI()
     local section = ExpeditionTab:AddSection("Kitsune Island")
     section:AddToggle("Expedition Kitsune Collect", {
         Title = "Auto collect Azure Ember",
@@ -14112,7 +14118,7 @@ local function expeditionBuildKitsuneUI()
     })
 end
 
-local function expeditionBuildPrehistoricUI()
+ function expeditionBuildPrehistoricUI()
     local section = ExpeditionTab:AddSection("Prehistoric Island")
     section:AddToggle("Expedition Prehistoric Monitor", {
         Title = "Monitor Prehistoric Island",
@@ -14337,7 +14343,7 @@ local function expeditionBuildPrehistoricUI()
 end
 
 
-local function expeditionBuildCIAEventUI()
+ function expeditionBuildCIAEventUI()
     local section = OperationsTab:AddSection("CIA Event Engine / Crew Command")
     section:AddToggle("CIA Event Engine Master", {
         Title = "CIA Event Engine",
@@ -14450,7 +14456,7 @@ local function expeditionBuildCIAEventUI()
     })
 end
 
-local function expeditionBuildWorldUI()
+ function expeditionBuildWorldUI()
     local section = ExpeditionTab:AddSection("World Monitor")
     section:AddToggle("Expedition Global Enable", {
         Title = "Expedition systems",
