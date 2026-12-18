@@ -8999,21 +8999,22 @@ end
 function SeaEventPhaseDirector:GetLeviathanFocus(target, playerPosition)
     if not target or not target.Model then return nil end
     local memory = self:GetMemory(target.Model)
-    local segment = expeditionGetLeviathanPriorityPart()
+    local segmentInfo = expeditionGetLeviathanPriorityPart()
+    local segment = segmentInfo and segmentInfo.Root or nil
     if not segment or not segment:IsDescendantOf(target.Model) then
         local parts = expeditionGetLeviathanParts(target.Model)
         local best
         local bestDistance = math.huge
         for _, item in ipairs(parts) do
-            if item.HealthEnabled and item.Part and item.Part.Parent then
-                local distance = (item.Part.Position - playerPosition).Magnitude
+            if item.HealthEnabled and item.Root and item.Root.Parent then
+                local distance = (item.Root.Position - playerPosition).Magnitude
                 if distance < bestDistance then
                     best = item
                     bestDistance = distance
                 end
             end
         end
-        segment = best and best.Part or nil
+        segment = best and best.Root or nil
     end
     if not segment then
         local root = seaEngineGetTargetRoot(target.Model, "Leviathan")
@@ -9344,7 +9345,7 @@ local function seaEngineCombatStep(target)
         end
         return false
     end
-    if not SeaEventPhaseDirector:CanAttack(target) then return false end
+    if SeaEventPhaseDirector.Enabled and not SeaEventPhaseDirector:CanAttack(target) then return false end
     local skill = false
     local m1 = false
     if not SeaEventPhaseDirector.Enabled or SeaEventPhaseDirector:CanUseSkill(target) then
