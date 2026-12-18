@@ -3372,6 +3372,30 @@ local Expedition = {
     Materials = {},
     LastMaterialQuery = 0,
     LastMaterialError = nil,
+    LastItemValueQuery = 0,
+    ItemQuantities = {},
+    ItemValuesAt = 0,
+    InventorySource = "Not read",
+    InventoryReadable = {},
+    PendingLoot = {},
+    LootAudit = {
+        Attempts = 0,
+        Confirmed = 0,
+        Unconfirmed = 0,
+        LastResult = "No loot verification yet"
+    },
+    Prehistoric = {
+        Phase = "Searching",
+        Active = false,
+        ActiveVents = 0,
+        TotalVents = 0,
+        LivingGolems = 0,
+        RelicHealth = nil,
+        RelicMaxHealth = nil,
+        LastScan = 0,
+        LastStartAttempt = 0,
+        LastReason = "Waiting for island"
+    },
     LastSegmentPick = 0,
     LastAction = "Idle",
     LastError = nil,
@@ -3381,7 +3405,10 @@ local Expedition = {
         EmbersVisited = 0,
         ShrinePrayers = 0,
         EggsCollected = 0,
+        EggsConfirmed = 0,
         BonesVisited = 0,
+        BonesConfirmed = 0,
+        EmbersConfirmed = 0,
         IslandDiscoveries = 0,
         PromptAttempts = 0,
         RemoteFailures = 0
@@ -3417,7 +3444,12 @@ Config.ExpeditionMoveTimeout = 45
 Config.ExpeditionUseSafeMovement = true
 Config.ExpeditionAutoStopOnDeath = true
 Config.ExpeditionAutoStopOnSeaChange = false
-Config.ExpeditionMaterialRefresh = 8
+Config.ExpeditionMaterialRefresh = 4
+Config.ExpeditionVerifyLoot = true
+Config.ExpeditionLootVerifyTimeout = 10
+Config.ExpeditionAutoStartPrehistoric = false
+Config.ExpeditionPrehistoricStartDistance = 14
+Config.ExpeditionPrehistoricScanInterval = 0.75
 Config.ExpeditionShowWorldMarkers = true
 Config.ExpeditionMarkerDistance = 6000
 Config.ExpeditionMaxActionsPerMinute = 18
@@ -3876,16 +3908,58 @@ local function expeditionFrozenApproach()
     return true
 end
 
-local function expeditionGetMaterialCount(materialName)
+local EXPEDITION_ITEM_IDS = {
+    ["Dinosaur Bones"] = {585},
+    ["Dragon Egg"] = {565},
+    ["Volcanic Magnet"] = {550},
+    ["Blaze Ember"] = {587},
+    ["Scrap Metal"] = {566}
+}
+
+local function expeditionFindItemRemote(groupName, remoteName)
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local group = net and net:FindFirstChild(groupName)
+    local remote = group and group:FindFirstChild(remoteName)
+    if remote then return remote end
+    local flat = net and net:FindFirstChild(groupName .. "/" .. remoteName)
+    return flat
+end
+
+local function expeditionReadItemValues(force)
     local now = expeditionNow()
-    if now - Expedition.LastMaterialQuery < Config.ExpeditionMaterialRefresh then
-        return Expedition.Materials[materialName] or 0
+    if not force and now - Expedition.LastItemValueQuery < 2 then
+        return Expedition.ItemValuesAt > 0
     end
-    Expedition.LastMaterialQuery = now
+    Expedition.LastItemValueQuery = now
+    local remote = expeditionFindItemRemote("RF", "GetAllItemValues")
+    if not remote or not remote:IsA("RemoteFunction") then
+        Expedition.LastMaterialError = "GetAllItemValues remote unavailable"
+        return false
+    end
+    local ok, list = pcall(function() return remote:InvokeServer() end)
+    if not ok or type(list) ~= "table" then
+        Expedition.LastMaterialError = "GetAllItemValues failed: " .. tostring(list)
+        return false
+    end
+    local quantities = {}
+    for _, item in pairs(list) do
+        if type(item) == "table" and item.Key == "Quantity" then
+            local id = tonumber(item.ItemId)
+            if id then quantities[id] = (quantities[id] or 0) + (tonumber(item.Value) or 0) end
+        end
+    end
+    Expedition.ItemQuantities = quantities
+    Expedition.ItemValuesAt = now
+    Expedition.InventorySource = "ItemReplicationService"
+    return true
+end
+
+local function expeditionReadLegacyInventory()
     local inventory = Core:Invoke("getInventory")
     if type(inventory) ~= "table" then
         Expedition.LastMaterialError = "getInventory did not return a table"
-        return Expedition.Materials[materialName] or 0
+        return false
     end
     local materials = {}
     for _, item in pairs(inventory) do
@@ -3895,9 +3969,115 @@ local function expeditionGetMaterialCount(materialName)
     end
     Expedition.Materials = materials
     Expedition.LastInventory = inventory
-    Expedition.InventoryAt = now
+    Expedition.InventoryAt = expeditionNow()
+    Expedition.InventorySource = "getInventory"
+    for name in pairs(materials) do Expedition.InventoryReadable[name] = true end
     Expedition.LastMaterialError = nil
-    return materials[materialName] or 0
+    return true
+end
+
+local function expeditionRefreshInventory(force)
+    local now = expeditionNow()
+    if not force and now - Expedition.LastMaterialQuery < Config.ExpeditionMaterialRefresh then
+        return Expedition.InventoryAt > 0 or Expedition.ItemValuesAt > 0
+    end
+    Expedition.LastMaterialQuery = now
+    local itemValuesOk = expeditionReadItemValues(force == true)
+    local legacyOk = expeditionReadLegacyInventory()
+    for name, ids in pairs(EXPEDITION_ITEM_IDS) do
+        local total = 0
+        for _, id in ipairs(ids) do total += Expedition.ItemQuantities[id] or 0 end
+        if itemValuesOk then
+            Expedition.Materials[name] = total
+            Expedition.InventoryReadable[name] = true
+        elseif not Expedition.InventoryReadable[name] then
+            Expedition.Materials[name] = Expedition.Materials[name] or 0
+        end
+    end
+    if legacyOk then
+        Expedition.InventorySource = itemValuesOk and "ItemReplicationService + getInventory" or "getInventory"
+    elseif itemValuesOk then
+        Expedition.InventorySource = "ItemReplicationService"
+    end
+    if not legacyOk and not itemValuesOk then
+        Expedition.LastMaterialError = Expedition.LastMaterialError or "Inventory sources unavailable"
+        return false
+    end
+    return true
+end
+
+local function expeditionGetMaterialCount(materialName, force)
+    if force or expeditionNow() - Expedition.LastMaterialQuery >= Config.ExpeditionMaterialRefresh then
+        expeditionRefreshInventory(force == true)
+    end
+    return Expedition.Materials[materialName] or 0
+end
+
+local function expeditionBeginLootAudit(materialName, object, source)
+    if not Config.ExpeditionVerifyLoot then return false end
+    local before = expeditionGetMaterialCount(materialName, true)
+    local readable = Expedition.InventoryReadable[materialName] == true
+    local pending = {
+        Material = materialName,
+        Object = object,
+        Source = source or "Expedition",
+        Before = readable and before or nil,
+        Started = expeditionNow(),
+        Deadline = expeditionNow() + math.max(3, Config.ExpeditionLootVerifyTimeout),
+        LastCheck = 0
+    }
+    Expedition.PendingLoot[object or (materialName .. ":" .. tostring(pending.Started))] = pending
+    Expedition.LootAudit.Attempts += 1
+    Expedition.LootAudit.LastResult = "Waiting for " .. materialName .. " inventory confirmation"
+    expeditionRecord("Loot Audit", materialName, "Pickup attempted from " .. pending.Source)
+    return true
+end
+
+local function expeditionUpdateLootAudit()
+    if not Config.ExpeditionVerifyLoot or next(Expedition.PendingLoot) == nil then return end
+    local now = expeditionNow()
+    if now - (Expedition.LastLootAuditRefresh or 0) < 1.5 then return end
+    Expedition.LastLootAuditRefresh = now
+    expeditionRefreshInventory(true)
+    for key, pending in pairs(Expedition.PendingLoot) do
+        local readable = Expedition.InventoryReadable[pending.Material] == true
+        local current = Expedition.Materials[pending.Material]
+        if readable and pending.Before ~= nil and current ~= nil and current > pending.Before then
+            local gained = current - pending.Before
+            Expedition.LootAudit.Confirmed += 1
+            Expedition.LootAudit.LastResult = pending.Material .. " confirmed +" .. tostring(gained)
+            if pending.Material == "Dinosaur Bones" then Expedition.Counters.BonesConfirmed += gained end
+            if pending.Material == "Dragon Egg" then
+                Expedition.Counters.EggsConfirmed += gained
+                Expedition.Counters.EggsCollected += gained
+            end
+            if pending.Material == "Azure Ember" then Expedition.Counters.EmbersConfirmed += gained end
+            expeditionRecord("Loot Confirmed", pending.Material, "+" .. tostring(gained) .. " confirmed by inventory")
+            Expedition.PendingLoot[key] = nil
+        elseif now >= pending.Deadline then
+            Expedition.LootAudit.Unconfirmed += 1
+            local reason = readable and "Inventory count did not increase" or "Inventory could not be read"
+            Expedition.LootAudit.LastResult = pending.Material .. " unconfirmed: " .. reason
+            expeditionRecord("Loot Unconfirmed", pending.Material, reason)
+            Expedition.PendingLoot[key] = nil
+        end
+    end
+end
+
+local function expeditionGetLootAuditReport()
+    local pending = 0
+    for _ in pairs(Expedition.PendingLoot) do pending += 1 end
+    return table.concat({
+        "Verification enabled: " .. tostring(Config.ExpeditionVerifyLoot),
+        "Inventory source: " .. tostring(Expedition.InventorySource),
+        "Inventory updated: " .. tostring(Expedition.InventoryAt > 0 and math.floor(expeditionNow() - Expedition.InventoryAt) .. "s ago" or "Never"),
+        "Attempts: " .. tostring(Expedition.LootAudit.Attempts),
+        "Confirmed: " .. tostring(Expedition.LootAudit.Confirmed),
+        "Unconfirmed: " .. tostring(Expedition.LootAudit.Unconfirmed),
+        "Pending: " .. tostring(pending),
+        "Last result: " .. tostring(Expedition.LootAudit.LastResult),
+        "Read error: " .. tostring(Expedition.LastMaterialError or "None")
+    }, "\n")
 end
 
 local function expeditionFindEmberTemplate()
@@ -3935,13 +4115,11 @@ local function expeditionFindAllEmbers()
     end
     local template = expeditionGetEmberTemplate()
     local templatePart = expeditionGetEmberPart(template)
-    if attached and templatePart and not seen[templatePart] then
-        seen[templatePart] = true
-        table.insert(result, templatePart)
-    end
     for _, object in ipairs(Workspace:GetDescendants()) do
         local name = string.lower(object.Name)
-        if object:IsA("BasePart") and (name == "azureember" or name == "azure ember" or name == "ember") then
+        if object:IsA("BasePart") and object ~= templatePart
+            and (not template or not object:IsDescendantOf(template))
+            and (name == "azureember" or name == "azure ember" or name == "ember") then
             if not seen[object] then
                 seen[object] = true
                 table.insert(result, object)
@@ -3991,9 +4169,14 @@ local function expeditionCollectEmber()
     end
     if not best then return false end
     if bestDistance <= Config.KitsuneCollectRadius then
-        Expedition.Counters.EmbersVisited += 1
-        expeditionRecord("Azure Ember", best.Name, "Player reached an ember")
-        expeditionLog("Azure Ember in collection range")
+        local last = Expedition.ObjectCooldowns[best] or 0
+        if expeditionNow() - last >= 8 then
+            Expedition.ObjectCooldowns[best] = expeditionNow()
+            Expedition.Counters.EmbersVisited += 1
+            expeditionBeginLootAudit("Azure Ember", best, "Kitsune Island")
+            expeditionRecord("Azure Ember", best.Name, "Reached collectible; inventory confirmation pending")
+            expeditionLog("Azure Ember reached; waiting for inventory confirmation")
+        end
         return true
     end
     if not Core.Jobs["ExpeditionCollectEmber"] then
@@ -4111,8 +4294,10 @@ end
 
 local function expeditionFindDinosaurBones()
     local result = {}
+    local seen = {}
     for _, object in ipairs(Workspace:GetChildren()) do
-        if object.Name == "DinoBone" then
+        if object.Name == "DinoBone" and not seen[object] then
+            seen[object] = true
             if object:IsA("BasePart") then
                 table.insert(result, object)
             elseif object:IsA("Model") then
@@ -4124,7 +4309,8 @@ local function expeditionFindDinosaurBones()
     local island = Expedition.PrehistoricIsland
     if island then
         for _, object in ipairs(island:GetDescendants()) do
-            if object.Name == "DinoBone" then
+            if object.Name == "DinoBone" and not seen[object] then
+                seen[object] = true
                 if object:IsA("BasePart") then
                     table.insert(result, object)
                 elseif object:IsA("Model") then
@@ -4161,10 +4347,13 @@ local function expeditionCollectDragonEgg()
         end
         return false
     end
+    local last = Expedition.ObjectCooldowns[prompt] or 0
+    if expeditionNow() - last < 8 then return false end
+    Expedition.ObjectCooldowns[prompt] = expeditionNow()
     local activated = expeditionActivatePrompt(prompt, "Dragon Egg")
     if activated then
-        Expedition.Counters.EggsCollected += 1
-        expeditionRecord("Prehistoric Loot", "Dragon Egg", "Prompt activated")
+        expeditionBeginLootAudit("Dragon Egg", prompt, "Prehistoric Island")
+        expeditionRecord("Prehistoric Loot", "Dragon Egg", "Prompt activated; inventory confirmation pending")
     end
     return activated
 end
@@ -4178,7 +4367,7 @@ local function expeditionCollectBone()
     local best
     local bestDistance = math.huge
     for _, bone in ipairs(bones) do
-        if expeditionIsAlive(bone) then
+        if expeditionIsAlive(bone) and expeditionNow() >= (Expedition.ObjectCooldowns[bone] or 0) then
             local distance = expeditionDistance(root.Position, bone.Position)
             if distance < bestDistance then
                 best = bone
@@ -4203,8 +4392,10 @@ local function expeditionCollectBone()
         end
         return false
     end
+    Expedition.ObjectCooldowns[best] = expeditionNow() + 8
     Expedition.Counters.BonesVisited += 1
-    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Player reached bone object")
+    expeditionBeginLootAudit("Dinosaur Bones", best, "Prehistoric Island")
+    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Reached collectible; inventory confirmation pending")
     return true
 end
 
@@ -5423,6 +5614,10 @@ local function expeditionUpdate()
     if not ok then expeditionError("Kitsune", err) end
     ok, err = pcall(expeditionRunPrehistoric)
     if not ok then expeditionError("Prehistoric automation", err) end
+    ok, err = pcall(expeditionUpdateLootAudit)
+    if not ok then expeditionError("Loot inventory audit", err) end
+    ok, err = pcall(expeditionScanPrehistoricEvent)
+    if not ok then expeditionError("Prehistoric event director", err) end
 end
 
 
