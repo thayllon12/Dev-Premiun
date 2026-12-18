@@ -4926,6 +4926,316 @@ function LeviathanHunt:SetEnabled(value)
     return self.Enabled
 end
 
+
+local LeviathanReadiness = {
+    Enabled = true,
+    LastScan = 0,
+    LastState = "Unknown",
+    LastReason = "Not scanned",
+    Crew = {},
+    Snapshot = {},
+    Counters = {
+        Scans = 0,
+        ReadyTransitions = 0,
+        BlockedTransitions = 0,
+        CrewChanges = 0,
+        BoatChanges = 0
+    },
+    LastCrewKey = "",
+    LastBoat = nil
+}
+
+Config.LeviathanReadinessEnabled = true
+Config.LeviathanReadinessInterval = 2
+Config.LeviathanReadinessCrewRadius = 2500
+Config.LeviathanReadinessMinBoatHealth = 35
+Config.LeviathanReadinessMinCrew = 1
+
+function LeviathanReadiness:GetCharacterData(targetPlayer)
+    if not targetPlayer then return nil end
+    local character = targetPlayer.Character
+    if not character then return nil end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+        or character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("Torso")
+    if not root then return nil end
+    return {
+        Player = targetPlayer,
+        Character = character,
+        Humanoid = humanoid,
+        Root = root,
+        Health = humanoid and humanoid.Health or nil,
+        Seat = humanoid and humanoid.SeatPart or nil
+    }
+end
+
+function LeviathanReadiness:IsSeatInsideBoat(seat, boat)
+    if not seat or not boat then return false end
+    local ok, result = pcall(function() return seat:IsDescendantOf(boat) end)
+    return ok and result
+end
+
+function LeviathanReadiness:GetBoatSeats(boat)
+    local seats = {}
+    if not boat then return seats end
+    local ok, descendants = pcall(function() return boat:GetDescendants() end)
+    if not ok then return seats end
+    for _, object in ipairs(descendants) do
+        if object:IsA("Seat") or object:IsA("VehicleSeat") then
+            table.insert(seats, {
+                Seat = object,
+                Occupant = object.Occupant,
+                Name = object.Name
+            })
+        end
+    end
+    return seats
+end
+
+function LeviathanReadiness:ScanCrew(playerPosition)
+    local crew = {}
+    local radius = Config.LeviathanReadinessCrewRadius
+    for _, targetPlayer in ipairs(Players:GetPlayers()) do
+        local data = self:GetCharacterData(targetPlayer)
+        if data then
+            local distance = playerPosition and expeditionDistance(data.Root.Position, playerPosition) or math.huge
+            if targetPlayer == player or distance <= radius then
+                table.insert(crew, {
+                    Name = targetPlayer.Name,
+                    UserId = targetPlayer.UserId,
+                    Distance = distance,
+                    Health = data.Health,
+                    Seated = data.Seat ~= nil,
+                    SeatName = data.Seat and data.Seat.Name or nil,
+                    IsLocal = targetPlayer == player
+                })
+            end
+        end
+    end
+    table.sort(crew, function(a, b)
+        if a.IsLocal ~= b.IsLocal then return a.IsLocal end
+        return a.Distance < b.Distance
+    end)
+    return crew
+end
+
+function LeviathanReadiness:BuildCrewKey(crew)
+    local names = {}
+    for _, member in ipairs(crew) do
+        table.insert(names, tostring(member.UserId) .. ":" .. tostring(member.Seated))
+    end
+    table.sort(names)
+    return table.concat(names, "|")
+end
+
+function LeviathanReadiness:Evaluate(snapshot)
+    local blockers = {}
+    if not snapshot.Boat then table.insert(blockers, "No player boat detected") end
+    if snapshot.Boat and not snapshot.SeatInsideBoat then
+        table.insert(blockers, "Player is not seated in the detected boat")
+    end
+    if snapshot.BoatHealthPercent and snapshot.BoatHealthPercent < Config.LeviathanReadinessMinBoatHealth then
+        table.insert(blockers, "Boat health below configured threshold")
+    end
+    if snapshot.CrewCount < Config.LeviathanReadinessMinCrew then
+        table.insert(blockers, "Not enough nearby crew members")
+    end
+    if not snapshot.PlayerAlive then table.insert(blockers, "Player character is not alive") end
+    if snapshot.ActiveSegments > 0 and snapshot.ModelCount > 0 then
+        table.insert(blockers, "Leviathan encounter already active")
+    end
+    if #blockers == 0 then
+        return "Ready", "Boat and crew checks passed"
+    end
+    return "Preparation", table.concat(blockers, "; ")
+end
+
+function LeviathanReadiness:Scan(force)
+    if not self.Enabled or not Config.LeviathanReadinessEnabled then return false end
+    local now = expeditionNow()
+    if not force and now - self.LastScan < Config.LeviathanReadinessInterval then return false end
+    self.LastScan = now
+    self.Counters.Scans += 1
+    local localData = self:GetCharacterData(player)
+    local playerPosition = localData and localData.Root.Position or nil
+    local boat = Core:FindPlayerBoat()
+    local boatHealth = boat and Core:GetBoatHealth(boat) or nil
+    local boatMaxHealth
+    if boat then
+        local humanoid = boat:FindFirstChildOfClass("Humanoid")
+        if humanoid and humanoid.MaxHealth > 0 then
+            boatMaxHealth = humanoid.MaxHealth
+        else
+            local maxValue = boat:FindFirstChild("MaxHealth")
+            if maxValue and (maxValue:IsA("NumberValue") or maxValue:IsA("IntValue")) then
+                boatMaxHealth = maxValue.Value
+            end
+        end
+    end
+    local boatHealthPercent = boatMaxHealth and boatHealth
+        and math.clamp(boatHealth / boatMaxHealth * 100, 0, 100) or nil
+    local seat = localData and localData.Seat or nil
+    local seatInsideBoat = self:IsSeatInsideBoat(seat, boat)
+    local seats = self:GetBoatSeats(boat)
+    local occupiedSeats = 0
+    for _, item in ipairs(seats) do
+        if item.Occupant then occupiedSeats += 1 end
+    end
+    local crew = self:ScanCrew(playerPosition)
+    local crewKey = self:BuildCrewKey(crew)
+    if crewKey ~= self.LastCrewKey then
+        if self.LastCrewKey ~= "" then self.Counters.CrewChanges += 1 end
+        self.LastCrewKey = crewKey
+    end
+    if boat ~= self.LastBoat then
+        if self.LastBoat ~= nil then self.Counters.BoatChanges += 1 end
+        self.LastBoat = boat
+    end
+    local hunt = LeviathanHunt.Snapshot
+    local snapshot = {
+        Boat = boat ~= nil,
+        BoatName = boat and boat.Name or nil,
+        BoatHealth = boatHealth,
+        BoatMaxHealth = boatMaxHealth,
+        BoatHealthPercent = boatHealthPercent,
+        SeatInsideBoat = seatInsideBoat,
+        SeatName = seat and seat.Name or nil,
+        SeatCount = #seats,
+        OccupiedSeats = occupiedSeats,
+        Crew = crew,
+        CrewCount = #crew,
+        PlayerAlive = localData ~= nil and (not localData.Humanoid or localData.Humanoid.Health > 0),
+        PlayerHealth = localData and localData.Health or nil,
+        PlayerPosition = playerPosition,
+        ModelCount = hunt.ModelCount or 0,
+        ActiveSegments = hunt.ActiveSegments or 0,
+        SpyCode = hunt.SpyCode
+    }
+    self.Crew = crew
+    self.Snapshot = snapshot
+    local state, reason = self:Evaluate(snapshot)
+    if state ~= self.LastState then
+        if state == "Ready" then
+            self.Counters.ReadyTransitions += 1
+        else
+            self.Counters.BlockedTransitions += 1
+        end
+        LeviathanHunt:Record("Readiness", self.LastState .. " -> " .. state .. " | " .. reason)
+        self.LastState = state
+    end
+    self.LastReason = reason
+    return true
+end
+
+function LeviathanReadiness:GetReport()
+    local snap = self.Snapshot
+    local lines = {
+        "Leviathan crew readiness",
+        "Status: " .. tostring(self.LastState),
+        "Reason: " .. tostring(self.LastReason),
+        "Boat: " .. tostring(snap.BoatName or "None"),
+        "Boat health: " .. tostring(snap.BoatHealth or "N/A"),
+        "Boat health percent: " .. tostring(snap.BoatHealthPercent and math.floor(snap.BoatHealthPercent) .. "%" or "N/A"),
+        "Seat inside boat: " .. tostring(snap.SeatInsideBoat),
+        "Seat: " .. tostring(snap.SeatName or "None"),
+        "Boat seats: " .. tostring(snap.OccupiedSeats or 0) .. "/" .. tostring(snap.SeatCount or 0),
+        "Nearby crew: " .. tostring(snap.CrewCount or 0),
+        "Player alive: " .. tostring(snap.PlayerAlive),
+        "Player health: " .. tostring(snap.PlayerHealth or "N/A"),
+        "Encounter models: " .. tostring(snap.ModelCount or 0),
+        "Active segments: " .. tostring(snap.ActiveSegments or 0),
+        "Minimum boat HP: " .. tostring(Config.LeviathanReadinessMinBoatHealth) .. "%",
+        "Minimum crew: " .. tostring(Config.LeviathanReadinessMinCrew),
+        "Scans: " .. tostring(self.Counters.Scans),
+        "Crew changes: " .. tostring(self.Counters.CrewChanges),
+        "Boat changes: " .. tostring(self.Counters.BoatChanges)
+    }
+    for index, member in ipairs(self.Crew) do
+        table.insert(lines, string.format(
+            "%02d. %s | %s studs | HP %s | seated %s",
+            index,
+            member.Name,
+            member.Distance < math.huge and tostring(math.floor(member.Distance)) or "N/A",
+            tostring(member.Health or "N/A"),
+            tostring(member.Seated)
+        ))
+    end
+    return table.concat(lines, "\n")
+end
+
+function LeviathanReadiness:SetEnabled(value)
+    self.Enabled = value == true
+    if not self.Enabled then
+        self.LastState = "Disabled"
+        self.LastReason = "Readiness monitor disabled"
+    end
+    return self.Enabled
+end
+
+local function expeditionBuildLeviathanReadinessUI()
+    local section = LeviathanTab:AddSection("Crew and Boat Readiness")
+    section:AddToggle("Leviathan Readiness", {
+        Title = "Monitor crew and boat readiness",
+        Description = "Checks player health, boat health, seat connection, occupied seats and nearby crew. It does not control other players.",
+        Icon = "users",
+        Default = true,
+        Callback = function(value)
+            Config.LeviathanReadinessEnabled = value
+            LeviathanReadiness:SetEnabled(value)
+        end
+    })
+    section:AddSlider("Leviathan Readiness Interval", {
+        Title = "Readiness scan interval",
+        Description = "Delay between crew and boat checks.",
+        Icon = "timer",
+        Min = 1,
+        Max = 10,
+        Default = 2,
+        Suffix = " s",
+        Callback = function(value) Config.LeviathanReadinessInterval = value end
+    })
+    section:AddSlider("Leviathan Readiness Radius", {
+        Title = "Nearby crew radius",
+        Description = "Maximum distance used to count nearby players.",
+        Icon = "radius",
+        Min = 250,
+        Max = 10000,
+        Default = 2500,
+        Suffix = " studs",
+        Callback = function(value) Config.LeviathanReadinessCrewRadius = value end
+    })
+    section:AddSlider("Leviathan Readiness Boat Health", {
+        Title = "Minimum boat health",
+        Description = "Readiness threshold when the boat exposes current and maximum health.",
+        Icon = "shield",
+        Min = 5,
+        Max = 100,
+        Default = 35,
+        Suffix = "%",
+        Callback = function(value) Config.LeviathanReadinessMinBoatHealth = value end
+    })
+    section:AddSlider("Leviathan Readiness Crew Count", {
+        Title = "Minimum nearby crew",
+        Description = "Minimum number of nearby players, including yourself.",
+        Icon = "users",
+        Min = 1,
+        Max = 12,
+        Default = 1,
+        Suffix = " players",
+        Callback = function(value) Config.LeviathanReadinessMinCrew = value end
+    })
+    section:AddButton("Leviathan Readiness Report", {
+        Title = "Crew and boat report",
+        Description = "Shows boat health, seat state, crew proximity and encounter blockers.",
+        Icon = "clipboard-list",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Readiness", LeviathanReadiness:GetReport(), 10)
+        end
+    })
+end
+
 local function expeditionBuildLeviathanHuntUI()
     local section = LeviathanTab:AddSection("Leviathan Hunt Intelligence")
     section:AddToggle("Leviathan Hunt Intel", {
@@ -5081,6 +5391,8 @@ local function expeditionUpdate()
     if not ok then expeditionError("Prehistoric scan", err) end
     ok, err = pcall(function() LeviathanHunt:Scan(false) end)
     if not ok then expeditionError("Leviathan hunt intelligence", err) end
+    ok, err = pcall(function() LeviathanReadiness:Scan(false) end)
+    if not ok then expeditionError("Leviathan readiness", err) end
     if Config.FrozenSpyMonitor and now - Expedition.LastSpyQuery >= Config.FrozenSpyInterval then
         task.spawn(function() pcall(expeditionQuerySpy, false) end)
     end
@@ -11844,6 +12156,7 @@ end
 
 expeditionBuildFrozenUI()
 expeditionBuildLeviathanHuntUI()
+expeditionBuildLeviathanReadinessUI()
 expeditionBuildKitsuneUI()
 expeditionBuildPrehistoricUI()
 expeditionBuildWorldUI()
@@ -11872,6 +12185,7 @@ SettingsTab:AddButton("Unload Sea Hub", {
         SeaNavigation:CancelAll("Sea Hub unloading")
         SeaEventPhaseDirector:SetEnabled(false)
         LeviathanHunt:SetEnabled(false)
+        LeviathanReadiness:SetEnabled(false)
         stopSeaEventPilot()
         for name in pairs(Core.Jobs) do Core:StopJob(name) end
         for _, connection in ipairs(Core.Connections) do
