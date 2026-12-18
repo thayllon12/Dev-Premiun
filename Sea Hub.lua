@@ -7911,9 +7911,7 @@ function SeaNavigation:Start(boat, destination, options)
     if stillOwnsRoute then
         if finalState == "Arrived" then
             self.Telemetry.TotalCompletedRoutes += 1
-        elseif finalState == "Timeout" then
-            self.Telemetry.TotalTimeouts += 0
-        else
+        elseif finalState ~= "Timeout" then
             self.Telemetry.TotalInterruptedRoutes += 1
         end
         self:StopBoat(boat, "Route completed", true)
