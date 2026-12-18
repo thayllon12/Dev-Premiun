@@ -5716,7 +5716,7 @@ local function seaOpScanResources(force)
     local previous = SeaOperations.ResourceByName
     local current = {}
     for _, resource in ipairs(resources) do
-        local key = resource.Name .. ":" .. tostring(resource.Object:GetDebugId())
+        local key = resource.Name .. ":" .. tostring(resource.Object)
         current[key] = resource
         if not previous[key] then
             SeaOperations.SessionStats.ResourcesSeen += 1
@@ -5762,9 +5762,7 @@ local function seaOpApproachNearestResource()
 end
 
 local function seaOpGetZonePosition(name)
-    local zones = Core.SeaEvent and Core.SeaEvent.Zones
-    if not zones then return nil end
-    local zone = zones[name]
+    local zone = Core:GetSeaZonePosition(name)
     if typeof(zone) == "Vector3" then return zone end
     if type(zone) == "table" and typeof(zone.Position) == "Vector3" then return zone.Position end
     return nil
@@ -5836,6 +5834,11 @@ local function seaOpStartRoute()
                 if waypoint then
                     local root = Core:GetBoatRoot(boat)
                     if not root then break end
+                    local _, humanoid = Core:GetCharacter()
+                    if humanoid and humanoid.SeatPart ~= Core:GetBoatSeat(boat) then
+                        Core:SitInBoat(boat, job)
+                        task.wait(0.2)
+                    end
                     local reached = seaOpDistance(root.Position, waypoint.Position) <= waypoint.StopDistance
                     if reached then
                         SeaOperations.SessionStats.RouteArrivals += 1
