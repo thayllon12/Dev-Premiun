@@ -1203,9 +1203,7 @@ SEA_HUB_DEBUG_STAGE = "Criando abas"
 local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
 seaHubDebug("Abas criadas.")
 
-local function SEA_HUB_DEBUG_STAGE = "Validando GodLib API"
-validateGodLibAPI()
-seaHubDebug("API validada; iniciando montagem dos recursos.")
+local function validateGodLibAPI()
     local requiredLibraryMethods = {"NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
     for _, methodName in ipairs(requiredLibraryMethods) do
         assert(type(GodLib[methodName]) == "function", "GodLib incompatível: método " .. methodName .. " ausente")
@@ -1214,19 +1212,16 @@ seaHubDebug("API validada; iniciando montagem dos recursos.")
     local tabs = {SeaTab, LeviathanTab, KitsuneTab, ExpeditionTab, OperationsTab, SettingsTab}
     local requiredTabMethods = {"AddSection", "AddParagraph", "AddLabel", "AddButton", "AddToggle", "AddSlider", "AddDropdown"}
     for _, tab in ipairs(tabs) do
+        assert(type(tab) == "table", "GodLib incompatível: aba inválida")
         for _, methodName in ipairs(requiredTabMethods) do
             assert(type(tab[methodName]) == "function", "GodLib incompatível: " .. tostring(tab._name) .. "." .. methodName .. " ausente")
-        end
-
-        local originalAddSection = tab.AddSection
-        tab.AddSection = function(self, title, ...)
-            originalAddSection(self, title, ...)
-            return self
         end
     end
 end
 
+SEA_HUB_DEBUG_STAGE = "Validando GodLib API"
 validateGodLibAPI()
+seaHubDebug("API validada; iniciando montagem dos recursos.")
 
 local Config = {
     ESP = true,
