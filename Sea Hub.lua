@@ -846,10 +846,20 @@ function Core:ActivateSeaEventSkill(key)
         return game:GetService("VirtualInputManager")
     end)
     if not ok or not input then return false, "VirtualInputManager unavailable" end
-    local pressed = pcall(function() input:SendKeyEvent(true, keyCode, false, game) end)
-    if not pressed then return false, "Skill input blocked" end
+    local pressed, pressError = pcall(function()
+        input:SendKeyEvent(true, keyCode, false, game)
+    end)
+    if not pressed then
+        pcall(function() input:SendKeyEvent(false, keyCode, false, game) end)
+        return false, "Skill input blocked: " .. tostring(pressError)
+    end
     task.wait(0.07)
-    pcall(function() input:SendKeyEvent(false, keyCode, false, game) end)
+    local released, releaseError = pcall(function()
+        input:SendKeyEvent(false, keyCode, false, game)
+    end)
+    if not released then
+        return false, "Skill key release failed: " .. tostring(releaseError)
+    end
     return true
 end
 
@@ -9155,6 +9165,11 @@ local SeaEventRuntime = {
     LastDodge = 0,
     LastSkill = 0,
     LastSkillByKind = {},
+    LastSkillByKey = {},
+    LastSkillByCategory = {},
+    SkillFailures = 0,
+    LastSkillFailure = "None",
+    SkillHistory = {},
     LastM1 = 0,
     LastSpawnScan = 0,
     LastFarScan = 0,
@@ -9422,6 +9437,8 @@ Config.SeaEventEngineCircleSpeed = 0.8
 Config.SeaEventEngineScanInterval = 0.75
 Config.SeaEventEngineCombatInterval = 0.18
 Config.SeaEventEngineSkillInterval = 1.35
+Config.SeaEventEngineSkillKeyCooldown = 0.8
+Config.SeaEventEngineSkillCategoryCooldown = 0.3
 Config.SeaEventEngineM1Interval = 0.28
 Config.SeaEventEngineBoatInterval = 1
 Config.SeaEventEnginePurchaseInterval = 15
@@ -10301,16 +10318,35 @@ local function seaEngineTryUseSkill(target, tool, category)
     if #keys == 0 then return false end
     local cursor = (State.SkillCursor[category] or 0) % #keys + 1
     local key = keys[cursor]
-    local ok = Core:ActivateSeaEventSkill(key)
+    local keyId = category .. ":" .. key
+    local keyCooldown = tonumber(Config.SeaEventEngineSkillKeyCooldown) or 0.8
+    local categoryCooldown = tonumber(Config.SeaEventEngineSkillCategoryCooldown) or 0.3
+    if now - (SeaEventRuntime.LastSkillByKey[keyId] or 0) < keyCooldown then return false end
+    if now - (SeaEventRuntime.LastSkillByCategory[category] or 0) < categoryCooldown then return false end
+    local ok, reason = Core:ActivateSeaEventSkill(key)
     if ok then
         State.SkillCursor[category] = cursor
         State.LastSkill = now
         SeaEventRuntime.LastSkill = now
         SeaEventRuntime.LastSkillByKind[kind] = now
+        SeaEventRuntime.LastSkillByKey[keyId] = now
+        SeaEventRuntime.LastSkillByCategory[category] = now
         SeaEventRuntime.Session.Skills += 1
+        SeaEventRuntime.LastSkillFailure = "None"
+        table.insert(SeaEventRuntime.SkillHistory, {
+            Time = now,
+            Kind = kind,
+            Category = category,
+            Key = key,
+            Tool = tool.Name,
+            Target = target.Model.Name
+        })
+        while #SeaEventRuntime.SkillHistory > 40 do table.remove(SeaEventRuntime.SkillHistory, 1) end
         seaOpRecord("Sea Skill", tool.Name, category .. " " .. key .. " on " .. target.Model.Name)
         return true
     end
+    SeaEventRuntime.SkillFailures += 1
+    SeaEventRuntime.LastSkillFailure = tostring(reason or "Input failed") .. " (" .. category .. " " .. key .. ")"
     return false
 end
 
@@ -12512,6 +12548,46 @@ local function seaEngineBuildUI()
             })
         end
     end
+    section:AddSlider("SeaEngine SkillKeyCooldown", {
+        Title = "Same-key cooldown",
+        Description = "Minimum time before the same skill key can be pressed again, even after switching event targets.",
+        Icon = "timer",
+        Min = 0.25,
+        Max = 3,
+        Default = 0.8,
+        Suffix = " s",
+        Callback = function(value) Config.SeaEventEngineSkillKeyCooldown = value end
+    })
+    section:AddSlider("SeaEngine SkillCategoryCooldown", {
+        Title = "Weapon category cooldown",
+        Description = "Prevents rapid skill switching within the same weapon category.",
+        Icon = "clock",
+        Min = 0,
+        Max = 2,
+        Default = 0.3,
+        Suffix = " s",
+        Callback = function(value) Config.SeaEventEngineSkillCategoryCooldown = value end
+    })
+    section:AddButton("SeaEngine SkillRuntimeReport", {
+        Title = "Skill execution diagnostics",
+        Description = "Shows successful activations, blocked inputs, last failure and recent skill history.",
+        Icon = "activity",
+        ButtonTitle = "Diagnostics",
+        Callback = function()
+            local lines = {
+                "Successful skills: " .. tostring(SeaEventRuntime.Session.Skills),
+                "Failed inputs: " .. tostring(SeaEventRuntime.SkillFailures),
+                "Last failure: " .. tostring(SeaEventRuntime.LastSkillFailure)
+            }
+            for i = math.max(1, #SeaEventRuntime.SkillHistory - 11), #SeaEventRuntime.SkillHistory do
+                local entry = SeaEventRuntime.SkillHistory[i]
+                table.insert(lines, string.format("%s | %s %s | %s | %s",
+                    os.date("%H:%M:%S", os.time() - math.max(0, math.floor(os.clock() - entry.Time))),
+                    entry.Category, entry.Key, entry.Kind, entry.Target))
+            end
+            GodLib:NotifyInfo("Skill Diagnostics", table.concat(lines, "\n"), 12)
+        end
+    })
     section:AddButton("SeaEngine Skill Policy Report", {
         Title = "Skill policy report",
         Description = "Shows enabled event profiles and active skill keys.",
