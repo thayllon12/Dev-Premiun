@@ -5809,7 +5809,8 @@ function LeviathanReadiness:ScanCrew(playerPosition)
                     Health = data.Health,
                     Seated = data.Seat ~= nil,
                     SeatName = data.Seat and data.Seat.Name or nil,
-                    IsLocal = targetPlayer == player
+                    IsLocal = targetPlayer == player,
+                    SameTeam = player.Team ~= nil and targetPlayer.Team == player.Team
                 })
             end
         end
@@ -5824,7 +5825,7 @@ end
 function LeviathanReadiness:BuildCrewKey(crew)
     local names = {}
     for _, member in ipairs(crew) do
-        table.insert(names, tostring(member.UserId) .. ":" .. tostring(member.Seated))
+        table.insert(names, tostring(member.UserId) .. ":" .. tostring(member.Seated) .. ":" .. tostring(member.SameTeam))
     end
     table.sort(names)
     return table.concat(names, "|")
@@ -5840,7 +5841,7 @@ function LeviathanReadiness:Evaluate(snapshot)
         table.insert(blockers, "Boat health below configured threshold")
     end
     if snapshot.CrewCount < Config.LeviathanReadinessMinCrew then
-        table.insert(blockers, "Not enough nearby crew members")
+        table.insert(blockers, "Not enough nearby players (crew membership is not verified)")
     end
     if not snapshot.PlayerAlive then table.insert(blockers, "Player character is not alive") end
     if snapshot.ActiveSegments > 0 and snapshot.ModelCount > 0 then
@@ -5941,7 +5942,13 @@ function LeviathanReadiness:GetReport()
         "Seat inside boat: " .. tostring(snap.SeatInsideBoat),
         "Seat: " .. tostring(snap.SeatName or "None"),
         "Boat seats: " .. tostring(snap.OccupiedSeats or 0) .. "/" .. tostring(snap.SeatCount or 0),
-        "Nearby crew: " .. tostring(snap.CrewCount or 0),
+        "Nearby players (including you): " .. tostring(snap.CrewCount or 0),
+        "Same-team nearby: " .. tostring((function()
+            local count = 0
+            for _, member in ipairs(self.Crew) do if member.SameTeam then count += 1 end end
+            return count
+        end)()),
+        "Crew membership: Not verified by client data",
         "Player alive: " .. tostring(snap.PlayerAlive),
         "Player health: " .. tostring(snap.PlayerHealth or "N/A"),
         "Encounter models: " .. tostring(snap.ModelCount or 0),
@@ -5997,8 +6004,8 @@ local function expeditionBuildLeviathanReadinessUI()
         Callback = function(value) Config.LeviathanReadinessInterval = value end
     })
     section:AddSlider("Leviathan Readiness Radius", {
-        Title = "Nearby crew radius",
-        Description = "Maximum distance used to count nearby players.",
+        Title = "Nearby player radius",
+        Description = "Maximum distance used to count nearby players; actual Crew membership is not inferred.",
         Icon = "radius",
         Min = 250,
         Max = 10000,
@@ -6017,8 +6024,8 @@ local function expeditionBuildLeviathanReadinessUI()
         Callback = function(value) Config.LeviathanReadinessMinBoatHealth = value end
     })
     section:AddSlider("Leviathan Readiness Crew Count", {
-        Title = "Minimum nearby crew",
-        Description = "Minimum number of nearby players, including yourself.",
+        Title = "Minimum nearby players",
+        Description = "Minimum number of nearby players, including yourself; this is not a Crew-membership check.",
         Icon = "users",
         Min = 1,
         Max = 12,
@@ -6235,6 +6242,7 @@ function CIAEventEngine:GetCrewSnapshot()
     local root = self:GetRoot()
     local crew = {}
     local nearby = 0
+    local sameTeamNearby = 0
     local team = player.Team
     for _, member in ipairs(Players:GetPlayers()) do
         if member ~= player then
@@ -6255,12 +6263,15 @@ function CIAEventEngine:GetCrewSnapshot()
                     InRange = distance <= Config.CIAEventEngineCrewRadius
                 }
                 table.insert(crew, record)
-                if record.InRange then nearby += 1 end
+                if record.InRange then
+                    nearby += 1
+                    if record.SameTeam then sameTeamNearby += 1 end
+                end
             end
         end
     end
     table.sort(crew, function(a, b) return a.Distance < b.Distance end)
-    return crew, nearby
+    return crew, nearby, sameTeamNearby
 end
 
 function CIAEventEngine:GetEventSnapshot()
@@ -6356,7 +6367,7 @@ function CIAEventEngine:Scan(force)
     self.LastScan = now
     self.Counters.Scans += 1
 
-    local crew, nearby = self:GetCrewSnapshot()
+    local crew, nearby, sameTeamNearby = self:GetCrewSnapshot()
     local crewNames = {}
     for _, member in ipairs(crew) do
         table.insert(crewNames, tostring(member.UserId))
@@ -6370,6 +6381,7 @@ function CIAEventEngine:Scan(force)
     self.Crew = crew
     self.CrewCount = #crew
     self.NearbyCrewCount = nearby
+    self.SameTeamCount = sameTeamNearby
 
     local boat = self:GetBoatSnapshot()
     local boatKey = boat and (boat.Name .. ":" .. tostring(boat.Model)) or "none"
@@ -6411,6 +6423,34 @@ function CIAEventEngine:Scan(force)
     return true
 end
 
+function CIAEventEngine:GetSeaBeastReport()
+    local events = self:GetEventSnapshot()
+    local lines = {
+        "CIA Beast Intelligence",
+        "Sea Beast scan radius: " .. tostring(Config.SeaEventEngineScanRadius or 6000) .. " studs"
+    }
+    local count = 0
+    for _, event in ipairs(events) do
+        if event.Kind == "Sea Beast" then
+            count += 1
+            local phase = event.Root and event.Root.Position.Y < -5 and "Submerged / wait" or "Surface"
+            local memory = SeaEventPhaseDirector and SeaEventPhaseDirector:GetMemory(event.Model) or nil
+            table.insert(lines, string.format(
+                "%02d. %s | %s | HP %s | %.0f studs | Y %.1f | Director: %s",
+                count, event.Name, phase, tostring(event.Health or "N/A"),
+                event.Distance, event.Root and event.Root.Position.Y or 0,
+                tostring(memory and memory.Phase or "Not tracked")
+            ))
+        end
+    end
+    if count == 0 then
+        table.insert(lines, "No Sea Beast model found in Workspace.SeaBeasts / Enemies.")
+    end
+    table.insert(lines, "Total Sea Beasts: " .. tostring(count))
+    table.insert(lines, "Read-only report; it does not force attacks while a beast is submerged.")
+    return table.concat(lines, "\n")
+end
+
 function CIAEventEngine:GetReport()
     local focus = self.CurrentFocus
     local boat = self.LastBoat
@@ -6424,9 +6464,11 @@ function CIAEventEngine:GetReport()
         "Reason: " .. tostring(self.LastReason),
         "Boat: " .. tostring(boat and boat.Name or "None"),
         "Boat HP: " .. tostring(self.BoatHealthPercent and string.format("%.1f%%", self.BoatHealthPercent) or "N/A"),
-        "Crew active: " .. tostring(self.CrewCount),
-        "Crew nearby: " .. tostring(self.NearbyCrewCount),
-        "Crew requirement: " .. tostring(Config.CIAEventEngineMinCrew),
+        "Active nearby-player records: " .. tostring(self.CrewCount),
+        "Nearby players: " .. tostring(self.NearbyCrewCount),
+        "Same-team nearby: " .. tostring(self.SameTeamCount or 0),
+        "Actual Crew membership: Not verified",
+        "Nearby-player requirement: " .. tostring(Config.CIAEventEngineMinCrew),
         "Recommended weapon: " .. tostring(self.RecommendedWeapon or "Auto profile unavailable"),
         "Recommended skill: " .. tostring(self.RecommendedSkill or "Profile default"),
         "Recommended range: " .. tostring(self.RecommendedRange or "N/A"),
@@ -6449,16 +6491,19 @@ end
 
 function CIAEventEngine:GetCrewReport()
     local lines = {
-        "Crew readiness",
-        "Active players: " .. tostring(self.CrewCount),
+        "Nearby player / team report",
+        "Active player records: " .. tostring(self.CrewCount),
         "Nearby players: " .. tostring(self.NearbyCrewCount),
-        "Required nearby: " .. tostring(Config.CIAEventEngineMinCrew)
+        "Same-team nearby: " .. tostring(self.SameTeamCount or 0),
+        "Local team: " .. tostring(player.Team and player.Team.Name or "None"),
+        "Actual Crew membership: Not verified",
+        "Required nearby players: " .. tostring(Config.CIAEventEngineMinCrew)
     }
     for index, member in ipairs(self.Crew) do
         if index > 12 then break end
         table.insert(lines, string.format("%s | %d studs | HP %.0f/%.0f | %s",
             member.DisplayName, math.floor(member.Distance), member.Health, member.MaxHealth,
-            member.InRange and "Nearby" or "Far"))
+            (member.InRange and "Nearby" or "Far") .. (member.SameTeam and " | Same team" or "")))
     end
     return table.concat(lines, "\n")
 end
@@ -14139,8 +14184,8 @@ local function expeditionBuildCIAEventUI()
         Callback = function(value) Config.CIAEventEngineInterval = value end
     })
     section:AddSlider("CIA Event Crew Radius", {
-        Title = "Crew proximity radius",
-        Description = "Range used to count nearby active crew members.",
+        Title = "Nearby player radius",
+        Description = "Range used to count nearby active players. Actual Crew membership is not inferred.",
         Icon = "users",
         Min = 500,
         Max = 10000,
@@ -14149,8 +14194,8 @@ local function expeditionBuildCIAEventUI()
         Callback = function(value) Config.CIAEventEngineCrewRadius = value end
     })
     section:AddSlider("CIA Event Minimum Crew", {
-        Title = "Minimum nearby crew",
-        Description = "Readiness threshold only; it does not control or teleport other players.",
+        Title = "Minimum nearby players",
+        Description = "Readiness threshold only; nearby players are not assumed to be Crew members.",
         Icon = "user-check",
         Min = 1,
         Max = 10,
@@ -14189,12 +14234,22 @@ local function expeditionBuildCIAEventUI()
     })
     section:AddButton("CIA Event Crew Report", {
         Title = "Crew roster report",
-        Description = "Lists active nearby players and their current health.",
+        Description = "Lists active nearby players, same-team status and health; does not claim Crew membership.",
         Icon = "users",
         ButtonTitle = "Crew",
         Callback = function()
             CIAEventEngine:Scan(true)
             GodLib:NotifyInfo("Crew Command", CIAEventEngine:GetCrewReport(), 12)
+        end
+    })
+    section:AddButton("CIA Beast Intelligence Report", {
+        Title = "Sea Beast phase and health report",
+        Description = "Lists detected Sea Beasts, surface/submerged state, health, distance and phase director state.",
+        Icon = "waves",
+        ButtonTitle = "Beast report",
+        Callback = function()
+            CIAEventEngine:Scan(true)
+            GodLib:NotifyInfo("CIA Beast Intelligence", CIAEventEngine:GetSeaBeastReport(), 12)
         end
     })
     section:AddButton("CIA Event History", {
