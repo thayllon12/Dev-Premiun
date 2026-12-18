@@ -5187,7 +5187,6 @@ end
     return table.concat(output, "\n")
 end
 
- LeviathanHunt
 
  function expeditionGetLeviathanPriorityPart(modelFilter)
     local tracked = LeviathanHunt and LeviathanHunt.BestSegment
