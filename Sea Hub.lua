@@ -12586,6 +12586,121 @@ local function seaEngineBuildUI()
         Callback = function(value) Config.SeaEventEngineFleeDistance = value end
     })
 
+    local safety = OperationsTab:AddSection("Sea Combat Safety / Event Profiles")
+    safety:AddToggle("SeaEngine PauseSubmerged", {
+        Title = "Pause attacks while Sea Beast is submerged",
+        Description = "Prevents skill and M1 attempts during the submerged phase.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Config.SeaEventEnginePauseWhenSubmerged = value end
+    })
+    safety:AddToggle("SeaEngine PauseDodging", {
+        Title = "Pause attacks during dodge windows",
+        Description = "Stops combat input while an incoming attack warning is active.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value) Config.SeaEventEnginePauseWhenDodging = value end
+    })
+    safety:AddToggle("SeaEngine AutoDodge", {
+        Title = "Automatic threat dodge",
+        Description = "Enables the event engine's warning and attack-animation dodge handling.",
+        Icon = "move",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoDodge = value end
+    })
+    safety:AddToggle("SeaEngine AvoidLowHealth", {
+        Title = "Avoid combat at critical player health",
+        Description = "Pauses engagement when player health falls below the configured safety ratio.",
+        Icon = "heart-pulse",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAvoidLowHealth = value end
+    })
+    safety:AddToggle("SeaEngine StopLowBoatHealth", {
+        Title = "Stop autopilot at critical boat health",
+        Description = "Stops the current route when the boat health ratio reaches the safety limit.",
+        Icon = "ship",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineStopAtLowBoatHealth = value end
+    })
+    safety:AddToggle("SeaEngine AutoRecoverBoat", {
+        Title = "Recover a stuck / damaged boat",
+        Description = "Allows the engine to run its existing boat recovery routine.",
+        Icon = "wrench",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoRecoverBoat = value end
+    })
+    safety:AddToggle("SeaEngine AutoRespawnBoat", {
+        Title = "Automatically replace a lost boat",
+        Description = "Attempts to purchase a replacement after the current boat is lost; requires boat purchase enabled.",
+        Icon = "refresh-cw",
+        Default = false,
+        Callback = function(value) Config.SeaEventEngineAutoRespawnBoat = value end
+    })
+    safety:AddToggle("SeaEngine ResetStuckBoat", {
+        Title = "Allow stuck-boat reset recovery",
+        Description = "Enables the engine's configured reset recovery path when normal navigation recovery fails.",
+        Icon = "rotate-ccw",
+        Default = false,
+        Callback = function(value) Config.SeaEventEngineResetStuckBoat = value end
+    })
+    safety:AddToggle("SeaEngine BeastPositioning", {
+        Title = "Sea Beast combat positioning",
+        Description = "Uses the specialized side and height position around surfaced Sea Beasts.",
+        Icon = "crosshair",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineSeaBeastPositioning = value end
+    })
+    safety:AddSlider("SeaEngine BeastHeight", {
+        Title = "Sea Beast combat height",
+        Description = "Vertical offset used by the Sea Beast combat positioning profile.",
+        Icon = "arrow-up",
+        Min = 30,
+        Max = 300,
+        Default = 140,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineSeaBeastHeight = value end
+    })
+    safety:AddSlider("SeaEngine BeastSideDistance", {
+        Title = "Sea Beast side distance",
+        Description = "Horizontal offset from the Sea Beast during combat.",
+        Icon = "move-horizontal",
+        Min = 30,
+        Max = 400,
+        Default = 100,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineSeaBeastSideDistance = value end
+    })
+    safety:AddSlider("SeaEngine LeviathanRange", {
+        Title = "Leviathan engagement range",
+        Description = "Maximum preferred engagement distance for Leviathan segments.",
+        Icon = "target",
+        Min = 300,
+        Max = 4000,
+        Default = 1500,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineLeviathanRange = value end
+    })
+    safety:AddSlider("SeaEngine DodgeHeight", {
+        Title = "Threat dodge height",
+        Description = "Vertical clearance used during supported sea-event dodge windows.",
+        Icon = "arrow-up",
+        Min = 50,
+        Max = 500,
+        Default = 220,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineDodgeHeight = value end
+    })
+    safety:AddSlider("SeaEngine DodgeDistance", {
+        Title = "Threat dodge distance",
+        Description = "Horizontal clearance used during supported sea-event dodge windows.",
+        Icon = "move-horizontal",
+        Min = 50,
+        Max = 500,
+        Default = 220,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineDodgeDistance = value end
+    })
+
     local navigation = OperationsTab:AddSection("Advanced Boat Navigation")
     navigation:AddToggle("SeaEngine SmoothNavigation", {
         Title = "Smooth boat navigation",
