@@ -7038,7 +7038,7 @@ local function seaEngineGetCombatPosition(target)
     local kind = seaOpNormalizeKind(target.Kind)
     if kind == "Ship" or kind == "Ghost Ship" then
         return seaEngineGetShipStand(target.Model, playerPosition)
-    elseif kind == "Sea Beast" then
+    elseif kind == "Sea Beast" and Config.SeaEventEngineSeaBeastPositioning then
         return seaEngineGetSeaBeastStand(target.Model, playerPosition)
     elseif kind == "Leviathan" then
         return seaEngineGetLeviathanStand(target, playerPosition)
@@ -7247,7 +7247,7 @@ local function seaEngineGetSeaBeastReport()
     local target = seaEngineFindTarget("Sea Beast", Config.SeaEventEngineSeaBeastRange)
     if not target then return "No Sea Beast detected in configured range" end
     local memory = SeaEventRuntime.SeaBeastMemory[target.Model]
-    local stand, focus, phase = seaEngineGetSeaBeastStand(target.Model, seaEnginePlayerPosition())
+    local stand, focus, phase = seaEngineGetSeaBeastStand(target.Model, seaEnginePlayerPosition() or Vector3.zero)
     return table.concat({
         "Name: " .. target.Model.Name,
         "Phase: " .. tostring(phase),
@@ -7292,7 +7292,10 @@ local function seaEngineGetLeviathanReport()
     local lines = {"Leviathan: " .. model.Name, "Segment count: " .. tostring(#segments)}
     for _, segment in ipairs(segments) do
         if segment.HealthEnabled then active += 1 end
-        if segment.Health then health += segment.Health known += 1 end
+        if segment.Health then
+            health += segment.Health
+            known += 1
+        end
         table.insert(lines, string.format("%s | HP %s | Active %s | %d studs",
             segment.Name, tostring(segment.Health or "N/A"),
             tostring(segment.HealthEnabled), math.floor(segment.Distance or 0)))
@@ -7316,7 +7319,7 @@ local function seaEngineGetTargetReport()
         "Phase: " .. current.Phase,
         "Health: " .. tostring(current.Health or "Unknown"),
         "Max health: " .. tostring(current.MaxHealth or "Unknown"),
-        "Health: " .. tostring(current.HealthPercent and math.floor(current.HealthPercent * 100) .. "%" or "Unknown"),
+        "Health percent: " .. tostring(current.HealthPercent and math.floor(current.HealthPercent * 100) .. "%" or "Unknown"),
         "Distance: " .. tostring(math.floor(current.Distance)) .. " studs",
         "Threat: " .. tostring(current.Threat),
         "Profile: " .. tostring(profile.Weapon),
@@ -7514,7 +7517,16 @@ local function seaEngineMoveToCombatPosition(target, job)
     SeaEventRuntime.CurrentCombatPoint = destination
     local _, humanoid, root = seaEnginePlayer()
     if not root or not humanoid then return false end
-    if humanoid.SeatPart then return false end
+    if humanoid.SeatPart then
+        local seat = humanoid.SeatPart
+        pcall(function() humanoid.Sit = false end)
+        task.wait(0.15)
+        if humanoid.SeatPart == seat then
+            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+            task.wait(0.15)
+        end
+        if humanoid.SeatPart then return false end
+    end
     local distance = seaEngineDistance(root.Position, destination)
     local profile = seaEngineGetProfile(target)
     local tolerance = math.max(12, math.min(profile.StopDistance or Config.SeaEventEngineStopDistance, 40))
@@ -7559,6 +7571,9 @@ local function seaEngineCombatStep(target)
     local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
     if not playerPosition or not focus then return false end
     local range = profile.PreferredRange or Config.Range
+    if Config.SeaEventEngineAvoidLowHealth and seaEngineIsPlayerLow() then
+        range = math.max(range, (profile.StopDistance or Config.SeaEventEngineStopDistance) + 80)
+    end
     if seaEngineDistance(playerPosition, focus.Position) > range then
         seaEngineMoveToCombatPosition(target)
         return false
@@ -8037,15 +8052,21 @@ local function seaEngineBuildUI()
         Default = "Level 6",
         Callback = seaEngineSetZone
     })
-    main:AddDropdown("SeaEngine Kinds", {
-        Title = "Event kinds",
-        Description = "Select which sea events the engine can select.",
-        Icon = "list-filter",
-        Values = {"Sea Beast", "Ship", "Ghost Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"},
-        Default = {"Sea Beast", "Ship", "Ghost Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"},
-        Multi = true,
-        Callback = seaEngineSetSelectedKinds
-    })
+    for _, kind in ipairs({"Sea Beast", "Ship", "Ghost Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"}) do
+        main:AddToggle("SeaEngine Kind " .. kind, {
+            Title = "Select " .. kind,
+            Description = "Allows the engine to scan and select " .. kind .. " events.",
+            Icon = "check-circle",
+            Default = true,
+            Callback = function(value)
+                Config.SeaEventEngineSelectedKinds[kind] = value == true
+                SeaEventRuntime.CurrentTarget = nil
+                if State.Target and seaOpNormalizeKind(State.Target.Kind) == kind then
+                    seaOpClearTarget("Selected event kind disabled")
+                end
+            end
+        })
+    end
     main:AddSlider("SeaEngine ScanRadius", {
         Title = "Event scan radius",
         Description = "Maximum range used by the event scanner.",
