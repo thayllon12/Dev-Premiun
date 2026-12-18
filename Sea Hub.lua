@@ -3411,7 +3411,9 @@ local Expedition = {
         GuiHits = {},
         LastScan = 0,
         LastStartAttempt = 0,
-        LastReason = "Waiting for island"
+        LastReason = "Waiting for island",
+        WasActive = false,
+        Participant = false
     },
     LastSegmentPick = 0,
     LastAction = "Idle",
@@ -3428,6 +3430,8 @@ local Expedition = {
         EmbersConfirmed = 0,
         DragonFruitRewards = 0,
         VentsClosed = 0,
+        PrehistoricStarts = 0,
+        PrehistoricCompletions = 0,
         IslandDiscoveries = 0,
         PromptAttempts = 0,
         RemoteFailures = 0
@@ -4838,6 +4842,8 @@ local function expeditionScanPrehistoricEvent()
         data.PressureMeterSource = nil
         data.ContainedGolems = 0
         data.GolemCagePosition = nil
+        data.WasActive = false
+        data.Participant = false
         data.LastReason = "Prehistoric Island is not streamed"
         return data
     end
@@ -4848,6 +4854,16 @@ local function expeditionScanPrehistoricEvent()
     local active = island:GetAttribute("IsMinigameActive") == true
         or (core and core:GetAttribute("IsMinigameActive") == true)
         or (relic and relic:GetAttribute("IsMinigameActive") == true)
+    local participant = player:GetAttribute("PrehistoricIslandParticipant") == true
+    if active and not data.WasActive then
+        Expedition.Counters.PrehistoricStarts += 1
+        expeditionRecord("Prehistoric Event", "Started", "IsMinigameActive became true")
+    elseif not active and data.WasActive then
+        Expedition.Counters.PrehistoricCompletions += 1
+        expeditionRecord("Prehistoric Event", "Ended", "IsMinigameActive became false")
+    end
+    data.WasActive = active == true
+    data.Participant = participant
     local vents = expeditionGetPrehistoricVentSnapshot(island)
     local activeVents = 0
     for _, vent in ipairs(vents) do
@@ -4883,12 +4899,17 @@ local function expeditionScanPrehistoricEvent()
         else
             phase, reason = "Event Stabilizing", "No active vent, golem or visible loot"
         end
+    elseif participant and (egg or #bones > 0) then
+        phase, reason = "Collect Loot", "Event ended; reward objects are available"
+    elseif participant then
+        phase, reason = "Event Complete", "Participant flag remains active; waiting for reward objects"
     elseif startPrompt and startPrompt.Enabled then
         phase, reason = "Ready to Start", "Relic activation prompt is available"
     else
         phase, reason = "Waiting for Event", "Island found; activation prompt unavailable"
     end
     data.Active = active == true
+    data.Participant = participant
     data.Phase = phase
     data.ActiveVents = activeVents
     data.TotalVents = #vents
@@ -4947,6 +4968,8 @@ local function expeditionGetPrehistoricEventReport()
         "Event active: " .. tostring(data.Active),
         "Active vents: " .. tostring(data.ActiveVents) .. " / " .. tostring(data.TotalVents),
         "Vents closed this session: " .. tostring(Expedition.Counters.VentsClosed or 0),
+        "Prehistoric starts: " .. tostring(Expedition.Counters.PrehistoricStarts or 0),
+        "Prehistoric completions: " .. tostring(Expedition.Counters.PrehistoricCompletions or 0),
         "Living Lava Golems: " .. tostring(data.LivingGolems),
         "Free Lava Golems: " .. tostring(data.FreeGolems or 0),
         "Relic percent: " .. tostring(data.RelicPercent and (math.floor(data.RelicPercent) .. "%") or "Unknown"),
@@ -4961,6 +4984,7 @@ local function expeditionGetPrehistoricEventReport()
         "Participant: " .. tostring(player:GetAttribute("PrehistoricIslandParticipant")),
         "Dragon Egg prompt: " .. tostring(expeditionFindDragonEggPrompt(Expedition.PrehistoricIsland) ~= nil),
         "Visible Dinosaur Bones: " .. tostring(#expeditionFindDinosaurBones()),
+        "Auto search: " .. tostring(Config.ExpeditionAutoSearchPrehistoric),
         "Auto start: " .. tostring(Config.ExpeditionAutoStartPrehistoric),
         "Auto egg: " .. tostring(Config.PrehistoricAutoEgg),
         "Auto bones: " .. tostring(Config.PrehistoricAutoBones)
