@@ -5894,6 +5894,15 @@ local CIAEventEngine = {
     CrewCount = 0,
     NearbyCrewCount = 0,
     EventCounts = {},
+    Profiles = {
+        Leviathan = {Weapon = "Gun", Skill = "Active Leviathan segment", Range = 220},
+        ["Sea Beast"] = {Weapon = "Gun", Skill = "Surface / animation window", Range = 240},
+        Terrorshark = {Weapon = "Gun", Skill = "Dodge-aware rotation", Range = 190},
+        Ship = {Weapon = "Gun", Skill = "Hull / engine focus", Range = 130},
+        ["Ghost Ship"] = {Weapon = "Gun", Skill = "Hull / engine focus", Range = 130},
+        Piranha = {Weapon = "Melee", Skill = "Close-range rotation", Range = 85},
+        Shark = {Weapon = "Melee", Skill = "Close-range rotation", Range = 95}
+    },
     History = {},
     Counters = {Scans = 0, EventChanges = 0, CrewChanges = 0, BoatChanges = 0, SkillChecks = 0},
     LastCrewKey = "",
@@ -6010,9 +6019,10 @@ function CIAEventEngine:GetPhase(event)
     if event.Kind == "Leviathan" then
         return LeviathanHunt and LeviathanHunt.State or "Leviathan detected"
     end
-    if event.Kind == "Sea Beast" and SeaEventPhaseDirector then
-        local memory = SeaEventPhaseDirector:GetMemory(event.Model)
-        return memory and memory.Phase or "Sea Beast detected"
+    if event.Kind == "Sea Beast" then
+        local root = event.Root
+        if root and root.Position.Y < -5 then return "Submerged / wait for surface" end
+        return "Surface / combat window"
     end
     if event.Health and event.Health <= 0 then return "Defeated" end
     return "Engagement"
@@ -6021,7 +6031,10 @@ end
 function CIAEventEngine:GetBoatSnapshot()
     local boat = Core:FindPlayerBoat()
     if not boat then return nil end
-    local health, maxHealth = Core:GetBoatHealth(boat)
+    local health = Core:GetBoatHealth(boat)
+    local humanoid = boat:FindFirstChildOfClass("Humanoid")
+    local maxValue = boat:FindFirstChild("MaxHealth")
+    local maxHealth = humanoid and humanoid.MaxHealth or (maxValue and (maxValue:IsA("NumberValue") or maxValue:IsA("IntValue")) and maxValue.Value or nil)
     local percent = maxHealth and maxHealth > 0 and health and (health / maxHealth) * 100 or nil
     local seat = Core:GetBoatSeat(boat)
     return {
@@ -6032,7 +6045,7 @@ function CIAEventEngine:GetBoatSnapshot()
         Percent = percent,
         Seat = seat,
         Occupant = seat and seat.Occupant or nil,
-        Position = Core:GetSeaEventRoot(boat) and Core:GetSeaEventRoot(boat).Position or boat:GetPivot().Position
+        Position = Core:GetBoatRoot(boat) and Core:GetBoatRoot(boat).Position or boat:GetPivot().Position
     }
 end
 
@@ -6087,11 +6100,11 @@ function CIAEventEngine:Scan(force)
     self.LastReason = focus and (focus.Name .. " at " .. tostring(math.floor(focus.Distance)) .. " studs") or "No selected event detected"
 
     if Config.CIAEventEngineAutoProfile and focus then
-        local profiles = SeaEventRuntime and SeaEventRuntime.Profiles
-        local profile = profiles and profiles[focus.Kind]
+        local profile = self.Profiles[focus.Kind]
         if profile then
             self.RecommendedWeapon = profile.Weapon
             self.RecommendedSkill = profile.Skill
+            self.RecommendedRange = profile.Range
         end
     end
     self.Counters.SkillChecks += 1
@@ -6116,6 +6129,8 @@ function CIAEventEngine:GetReport()
         "Crew requirement: " .. tostring(Config.CIAEventEngineMinCrew),
         "Recommended weapon: " .. tostring(self.RecommendedWeapon or "Auto profile unavailable"),
         "Recommended skill: " .. tostring(self.RecommendedSkill or "Profile default"),
+        "Recommended range: " .. tostring(self.RecommendedRange or "N/A"),
+        "Boat warning: " .. tostring(self.BoatHealthPercent and self.BoatHealthPercent <= Config.CIAEventEngineBoatWarning or false),
         "Scans: " .. tostring(self.Counters.Scans),
         "Event changes: " .. tostring(self.Counters.EventChanges),
         "Crew changes: " .. tostring(self.Counters.CrewChanges),
