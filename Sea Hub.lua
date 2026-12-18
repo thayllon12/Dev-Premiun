@@ -10473,6 +10473,8 @@ local function seaEngineTryUseSkill(target, tool, category)
             end
             SeaEventRuntime.SkillFailures += 1
             SeaEventRuntime.LastSkillFailure = tostring(reason or "Input failed") .. " (" .. category .. " " .. key .. ")"
+            SeaEventRuntime.LastSkillByKey[keyId] = now
+            SeaEventRuntime.LastSkillByCategory[category] = now
         end
     end
     return false
@@ -10730,6 +10732,8 @@ local function seaEngineGetSessionReport()
         "Boat recoveries: " .. tostring(session.BoatRecoveries),
         "Dodges: " .. tostring(session.Dodges),
         "Skills: " .. tostring(session.Skills),
+        "Skill failures: " .. tostring(SeaEventRuntime.SkillFailures or 0),
+        "Last skill failure: " .. tostring(SeaEventRuntime.LastSkillFailure or "None"),
         "M1 actions: " .. tostring(session.M1Actions),
         "Zone changes: " .. tostring(session.ZoneChanges),
         "Combat pauses: " .. tostring(session.CombatPauses),
