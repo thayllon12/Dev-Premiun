@@ -3434,6 +3434,7 @@ Config.KitsuneCollectRadius = 18
 Config.PrehistoricMonitor = true
 Config.PrehistoricAutoEgg = false
 Config.PrehistoricAutoBones = false
+Config.PrehistoricAutoGolemCombat = false
 Config.PrehistoricPromptDistance = 12
 Config.PrehistoricLootCooldown = 1.5
 Config.ExpeditionRefresh = 0.75
@@ -4966,6 +4967,7 @@ local function expeditionStopAll()
     Config.KitsuneAutoTrade = false
     Config.PrehistoricAutoEgg = false
     Config.PrehistoricAutoBones = false
+    Config.PrehistoricAutoGolemCombat = false
     Config.ExpeditionAutoStartPrehistoric = false
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
@@ -8727,6 +8729,19 @@ local SeaEventRuntime = {
             ScanRadius = 2000,
             Priority = 65
         },
+        ["Lava Golem"] = {
+            StopDistance = 55,
+            PreferredRange = 85,
+            MaxRange = 900,
+            Weapon = "Melee",
+            Skill = true,
+            Dodge = false,
+            Focus = "Root",
+            Height = 55,
+            MoveHeight = 45,
+            ScanRadius = 2500,
+            Priority = 88
+        },
         Shark = {
             StopDistance = 85,
             PreferredRange = 120,
@@ -8856,7 +8871,8 @@ Config.SeaEventEngineSkillTargets = {
     Ship = true,
     ["Ghost Ship"] = true,
     Shark = true,
-    Piranha = true
+    Piranha = true,
+    ["Lava Golem"] = true
 }
 Config.SeaEventEngineSkillKeyEnabled = {
     Melee = {Z = true, X = true, C = true},
@@ -9012,8 +9028,11 @@ local function seaEngineGetTargetRoot(model, kind)
         if engine and engine:IsA("BasePart") then return engine end
     end
     if kind == "Leviathan" then
-        local segment = expeditionGetLeviathanPriorityPart()
+        local segment = expeditionGetLeviathanPriorityPart(model)
         if segment and segment.Root and segment.Root:IsA("BasePart") then return segment.Root end
+    elseif kind == "Volcano Vent" then
+        if model:IsA("BasePart") then return model end
+        return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
     end
     return Core:GetSeaEventRoot(model)
 end
@@ -9040,7 +9059,7 @@ local function seaEngineGetTargetPhase(target)
         return "Surface"
     end
     if kind == "Leviathan" then
-        local segment = expeditionGetLeviathanPriorityPart()
+        local segment = expeditionGetLeviathanPriorityPart(model)
         if segment then return "Active Segment" end
         return "Waiting Segment"
     end
@@ -9071,6 +9090,8 @@ local function seaEngineGetKindFromModel(model)
             kind = "Ghost Ship"
         elseif lower:find("leviathan", 1, true) then
             kind = "Leviathan"
+        elseif lower:find("lava golem", 1, true) then
+            kind = "Lava Golem"
         end
     end
     if kind == "Ship" and Core:IsGhostShip(model) then kind = "Ghost Ship" end
@@ -9078,6 +9099,9 @@ local function seaEngineGetKindFromModel(model)
 end
 
 local function seaEngineIsSelectedKind(kind)
+    if kind == "Lava Golem" then
+        return Config.PrehistoricAutoGolemCombat == true and Expedition.Prehistoric.Active == true
+    end
     if not Config.SeaEventEngineRespectSelectedKinds then return true end
     if Config.SeaEventEngineSelectedKinds[kind] then return true end
     if kind == "Ghost Ship" and Config.SeaEventEngineSelectedKinds.Ship then return true end
@@ -10065,9 +10089,29 @@ local function seaEngineGetThreatTarget()
     return best
 end
 
+local function seaEngineGetPrehistoricGolemTarget()
+    if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active then return nil end
+    local playerPosition = seaEnginePlayerPosition()
+    if not playerPosition then return nil end
+    local selected
+    local selectedDistance = math.huge
+    for _, model in ipairs(Expedition.Prehistoric.Golems or {}) do
+        if model and model.Parent then
+            local target = seaEngineBuildTarget(model, "Lava Golem")
+            if target and target.Distance < selectedDistance then
+                selected = target
+                selectedDistance = target.Distance
+            end
+        end
+    end
+    return selected
+end
+
 local function seaEngineChooseTarget()
     local threat = seaEngineGetThreatTarget()
     if threat then return threat end
+    local prehistoric = seaEngineGetPrehistoricGolemTarget()
+    if prehistoric then return prehistoric end
     local target = seaEngineGetPriorityTarget()
     if target then return target end
     if Config.SeaEventEngineUseFarScan then
@@ -11566,7 +11610,7 @@ local function seaEngineBuildUI()
         Callback = function(value) Config.SeaEventEngineSkillInterval = value end
     })
     local section = OperationsTab:AddSection("Sea Combat Skill Profiles")
-    for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha"}) do
+    for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha", "Lava Golem"}) do
         section:AddToggle("SeaEngine Skill Target " .. kind, {
             Title = "Use skills against " .. kind,
             Description = "Allows or blocks the configured skill keys for this event type.",
@@ -12652,6 +12696,13 @@ local function expeditionBuildPrehistoricUI()
         Default = 12,
         Suffix = " studs",
         Callback = function(value) Config.PrehistoricPromptDistance = value end
+    })
+    section:AddToggle("Expedition Prehistoric GolemCombat", {
+        Title = "Auto combat Lava Golems",
+        Description = "Adds living Lava Golems to Sea Event Engine targeting while the Prehistoric event is active. Requires Sea Event Engine autopilot.",
+        Icon = "swords",
+        Default = false,
+        Callback = function(value) Config.PrehistoricAutoGolemCombat = value end
     })
     section:AddToggle("Expedition Prehistoric AutoStart", {
         Title = "Auto start relic event",
