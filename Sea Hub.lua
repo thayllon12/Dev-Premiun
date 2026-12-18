@@ -6011,6 +6011,2377 @@ local function seaOpManualRefresh()
     GodLib:NotifySuccess("Sea Operations", "Threats, resources and telemetry refreshed.", 4)
 end
 
+
+local SeaEventRuntime = {
+    Enabled = true,
+    LastTick = 0,
+    LastTargetScan = 0,
+    LastCombatTick = 0,
+    LastBoatTick = 0,
+    LastZoneTick = 0,
+    LastStatsTick = 0,
+    LastSeaBeastTick = 0,
+    LastTerrorTick = 0,
+    LastShipTick = 0,
+    LastLeviathanTick = 0,
+    LastStatusTick = 0,
+    LastSelectedAt = 0,
+    LastTargetHealth = nil,
+    LastTargetHealthAt = 0,
+    LastTargetModel = nil,
+    LastTargetKind = nil,
+    LastAttackPosition = nil,
+    LastAttackPositionAt = 0,
+    LastShipHealth = nil,
+    LastShipHealthAt = 0,
+    LastBoatModel = nil,
+    LastBoatHealth = nil,
+    LastBoatHealthAt = 0,
+    LastBoatPurchase = 0,
+    LastBoatBoard = 0,
+    LastBoatStuck = 0,
+    LastZoneReached = 0,
+    LastDodge = 0,
+    LastSkill = 0,
+    LastM1 = 0,
+    LastSpawnScan = 0,
+    LastFarScan = 0,
+    LastTargetLost = 0,
+    LastReport = 0,
+    CurrentState = "Idle",
+    CurrentSubstate = "None",
+    CurrentZone = "Level 6",
+    CurrentTarget = nil,
+    CurrentBoat = nil,
+    CurrentBoatSeat = nil,
+    CurrentBoatKey = nil,
+    CurrentDestination = nil,
+    CurrentCombatPoint = nil,
+    CurrentAttackSide = 1,
+    CurrentAttackHeight = "Low",
+    CurrentSpawnIndex = 1,
+    CurrentSpawnName = nil,
+    CurrentCircleAngle = 0,
+    CurrentCircleCenter = nil,
+    CurrentCircleRadius = 800,
+    TargetHistory = {},
+    SpawnHistory = {},
+    StateHistory = {},
+    DamageHistory = {},
+    BoatHistory = {},
+    EventCounts = {},
+    KindCounts = {},
+    SeenModels = setmetatable({}, {__mode = "k"}),
+    SpawnTimes = setmetatable({}, {__mode = "k"}),
+    TargetHealth = setmetatable({}, {__mode = "k"}),
+    AnimationConnections = setmetatable({}, {__mode = "k"}),
+    DodgeTracks = {},
+    WarningTimes = {},
+    SpawnPoints = {},
+    SpawnPointCache = {},
+    BoatFailures = {},
+    ShipStall = {},
+    SeaBeastMemory = {},
+    LeviathanMemory = {},
+    ResourceMemory = {},
+    Session = {
+        StartedAt = os.time(),
+        EventsSeen = 0,
+        EventsDefeated = 0,
+        TargetsChanged = 0,
+        DamageEvents = 0,
+        BoatPurchases = 0,
+        BoatFailures = 0,
+        BoatRecoveries = 0,
+        Dodges = 0,
+        Skills = 0,
+        M1Actions = 0,
+        ZoneChanges = 0,
+        SpawnEvents = 0,
+        DespawnEvents = 0,
+        CombatPauses = 0,
+        NavigationPauses = 0,
+        LastEvent = "None"
+    },
+    Profiles = {
+        Leviathan = {
+            StopDistance = 150,
+            PreferredRange = 220,
+            MaxRange = 1200,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = true,
+            Focus = "ActiveSegment",
+            Height = 145,
+            MoveHeight = 120,
+            ScanRadius = 6000,
+            Priority = 100
+        },
+        ["Sea Beast"] = {
+            StopDistance = 170,
+            PreferredRange = 240,
+            MaxRange = 1200,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = true,
+            Focus = "SeaBeastRoot",
+            Height = 140,
+            MoveHeight = 120,
+            ScanRadius = 6000,
+            Priority = 95
+        },
+        Terrorshark = {
+            StopDistance = 125,
+            PreferredRange = 190,
+            MaxRange = 1000,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = true,
+            Focus = "Root",
+            Height = 130,
+            MoveHeight = 100,
+            ScanRadius = 4000,
+            Priority = 90
+        },
+        ["Ghost Ship"] = {
+            StopDistance = 90,
+            PreferredRange = 130,
+            MaxRange = 1500,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = false,
+            Focus = "Engine",
+            Height = 95,
+            MoveHeight = 90,
+            ScanRadius = 3000,
+            Priority = 80
+        },
+        Ship = {
+            StopDistance = 90,
+            PreferredRange = 130,
+            MaxRange = 1500,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = false,
+            Focus = "Engine",
+            Height = 95,
+            MoveHeight = 90,
+            ScanRadius = 3000,
+            Priority = 75
+        },
+        Piranha = {
+            StopDistance = 85,
+            PreferredRange = 120,
+            MaxRange = 700,
+            Weapon = "Melee",
+            Skill = true,
+            Dodge = true,
+            Focus = "Root",
+            Height = 80,
+            MoveHeight = 70,
+            ScanRadius = 2000,
+            Priority = 65
+        },
+        Shark = {
+            StopDistance = 85,
+            PreferredRange = 120,
+            MaxRange = 700,
+            Weapon = "Melee",
+            Skill = true,
+            Dodge = true,
+            Focus = "Root",
+            Height = 80,
+            MoveHeight = 70,
+            ScanRadius = 2000,
+            Priority = 60
+        },
+        Threat = {
+            StopDistance = 100,
+            PreferredRange = 150,
+            MaxRange = 300,
+            Weapon = "Melee",
+            Skill = false,
+            Dodge = true,
+            Focus = "Root",
+            Height = 80,
+            MoveHeight = 70,
+            ScanRadius = 300,
+            Priority = 110
+        }
+    },
+    Transitions = {
+        Idle = {"Checking Sea", "Disabled"},
+        Disabled = {"Idle", "Checking Sea"},
+        ["Checking Sea"] = {"Waiting for Boat", "Scanning Events", "Third Sea Required", "Disabled"},
+        ["Third Sea Required"] = {"Checking Sea", "Disabled"},
+        ["Waiting for Boat"] = {"Buying Boat", "Boarding Boat", "Scanning Events", "Disabled"},
+        ["Buying Boat"] = {"Waiting for Boat", "Boarding Boat", "Navigation Error", "Disabled"},
+        ["Boarding Boat"] = {"Sailing to Zone", "Scanning Events", "Waiting for Boat", "Navigation Error"},
+        ["Sailing to Zone"] = {"Scanning Events", "Recovering Boat", "Waiting for Boat", "Disabled"},
+        ["Scanning Events"] = {"Selecting Target", "Sailing to Zone", "Waiting for Event", "Disabled"},
+        ["Selecting Target"] = {"Engaging Target", "Scanning Events", "Waiting for Event", "Sailing to Zone"},
+        ["Engaging Target"] = {"Dodging", "Attacking Sea Beast", "Attacking Ship", "Attacking Leviathan", "Attacking Target", "Scanning Events", "Recovering Boat"},
+        Dodging = {"Engaging Target", "Scanning Events", "Attacking Sea Beast"},
+        ["Attacking Sea Beast"] = {"Dodging", "Engaging Target", "Scanning Events"},
+        ["Attacking Ship"] = {"Engaging Target", "Scanning Events"},
+        ["Attacking Leviathan"] = {"Engaging Target", "Scanning Events"},
+        ["Attacking Target"] = {"Dodging", "Engaging Target", "Scanning Events"},
+        ["Waiting for Event"] = {"Scanning Events", "Sailing to Zone", "Disabled"},
+        ["Recovering Boat"] = {"Waiting for Boat", "Boarding Boat", "Sailing to Zone", "Navigation Error"},
+        ["Navigation Error"] = {"Waiting for Boat", "Boarding Boat", "Scanning Events", "Disabled"}
+    }
+}
+
+Config.SeaEventEngineEnabled = true
+Config.SeaEventEngineAutoPilot = false
+Config.SeaEventEngineRequireThirdSea = true
+Config.SeaEventEngineAutoBuyBoat = false
+Config.SeaEventEngineAutoBoard = true
+Config.SeaEventEngineAutoCombat = true
+Config.SeaEventEngineAutoSkills = true
+Config.SeaEventEngineAutoM1 = true
+Config.SeaEventEngineAutoDodge = true
+Config.SeaEventEngineAutoRecoverBoat = true
+Config.SeaEventEngineKeepTarget = true
+Config.SeaEventEngineTargetLock = true
+Config.SeaEventEngineUseFarScan = true
+Config.SeaEventEngineUseSpawnPoints = true
+Config.SeaEventEngineCircleWhenIdle = true
+Config.SeaEventEngineRespectSelectedKinds = true
+Config.SeaEventEngineUseProfileWeapons = true
+Config.SeaEventEngineShipSideSwitch = true
+Config.SeaEventEngineShipHeightSwitch = true
+Config.SeaEventEngineSeaBeastPositioning = true
+Config.SeaEventEnginePauseWhenSubmerged = true
+Config.SeaEventEnginePauseWhenDodging = true
+Config.SeaEventEngineAvoidLowHealth = true
+Config.SeaEventEngineStopAtLowBoatHealth = true
+Config.SeaEventEngineAutoRespawnBoat = false
+Config.SeaEventEngineResetStuckBoat = false
+Config.SeaEventEngineLogTransitions = true
+Config.SeaEventEngineLogDamage = true
+Config.SeaEventEngineSpawnAlerts = true
+Config.SeaEventEngineDespawnAlerts = false
+Config.SeaEventEnginePhaseAlerts = true
+Config.SeaEventEngineHealthAlerts = true
+Config.SeaEventEngineBoatAlerts = true
+Config.SeaEventEngineTerrorAlerts = true
+Config.SeaEventEngineSeaBeastAlerts = true
+Config.SeaEventEngineLeviathanAlerts = true
+Config.SeaEventEngineShipAlerts = true
+Config.SeaEventEngineZone = "Level 6"
+Config.SeaEventEngineBoatName = "PirateBasic"
+Config.SeaEventEngineScanRadius = 6000
+Config.SeaEventEngineTargetRadius = 2000
+Config.SeaEventEngineThreatRadius = 300
+Config.SeaEventEngineStopDistance = 150
+Config.SeaEventEngineCircleRadius = 800
+Config.SeaEventEngineCircleSpeed = 0.8
+Config.SeaEventEngineScanInterval = 0.75
+Config.SeaEventEngineCombatInterval = 0.18
+Config.SeaEventEngineSkillInterval = 1.35
+Config.SeaEventEngineM1Interval = 0.28
+Config.SeaEventEngineBoatInterval = 1
+Config.SeaEventEnginePurchaseInterval = 15
+Config.SeaEventEngineBoardInterval = 2
+Config.SeaEventEngineStuckSeconds = 12
+Config.SeaEventEngineBoatRecoverySeconds = 1.2
+Config.SeaEventEngineBoatHealthLimit = 0.18
+Config.SeaEventEnginePlayerHealthLimit = 0.35
+Config.SeaEventEngineDodgeHeight = 220
+Config.SeaEventEngineDodgeDistance = 220
+Config.SeaEventEngineShipSideDistance = 28
+Config.SeaEventEngineShipHeight = 95
+Config.SeaEventEngineSeaBeastSideDistance = 100
+Config.SeaEventEngineSeaBeastHeight = 140
+Config.SeaEventEngineSeaBeastRange = 1500
+Config.SeaEventEngineLeviathanRange = 1500
+Config.SeaEventEngineSkillKeys = {
+    Melee = {"Z", "X", "C"},
+    Sword = {"Z", "X"},
+    Gun = {"Z", "X"},
+    ["Blox Fruit"] = {"Z", "X", "C", "V", "F"}
+}
+Config.SeaEventEngineSelectedKinds = {
+    ["Sea Beast"] = true,
+    Ship = true,
+    ["Ghost Ship"] = true,
+    Shark = true,
+    Terrorshark = true,
+    Piranha = true,
+    Leviathan = true
+}
+
+local function seaEngineNow()
+    return os.clock()
+end
+
+local function seaEngineSafeCall(label, callback, ...)
+    local args = table.pack(...)
+    local ok, a, b, c, d = pcall(function()
+        return callback(table.unpack(args, 1, args.n))
+    end)
+    if not ok then
+        seaOpError(label, a)
+        return nil, a
+    end
+    return a, b, c, d
+end
+
+local function seaEngineIsAlive(instance)
+    return instance ~= nil and instance.Parent ~= nil
+end
+
+local function seaEngineDistance(a, b)
+    if typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" then return math.huge end
+    return (a - b).Magnitude
+end
+
+local function seaEnginePlayer()
+    local character, humanoid, root = Core:GetCharacter()
+    return character, humanoid, root
+end
+
+local function seaEnginePlayerPosition()
+    local _, _, root = seaEnginePlayer()
+    return root and root.Position or nil
+end
+
+local function seaEngineSetState(nextState, detail)
+    if type(nextState) ~= "string" then return false end
+    if SeaEventRuntime.CurrentState == nextState then
+        if detail then SeaEventRuntime.CurrentSubstate = tostring(detail) end
+        return true
+    end
+    local allowed = SeaEventRuntime.Transitions[SeaEventRuntime.CurrentState]
+    if allowed and not table.find(allowed, nextState) then
+        seaOpRecord("Engine Transition Rejected", SeaEventRuntime.CurrentState,
+            "Rejected " .. nextState .. " / " .. tostring(detail))
+        return false
+    end
+    local previous = SeaEventRuntime.CurrentState
+    SeaEventRuntime.CurrentState = nextState
+    SeaEventRuntime.CurrentSubstate = tostring(detail or "None")
+    table.insert(SeaEventRuntime.StateHistory, {
+        Time = os.time(),
+        From = previous,
+        To = nextState,
+        Detail = tostring(detail or "")
+    })
+    while #SeaEventRuntime.StateHistory > 100 do
+        table.remove(SeaEventRuntime.StateHistory, 1)
+    end
+    if Config.SeaEventEngineLogTransitions then
+        seaOpRecord("Engine State", previous, nextState .. " / " .. tostring(detail or ""))
+    end
+    return true
+end
+
+local function seaEngineSetZone(zoneName)
+    local position = Core:GetSeaZonePosition(zoneName)
+    if not position then return false end
+    if SeaEventRuntime.CurrentZone ~= zoneName then
+        SeaEventRuntime.CurrentZone = zoneName
+        SeaEventRuntime.CurrentCircleCenter = nil
+        SeaEventRuntime.Session.ZoneChanges += 1
+        seaOpRecord("Sea Zone", zoneName, "Selected sea-event zone changed")
+    end
+    Core.SeaEvent.CurrentZone = zoneName
+    Config.SeaEventEngineZone = zoneName
+    return true
+end
+
+local function seaEngineIsThirdSea()
+    if not Config.SeaEventEngineRequireThirdSea then return true end
+    local ok, result = pcall(expeditionIsThirdSea)
+    if ok then return result == true end
+    return false
+end
+
+local function seaEngineGetHealth(model)
+    if not model then return nil end
+    local health = Core:GetSeaEventHealth(model)
+    if type(health) == "number" then return health end
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    if humanoid then return humanoid.Health end
+    return nil
+end
+
+local function seaEngineGetMaxHealth(model)
+    if not model then return nil end
+    local attribute = model:GetAttribute("MaxHealth")
+    if type(attribute) == "number" and attribute > 0 then return attribute end
+    local value = model:FindFirstChild("MaxHealth", true)
+    if value and (value:IsA("NumberValue") or value:IsA("IntValue")) and value.Value > 0 then
+        return value.Value
+    end
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.MaxHealth > 0 then return humanoid.MaxHealth end
+    local board = model:FindFirstChild("HealthBBG")
+    local label = board and board:FindFirstChildWhichIsA("TextLabel", true)
+    if label then
+        local maximum = label.Text:match("/%s*([%d,]+)")
+        if maximum then return tonumber((maximum:gsub(",", ""))) end
+    end
+    return nil
+end
+
+local function seaEngineGetHealthPercent(model)
+    local health = seaEngineGetHealth(model)
+    local maximum = seaEngineGetMaxHealth(model)
+    if not health or not maximum or maximum <= 0 then return nil end
+    return math.clamp(health / maximum, 0, 1)
+end
+
+local function seaEngineGetTargetRoot(model, kind)
+    if not model then return nil end
+    kind = seaOpNormalizeKind(kind or Core:SeaEventKind(model, model.Parent and model.Parent.Name == "SeaBeasts"))
+    if kind == "Ship" or kind == "Ghost Ship" then
+        local engine = model:FindFirstChild("Engine")
+        if engine and engine:IsA("BasePart") then return engine end
+    end
+    if kind == "Leviathan" then
+        local segment = expeditionGetLeviathanPriorityPart()
+        if segment and segment.Root and segment.Root:IsA("BasePart") then return segment.Root end
+    end
+    return Core:GetSeaEventRoot(model)
+end
+
+local function seaEngineGetTargetPosition(target)
+    if not target or not target.Model then return nil end
+    local kind = seaOpNormalizeKind(target.Kind)
+    local root = seaEngineGetTargetRoot(target.Model, kind)
+    if root then return root.Position end
+    return Core:GetSeaEventSpot(target.Model)
+end
+
+local function seaEngineGetTargetPhase(target)
+    if not target or not target.Model or not seaEngineIsAlive(target.Model) then return "Despawned" end
+    local model = target.Model
+    local health = seaEngineGetHealth(model)
+    if health and health <= 0 then return "Defeated" end
+    if model:GetAttribute("Defeated") == true or model:GetAttribute("Dead") == true then
+        return "Defeated"
+    end
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Sea Beast" then
+        if seaOpIsSubmerged(target) then return "Submerged" end
+        return "Surface"
+    end
+    if kind == "Leviathan" then
+        local segment = expeditionGetLeviathanPriorityPart()
+        if segment then return "Active Segment" end
+        return "Waiting Segment"
+    end
+    if kind == "Ship" or kind == "Ghost Ship" then
+        local percent = seaEngineGetHealthPercent(model)
+        if percent and percent < 0.99 then return "Under Attack" end
+        return "Sailing"
+    end
+    local percent = seaEngineGetHealthPercent(model)
+    if percent and percent < 0.2 then return "Critical" end
+    if percent and percent < 0.99 then return "Damaged" end
+    return "Active"
+end
+
+local function seaEngineGetProfile(target)
+    if not target then return SeaEventRuntime.Profiles.Threat end
+    local kind = seaOpNormalizeKind(target.Kind)
+    return SeaEventRuntime.Profiles[kind] or SeaEventRuntime.Profiles.Threat
+end
+
+local function seaEngineGetKindFromModel(model)
+    if not model or not model:IsA("Model") then return nil end
+    local isBeast = model.Parent and model.Parent.Name == "SeaBeasts"
+    local kind = Core:SeaEventKind(model, isBeast)
+    if not kind then
+        local lower = string.lower(model.Name)
+        if lower:find("ghost", 1, true) or lower:find("haunted", 1, true) then
+            kind = "Ghost Ship"
+        elseif lower:find("leviathan", 1, true) then
+            kind = "Leviathan"
+        end
+    end
+    if kind == "Ship" and Core:IsGhostShip(model) then kind = "Ghost Ship" end
+    return kind
+end
+
+local function seaEngineIsSelectedKind(kind)
+    if not Config.SeaEventEngineRespectSelectedKinds then return true end
+    if Config.SeaEventEngineSelectedKinds[kind] then return true end
+    if kind == "Ghost Ship" and Config.SeaEventEngineSelectedKinds.Ship then return true end
+    return false
+end
+
+local function seaEngineBuildTarget(model, kind)
+    if not model or not seaEngineIsAlive(model) then return nil end
+    kind = seaOpNormalizeKind(kind or seaEngineGetKindFromModel(model))
+    if not seaEngineIsSelectedKind(kind) then return nil end
+    local position = seaEngineGetTargetPosition({Model = model, Kind = kind})
+    if not position then return nil end
+    local playerPosition = seaEnginePlayerPosition()
+    local distance = playerPosition and seaEngineDistance(playerPosition, position) or math.huge
+    local health = seaEngineGetHealth(model)
+    if health and health <= 0 then return nil end
+    return {
+        Model = model,
+        Kind = kind,
+        Position = position,
+        Root = seaEngineGetTargetRoot(model, kind),
+        Distance = distance,
+        Health = health,
+        MaxHealth = seaEngineGetMaxHealth(model),
+        HealthPercent = seaEngineGetHealthPercent(model),
+        Phase = seaEngineGetTargetPhase({Model = model, Kind = kind}),
+        Threat = seaOpGetThreatClass(kind, distance, health),
+        Profile = seaEngineGetProfile({Kind = kind})
+    }
+end
+
+local function seaEngineTargetScore(target)
+    local profile = seaEngineGetProfile(target)
+    local distance = tonumber(target.Distance) or math.huge
+    local healthPercent = target.HealthPercent
+    local urgency = profile.Priority * 100
+    if target.Kind == "Threat" then urgency += 5000 end
+    if target.Kind == "Terrorshark" and distance < 500 then urgency += 500 end
+    if target.Kind == "Leviathan" and target.Phase == "Active Segment" then urgency += 1000 end
+    if target.Kind == "Sea Beast" and target.Phase == "Surface" then urgency += 250 end
+    if healthPercent and healthPercent < 0.15 then urgency += 100 end
+    return urgency - math.min(distance / 100, 100)
+end
+
+local function seaEngineSortTargets(targets)
+    table.sort(targets, function(a, b)
+        local scoreA = seaEngineTargetScore(a)
+        local scoreB = seaEngineTargetScore(b)
+        if scoreA == scoreB then return a.Distance < b.Distance end
+        return scoreA > scoreB
+    end)
+    return targets
+end
+
+local function seaEngineRecordSpawn(target)
+    local model = target.Model
+    if SeaEventRuntime.SeenModels[model] then return false end
+    SeaEventRuntime.SeenModels[model] = true
+    SeaEventRuntime.SpawnTimes[model] = seaEngineNow()
+    SeaEventRuntime.Session.EventsSeen += 1
+    SeaEventRuntime.Session.SpawnEvents += 1
+    SeaEventRuntime.EventCounts[target.Kind] = (SeaEventRuntime.EventCounts[target.Kind] or 0) + 1
+    SeaEventRuntime.Session.LastEvent = target.Kind .. " / " .. model.Name
+    table.insert(SeaEventRuntime.SpawnHistory, {
+        Time = os.time(),
+        Name = model.Name,
+        Kind = target.Kind,
+        Distance = target.Distance,
+        Health = target.Health
+    })
+    while #SeaEventRuntime.SpawnHistory > 120 do table.remove(SeaEventRuntime.SpawnHistory, 1) end
+    seaOpRecord("Sea Event Spawn", model.Name,
+        target.Kind .. " detected at " .. tostring(math.floor(target.Distance)) .. " studs")
+    if Config.SeaEventEngineSpawnAlerts then
+        seaOpNotify("EngineSpawn_" .. model.Name, target.Kind,
+            model.Name .. " detected at " .. tostring(math.floor(target.Distance)) .. " studs.", 12)
+    end
+    return true
+end
+
+local function seaEngineRecordDespawn(model, kind)
+    if not SeaEventRuntime.SeenModels[model] then return false end
+    SeaEventRuntime.SeenModels[model] = nil
+    SeaEventRuntime.SpawnTimes[model] = nil
+    SeaEventRuntime.TargetHealth[model] = nil
+    SeaEventRuntime.Session.DespawnEvents += 1
+    seaOpRecord("Sea Event Despawn", model.Name, tostring(kind or "Unknown") .. " removed")
+    if Config.SeaEventEngineDespawnAlerts then
+        seaOpNotify("EngineDespawn_" .. model.Name, tostring(kind or "Sea Event"),
+            model.Name .. " is no longer present.", 10)
+    end
+    return true
+end
+
+local function seaEngineScanFolder(folder, targets, seen)
+    if not folder then return end
+    for _, model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") and not seen[model] then
+            local kind = seaEngineGetKindFromModel(model)
+            if kind then
+                seen[model] = true
+                local target = seaEngineBuildTarget(model, kind)
+                if target then
+                    table.insert(targets, target)
+                    seaEngineRecordSpawn(target)
+                end
+            end
+        end
+    end
+end
+
+local function seaEngineScanTargets(force)
+    local now = seaEngineNow()
+    if not force and now - SeaEventRuntime.LastTargetScan < Config.SeaEventEngineScanInterval then
+        return SeaOperations.Threats
+    end
+    SeaEventRuntime.LastTargetScan = now
+    local targets = {}
+    local seen = {}
+    seaEngineScanFolder(Workspace:FindFirstChild("Enemies"), targets, seen)
+    seaEngineScanFolder(Workspace:FindFirstChild("SeaBeasts"), targets, seen)
+    local existing = SeaOperations.Threats or {}
+    for _, target in ipairs(existing) do
+        if target and target.Model and not seen[target.Model] then
+            local rebuilt = seaEngineBuildTarget(target.Model, target.Kind)
+            if rebuilt then
+                seen[target.Model] = true
+                table.insert(targets, rebuilt)
+            end
+        end
+    end
+    for model, kind in pairs(SeaEventRuntime.SeenModels) do
+        if not seaEngineIsAlive(model) or not seen[model] then
+            seaEngineRecordDespawn(model, kind)
+        end
+    end
+    seaEngineSortTargets(targets)
+    SeaOperations.Threats = targets
+    SeaEventRuntime.Session.EventsSeen = math.max(SeaEventRuntime.Session.EventsSeen, #SeaEventRuntime.SpawnHistory)
+    return targets
+end
+
+local function seaEngineFindTarget(kind, maxDistance)
+    kind = seaOpNormalizeKind(kind)
+    for _, target in ipairs(seaEngineScanTargets(true)) do
+        if target.Kind == kind and target.Distance <= (maxDistance or Config.SeaEventEngineScanRadius) then
+            return target
+        end
+    end
+    return nil
+end
+
+local function seaEngineGetPriorityTarget()
+    local targets = seaEngineScanTargets(false)
+    local playerPosition = seaEnginePlayerPosition()
+    if not playerPosition then return nil end
+    if Config.SeaEventEngineTargetLock and SeaEventRuntime.CurrentTarget then
+        local locked = seaEngineBuildTarget(
+            SeaEventRuntime.CurrentTarget.Model,
+            SeaEventRuntime.CurrentTarget.Kind
+        )
+        if locked and locked.Distance <= Config.SeaEventEngineScanRadius then
+            SeaEventRuntime.CurrentTarget = locked
+            return locked
+        end
+    end
+    local selected
+    for _, target in ipairs(targets) do
+        if target.Distance <= Config.SeaEventEngineScanRadius then
+            if not selected or seaEngineTargetScore(target) > seaEngineTargetScore(selected) then
+                selected = target
+            end
+        end
+    end
+    if selected then
+        SeaEventRuntime.CurrentTarget = selected
+        SeaEventRuntime.LastSelectedAt = seaEngineNow()
+        SeaEventRuntime.Session.TargetsChanged += 1
+        seaOpSetTarget(selected, "Sea Event Engine priority")
+    end
+    return selected
+end
+
+local function seaEngineSetCurrentTarget(target, reason)
+    if not target or not seaEngineIsAlive(target.Model) then return false end
+    SeaEventRuntime.CurrentTarget = target
+    State.Target = target
+    SeaEventRuntime.LastTargetModel = target.Model
+    SeaEventRuntime.LastTargetKind = target.Kind
+    SeaEventRuntime.LastTargetHealth = target.Health
+    SeaEventRuntime.LastTargetHealthAt = seaEngineNow()
+    seaOpSetTarget(target, reason or "Sea Event Engine")
+    return true
+end
+
+local function seaEngineClearCurrentTarget(reason)
+    local old = SeaEventRuntime.CurrentTarget
+    SeaEventRuntime.CurrentTarget = nil
+    SeaEventRuntime.LastTargetModel = nil
+    SeaEventRuntime.LastTargetKind = nil
+    SeaEventRuntime.LastTargetHealth = nil
+    if State.Target and (not old or State.Target.Model == old.Model) then
+        seaOpClearTarget(reason or "Sea Event Engine cleared target")
+    end
+    return true
+end
+
+local function seaEngineTrackHealth(target)
+    if not target or not target.Model then return end
+    local health = seaEngineGetHealth(target.Model)
+    local previous = SeaEventRuntime.TargetHealth[target.Model]
+    if health ~= nil and previous ~= nil and health < previous then
+        local lost = previous - health
+        SeaEventRuntime.Session.DamageEvents += 1
+        table.insert(SeaEventRuntime.DamageHistory, {
+            Time = os.time(),
+            Name = target.Model.Name,
+            Kind = target.Kind,
+            Before = previous,
+            After = health,
+            Lost = lost
+        })
+        while #SeaEventRuntime.DamageHistory > 120 do table.remove(SeaEventRuntime.DamageHistory, 1) end
+        if Config.SeaEventEngineLogDamage then
+            seaOpRecord("Target Damage", target.Model.Name,
+                tostring(math.floor(lost)) .. " HP lost; " .. tostring(math.floor(health)) .. " remaining")
+        end
+    end
+    if health ~= nil then SeaEventRuntime.TargetHealth[target.Model] = health end
+    if health and health <= 0 then
+        SeaEventRuntime.Session.EventsDefeated += 1
+        seaEngineRecordDespawn(target.Model, target.Kind)
+        if SeaEventRuntime.CurrentTarget and SeaEventRuntime.CurrentTarget.Model == target.Model then
+            seaEngineClearCurrentTarget("Target defeated")
+        end
+    end
+end
+
+local function seaEngineGetSpawnPoints(mobName)
+    if not Config.SeaEventEngineUseSpawnPoints then return {} end
+    if SeaEventRuntime.SpawnPointCache[mobName] then
+        return SeaEventRuntime.SpawnPointCache[mobName]
+    end
+    local points = {}
+    local origin = Workspace:FindFirstChild("_WorldOrigin")
+    local folder = origin and origin:FindFirstChild("EnemySpawns")
+    if folder then
+        for _, object in ipairs(folder:GetChildren()) do
+            if object.Name == mobName or object.Name:find(mobName .. " [", 1, true) == 1 then
+                local position
+                if object:IsA("BasePart") then
+                    position = object.Position
+                elseif object:IsA("Model") then
+                    local ok, pivot = pcall(function() return object:GetPivot() end)
+                    if ok then position = pivot.Position end
+                end
+                if position then table.insert(points, position) end
+            end
+        end
+    end
+    SeaEventRuntime.SpawnPointCache[mobName] = points
+    return points
+end
+
+local function seaEngineGetSpawnCyclePoint(mobName, origin)
+    local points = seaEngineGetSpawnPoints(mobName)
+    if #points == 0 then return nil end
+    if SeaEventRuntime.CurrentSpawnName ~= mobName then
+        SeaEventRuntime.CurrentSpawnName = mobName
+        SeaEventRuntime.CurrentSpawnIndex = 1
+    end
+    local selected = points[(SeaEventRuntime.CurrentSpawnIndex - 1) % #points + 1]
+    if seaEngineDistance(origin, selected) <= 60 then
+        SeaEventRuntime.CurrentSpawnIndex = SeaEventRuntime.CurrentSpawnIndex % #points + 1
+        selected = points[(SeaEventRuntime.CurrentSpawnIndex - 1) % #points + 1]
+    end
+    return selected
+end
+
+local function seaEngineInvalidateSpawnCache()
+    table.clear(SeaEventRuntime.SpawnPointCache)
+    SeaEventRuntime.CurrentSpawnName = nil
+    SeaEventRuntime.CurrentSpawnIndex = 1
+end
+
+local function seaEngineGetBoatStatus()
+    local status = seaOpGetBoatStatus()
+    SeaEventRuntime.CurrentBoat = status.Model
+    SeaEventRuntime.CurrentBoatSeat = status.Seat
+    if status.Model ~= SeaEventRuntime.LastBoatModel then
+        SeaEventRuntime.LastBoatModel = status.Model
+        SeaEventRuntime.LastBoatHealth = status.Health
+        SeaEventRuntime.LastBoatHealthAt = seaEngineNow()
+        if status.Model then
+            seaOpRecord("Engine Boat", status.Name, "Current player boat detected")
+        end
+    elseif status.Health and SeaEventRuntime.LastBoatHealth and status.Health < SeaEventRuntime.LastBoatHealth then
+        seaOpRecord("Engine Boat Damage", status.Name,
+            tostring(math.floor(SeaEventRuntime.LastBoatHealth - status.Health)) .. " HP lost")
+        SeaEventRuntime.LastBoatHealth = status.Health
+    end
+    return status
+end
+
+local function seaEngineGetBoatKey()
+    local selected = Config.SeaEventEngineBoatName or Config.BoatDisplayName
+    local key = Core:GetBoatKey(selected)
+    if key then SeaEventRuntime.CurrentBoatKey = key end
+    return key
+end
+
+local function seaEngineTryBuyBoat(force)
+    if not Config.SeaEventEngineAutoBuyBoat then return false end
+    local now = seaEngineNow()
+    if not force and now - SeaEventRuntime.LastBoatPurchase < Config.SeaEventEnginePurchaseInterval then
+        return false
+    end
+    SeaEventRuntime.LastBoatPurchase = now
+    local key = seaEngineGetBoatKey()
+    if not key then
+        SeaEventRuntime.Session.BoatFailures += 1
+        seaEngineSetState("Navigation Error", "Selected boat key unavailable")
+        seaOpNotify("EngineBoatKey", "Boat purchase", "Selected boat is not available for this team.", 15)
+        return false
+    end
+    local response, code = Core:BuyBoat(key)
+    local refusal = Core:GetSeaEventBoatRefusal(code)
+    if refusal then
+        SeaEventRuntime.Session.BoatFailures += 1
+        SeaEventRuntime.BoatFailures[refusal] = (SeaEventRuntime.BoatFailures[refusal] or 0) + 1
+        seaOpRecord("Engine Boat Refusal", key, refusal)
+        seaOpNotify("EngineBoatRefusal", "Boat purchase denied", refusal, 15)
+        return false
+    end
+    if response ~= nil then
+        SeaEventRuntime.Session.BoatPurchases += 1
+        seaOpRecord("Engine Boat Purchase", key, "Purchase request sent")
+        return true
+    end
+    SeaEventRuntime.Session.BoatFailures += 1
+    seaOpRecord("Engine Boat Purchase", key, "Purchase response was not confirmed")
+    return false
+end
+
+local function seaEngineBoardBoat(boat, job)
+    if not Config.SeaEventEngineAutoBoard or not boat then return false end
+    local _, humanoid, root = seaEnginePlayer()
+    local seat = Core:GetBoatSeat(boat)
+    if not humanoid or not root or not seat then return false end
+    if humanoid.SeatPart == seat then return true end
+    if seaEngineNow() - SeaEventRuntime.LastBoatBoard < Config.SeaEventEngineBoardInterval then
+        return false
+    end
+    SeaEventRuntime.LastBoatBoard = seaEngineNow()
+    local distance = seaEngineDistance(root.Position, seat.Position)
+    if distance > 18 then
+        Core:MoveTo(seat.Position + Vector3.new(0, 3, 0), job, "Board sea-event boat", 8)
+    end
+    if job and not Core:IsActive(job) then return false end
+    pcall(function() humanoid.Sit = true end)
+    Core:SitInBoat(boat, job)
+    task.wait(0.25)
+    return humanoid.SeatPart == seat
+end
+
+local function seaEngineStopBoat(boat)
+    if boat then
+        pcall(function() Core:StopBoat(boat) end)
+        pcall(function() Core:SetBoatControls(boat, 0, 0) end)
+    end
+end
+
+local function seaEngineGetZonePoint()
+    local position = Core:GetSeaZonePosition(Config.SeaEventEngineZone)
+    if position then return position end
+    return Core:GetSeaZonePosition("Level 6")
+end
+
+local function seaEngineGetDangerLevel()
+    local attribute = player:GetAttribute("DangerLevel")
+    local danger = tonumber(attribute) or 0
+    local util = ReplicatedStorage:FindFirstChild("Util")
+    local getDanger = util and util:FindFirstChild("GetDangerLevel")
+    if getDanger and getDanger:IsA("ModuleScript") then
+        local ok, module = pcall(require, getDanger)
+        if ok and type(module) == "function" then
+            local success, result = pcall(module, danger)
+            if success and type(result) == "table" then
+                return tonumber(result.level) or danger
+            end
+        end
+    end
+    return danger
+end
+
+local function seaEngineGetEndlessPoint()
+    return Core.SeaEvent.EndlessSeaPoint or Vector3.new(-118834.52, 0, 999920.06)
+end
+
+local function seaEngineGetSailingDestination(boatStatus, target)
+    if target and target.Position then return target.Position end
+    local zone = seaEngineGetZonePoint()
+    if not zone then return nil end
+    local danger = seaEngineGetDangerLevel()
+    if Config.SeaEventEngineZone == "Level 6" and danger < 6 then
+        local seatPosition = boatStatus and boatStatus.Position or seaEnginePlayerPosition()
+        if seatPosition then
+            local direction = seaEngineGetEndlessPoint() - seatPosition
+            local flat = Vector3.new(direction.X, 0, direction.Z)
+            if flat.Magnitude > 1 then
+                return Vector3.new(seatPosition.X, 0, seatPosition.Z) + flat.Unit * Config.SeaEventEngineCircleRadius
+            end
+        end
+    end
+    return zone
+end
+
+local function seaEngineGetCirclePoint(center, radius)
+    if typeof(center) ~= "Vector3" then return nil end
+    local step = math.max(0.1, Config.SeaEventEngineCircleSpeed)
+    SeaEventRuntime.CurrentCircleAngle = (SeaEventRuntime.CurrentCircleAngle + step) % (math.pi * 2)
+    return center + Vector3.new(math.cos(SeaEventRuntime.CurrentCircleAngle) * radius, 0,
+        math.sin(SeaEventRuntime.CurrentCircleAngle) * radius)
+end
+
+local function seaEngineShouldCircle(target, danger)
+    if not Config.SeaEventEngineCircleWhenIdle or target then return false end
+    if Config.SeaEventEngineZone == "Level 6" and danger < 6 then return true end
+    return true
+end
+
+local function seaEngineGetShipStand(model, playerPosition)
+    if not model then return nil end
+    local engine = model:FindFirstChild("Engine")
+    if not engine or not engine:IsA("BasePart") then return nil end
+    local ok, boxCFrame, boxSize = pcall(function() return model:GetBoundingBox() end)
+    if not ok then
+        boxCFrame = engine.CFrame
+        boxSize = engine.Size
+    end
+    local right = Vector3.new(boxCFrame.RightVector.X, 0, boxCFrame.RightVector.Z)
+    if right.Magnitude < 0.1 then right = Vector3.new(1, 0, 0) else right = right.Unit end
+    if SeaEventRuntime.LastTargetModel ~= model then
+        SeaEventRuntime.CurrentAttackSide = (right:Dot(playerPosition - engine.Position) < 0) and -1 or 1
+        SeaEventRuntime.CurrentAttackHeight = "Low"
+        SeaEventRuntime.ShipStall[model] = {
+            Health = seaEngineGetHealth(model),
+            ChangedAt = seaEngineNow(),
+            LastSideChange = seaEngineNow(),
+            LastPosition = playerPosition
+        }
+    end
+    local memory = SeaEventRuntime.ShipStall[model]
+    local health = seaEngineGetHealth(model)
+    if memory and health and memory.Health and health < memory.Health then
+        memory.Health = health
+        memory.ChangedAt = seaEngineNow()
+    elseif memory and health and memory.Health == nil then
+        memory.Health = health
+    end
+    if memory and seaEngineNow() - memory.ChangedAt > 2 and Config.SeaEventEngineShipSideSwitch then
+        if seaEngineDistance(memory.LastPosition, playerPosition) < 12 then
+            SeaEventRuntime.CurrentAttackSide *= -1
+            memory.LastSideChange = seaEngineNow()
+            memory.ChangedAt = seaEngineNow()
+            memory.LastPosition = playerPosition
+        end
+    end
+    local height = math.max(engine.Position.Y + 3, 12)
+    if SeaEventRuntime.CurrentAttackHeight == "High" then height = engine.Position.Y + Config.SeaEventEngineShipHeight end
+    local sideDistance = math.min(boxSize.X / 2, Config.SeaEventEngineShipSideDistance) + 12
+    local destination = Vector3.new(engine.Position.X, height, engine.Position.Z)
+        + right * SeaEventRuntime.CurrentAttackSide * sideDistance
+    if Config.SeaEventEngineShipHeightSwitch and memory and seaEngineNow() - memory.ChangedAt > 5 then
+        SeaEventRuntime.CurrentAttackHeight = SeaEventRuntime.CurrentAttackHeight == "High" and "Low" or "High"
+        memory.ChangedAt = seaEngineNow()
+    end
+    return destination, engine.Position, memory
+end
+
+local function seaEngineGetSeaBeastStand(model, playerPosition)
+    if not model then return nil end
+    local root = model:FindFirstChild("HumanoidRootPart")
+    if not root or not root:IsA("BasePart") then return nil end
+    local memory = SeaEventRuntime.SeaBeastMemory[model]
+    if not memory then
+        local delta = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+        local side = delta.Magnitude > 1 and delta.Unit or Vector3.new(1, 0, 0)
+        memory = {
+            Side = side,
+            LastPosition = root.Position,
+            LastJumpAt = 0,
+            LastSurfaceAt = seaEngineNow(),
+            LastAttackAt = 0
+        }
+        SeaEventRuntime.SeaBeastMemory[model] = memory
+    end
+    local delta = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+    if delta.Magnitude > 1 then memory.Side = delta.Unit end
+    if seaOpIsSubmerged({Model = model}) then
+        memory.SubmergedAt = memory.SubmergedAt or seaEngineNow()
+        return nil, root.Position, "Submerged"
+    end
+    memory.SubmergedAt = nil
+    memory.LastSurfaceAt = seaEngineNow()
+    local height = math.max(100, root.Position.Y + 60)
+    if math.abs(root.Position.Y + 60) > 175 then height = 140 end
+    local stand = Vector3.new(root.Position.X, height, root.Position.Z)
+        + memory.Side * Config.SeaEventEngineSeaBeastSideDistance
+    return stand, root.Position, "Surface"
+end
+
+local function seaEngineGetLeviathanStand(target, playerPosition)
+    if not target or not target.Model then return nil end
+    local segment = expeditionGetLeviathanPriorityPart()
+    local root = segment and segment.Root or seaEngineGetTargetRoot(target.Model, "Leviathan")
+    if not root then return nil end
+    local direction = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+    if direction.Magnitude < 1 then direction = Vector3.new(1, 0, 0) else direction = direction.Unit end
+    local destination = root.Position + direction * Config.SeaEventEngineStopDistance
+    destination = Vector3.new(destination.X, math.max(root.Position.Y + 35, Config.SeaEventEngineShipHeight), destination.Z)
+    return destination, root.Position, segment
+end
+
+local function seaEngineGetCombatPosition(target)
+    if not target then return nil end
+    local playerPosition = seaEnginePlayerPosition()
+    if not playerPosition then return nil end
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Ship" or kind == "Ghost Ship" then
+        return seaEngineGetShipStand(target.Model, playerPosition)
+    elseif kind == "Sea Beast" then
+        return seaEngineGetSeaBeastStand(target.Model, playerPosition)
+    elseif kind == "Leviathan" then
+        return seaEngineGetLeviathanStand(target, playerPosition)
+    end
+    local root = seaEngineGetTargetRoot(target.Model, kind)
+    if not root then return nil end
+    local offset = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+    if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local profile = seaEngineGetProfile(target)
+    local position = root.Position + offset * (profile.StopDistance or Config.SeaEventEngineStopDistance)
+    return Vector3.new(position.X, math.max(root.Position.Y + (profile.Height or 80), 40), position.Z), root.Position
+end
+
+local function seaEngineGetWeaponForTarget(target)
+    local profile = seaEngineGetProfile(target)
+    local wanted = Config.SeaEventEngineUseProfileWeapons and profile.Weapon or Config.Weapon
+    local previous = Config.Weapon
+    if wanted and wanted ~= "Any" then Config.Weapon = wanted end
+    local tool = findWeapon()
+    Config.Weapon = previous
+    return tool, wanted
+end
+
+local function seaEngineEquipWeapon(tool)
+    if not tool then return false end
+    local character, humanoid = seaEnginePlayer()
+    if not character or not humanoid then return false end
+    if tool.Parent == character then return true end
+    if Config.AutoEquip then
+        local ok = pcall(function() humanoid:EquipTool(tool) end)
+        return ok and tool.Parent == character
+    end
+    return false
+end
+
+local function seaEngineCanAttack(target)
+    if not target or not target.Model or not seaEngineIsAlive(target.Model) then return false end
+    if seaEngineGetHealth(target.Model) and seaEngineGetHealth(target.Model) <= 0 then return false end
+    if Config.SeaEventEnginePauseWhenSubmerged and target.Kind == "Sea Beast" then
+        if seaOpIsSubmerged(target) then return false end
+    end
+    if Config.SeaEventEnginePauseWhenDodging and Core:GetSeaEventDodgeState() then return false end
+    if seaOpIsTargetInvulnerable(target) then return false end
+    return true
+end
+
+local function seaEngineTryUseSkill(target, tool, category)
+    if not Config.SeaEventEngineAutoSkills then return false end
+    local profile = seaEngineGetProfile(target)
+    if not profile.Skill then return false end
+    local now = seaEngineNow()
+    if now - SeaEventRuntime.LastSkill < Config.SeaEventEngineSkillInterval then return false end
+    if not tool or not seaEngineEquipWeapon(tool) then return false end
+    category = category or getToolCategory(tool)
+    local keys = Config.SeaEventEngineSkillKeys[category] or {}
+    if #keys == 0 then return false end
+    local cursor = (State.SkillCursor[category] or 0) % #keys + 1
+    local key = keys[cursor]
+    local ok = Core:ActivateSeaEventSkill(key)
+    if ok then
+        State.SkillCursor[category] = cursor
+        State.LastSkill = now
+        SeaEventRuntime.LastSkill = now
+        SeaEventRuntime.Session.Skills += 1
+        seaOpRecord("Sea Skill", tool.Name, category .. " " .. key .. " on " .. target.Model.Name)
+        return true
+    end
+    return false
+end
+
+local function seaEngineTryM1(target, tool)
+    if not Config.SeaEventEngineAutoM1 or not tool then return false end
+    local now = seaEngineNow()
+    if now - SeaEventRuntime.LastM1 < Config.SeaEventEngineM1Interval then return false end
+    if not seaEngineEquipWeapon(tool) then return false end
+    if not seaEngineCanAttack(target) then return false end
+    local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
+    if not focus then return false end
+    local playerPosition = seaEnginePlayerPosition()
+    if not playerPosition then return false end
+    local range = Config.Range
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Ship" or kind == "Ghost Ship" then range = math.max(range, 400) end
+    if kind == "Sea Beast" then range = math.max(range, 350) end
+    if seaEngineDistance(playerPosition, focus.Position) > range then return false end
+    SeaEventRuntime.LastM1 = now
+    State.LastAttack = now
+    local ok = pcall(function() tool:Activate() end)
+    if ok then
+        SeaEventRuntime.Session.M1Actions += 1
+        return true
+    end
+    return false
+end
+
+local function seaEngineGetPlayerHealthPercent()
+    local _, humanoid = seaEnginePlayer()
+    if not humanoid or humanoid.MaxHealth <= 0 then return 1 end
+    return humanoid.Health / humanoid.MaxHealth
+end
+
+local function seaEngineIsPlayerLow()
+    return seaEngineGetPlayerHealthPercent() <= Config.SeaEventEnginePlayerHealthLimit
+end
+
+local function seaEngineStartDodge(position, reason)
+    if typeof(position) ~= "Vector3" then return false end
+    SeaEventRuntime.LastDodge = seaEngineNow()
+    SeaEventRuntime.Session.Dodges += 1
+    SeaEventRuntime.CurrentSubstate = "Dodge: " .. tostring(reason or "Threat")
+    SeaOperations.LastDodgePosition = position
+    SeaOperations.LastDodgeAt = seaEngineNow()
+    if Config.SeaEventEngineAutoDodge then
+        local _, humanoid, root = seaEnginePlayer()
+        if root and humanoid and not humanoid.SeatPart then
+            Core:MoveTo(position, nil, "Sea Event dodge", 8)
+        end
+    end
+    seaOpRecord("Sea Event Dodge", tostring(reason or "Threat"), "Dodge destination selected")
+    return true
+end
+
+local function seaEngineHandleTerrorshark()
+    if not Config.SeaEventEngineAutoDodge then return false end
+    if not seaEngineIsPlayerLow() then return false end
+    local now = seaEngineNow()
+    if now < Core.SeaEvent.TerrorsharkDodgeUntil then
+        local position = Core:GetSeaEventDodgePosition()
+        if position then seaEngineStartDodge(position, "Terrorshark warning") end
+        return true
+    end
+    return false
+end
+
+local function seaEngineHandleSeaBeastDodge()
+    if not Config.SeaEventEngineAutoDodge then return false end
+    if not seaEngineIsPlayerLow() then return false end
+    if Core:GetSeaEventDodgeState() then
+        local position = Core:GetSeaEventDodgePosition()
+        if position then
+            seaEngineStartDodge(position, "Sea Beast animation")
+            return true
+        end
+    end
+    return false
+end
+
+local function seaEngineHandleDodge(target)
+    if not target then return false end
+    if seaEngineHandleTerrorshark() then return true end
+    if target.Kind == "Sea Beast" and seaEngineHandleSeaBeastDodge() then return true end
+    if Config.SeaEventEnginePauseWhenDodging and Core:GetSeaEventDodgeState() then
+        SeaEventRuntime.Session.CombatPauses += 1
+        return true
+    end
+    return false
+end
+
+local function seaEngineUpdateSeaBeastWatchers()
+    Core:WatchSeaBeastAnimations()
+    local folder = Workspace:FindFirstChild("SeaBeasts")
+    if not folder then return end
+    for _, model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") and not SeaEventRuntime.AnimationConnections[model] then
+            local animator = model:FindFirstChildWhichIsA("Animator", true)
+            if animator then
+                SeaEventRuntime.AnimationConnections[model] = animator.AnimationPlayed:Connect(function(track)
+                    local name = track.Animation and track.Animation.Name or "Unknown"
+                    local multiplier = Core.SeaEvent.SeaBeastAttackMultipliers[name]
+                    if multiplier and Config.SeaEventEngineAutoDodge and seaEngineIsPlayerLow() then
+                        local duration = math.max(0.2, (track.Length or 1) * multiplier + 0.3)
+                        SeaEventRuntime.DodgeTracks[track] = seaEngineNow() + duration
+                        SeaEventRuntime.Session.Dodges += 1
+                        seaOpRecord("Sea Beast Animation", model.Name, name .. " / " .. tostring(duration) .. " seconds")
+                    end
+                end)
+            end
+        end
+    end
+    for model, connection in pairs(SeaEventRuntime.AnimationConnections) do
+        if not seaEngineIsAlive(model) then
+            pcall(function() connection:Disconnect() end)
+            SeaEventRuntime.AnimationConnections[model] = nil
+        end
+    end
+    local now = seaEngineNow()
+    for track, expiresAt in pairs(SeaEventRuntime.DodgeTracks) do
+        if now >= expiresAt then SeaEventRuntime.DodgeTracks[track] = nil end
+    end
+end
+
+local function seaEngineGetTerrorWarningReport()
+    local warning = Core.SeaEvent.TerrorsharkDodgeUntil
+    local remaining = math.max(0, warning - seaEngineNow())
+    local nearby = seaEngineFindTarget("Terrorshark", 500)
+    return table.concat({
+        "Terrorshark nearby: " .. tostring(nearby ~= nil),
+        "Target: " .. tostring(nearby and nearby.Model.Name or "None"),
+        "Distance: " .. tostring(nearby and math.floor(nearby.Distance) or "N/A"),
+        "Warning remaining: " .. string.format("%.2f", remaining) .. " s",
+        "Player health: " .. tostring(math.floor(seaEngineGetPlayerHealthPercent() * 100)) .. "%"
+    }, "\n")
+end
+
+local function seaEngineGetSeaBeastReport()
+    local target = seaEngineFindTarget("Sea Beast", Config.SeaEventEngineSeaBeastRange)
+    if not target then return "No Sea Beast detected in configured range" end
+    local memory = SeaEventRuntime.SeaBeastMemory[target.Model]
+    local stand, focus, phase = seaEngineGetSeaBeastStand(target.Model, seaEnginePlayerPosition())
+    return table.concat({
+        "Name: " .. target.Model.Name,
+        "Phase: " .. tostring(phase),
+        "Health: " .. tostring(target.Health or "Unknown"),
+        "Distance: " .. tostring(math.floor(target.Distance)),
+        "Submerged: " .. tostring(seaOpIsSubmerged(target)),
+        "Stand position: " .. tostring(stand),
+        "Focus position: " .. tostring(focus),
+        "Side vector: " .. tostring(memory and memory.Side or "Unknown"),
+        "Dodge tracks: " .. tostring(#SeaEventRuntime.DodgeTracks)
+    }, "\n")
+end
+
+local function seaEngineGetShipReport()
+    local target = seaEngineFindTarget("Ship", Config.SeaEventEngineScanRadius)
+        or seaEngineFindTarget("Ghost Ship", Config.SeaEventEngineScanRadius)
+    if not target then return "No ship detected" end
+    local stand, focus = seaEngineGetShipStand(target.Model, seaEnginePlayerPosition())
+    local components = seaOpFindShipComponents(target.Model)
+    local lines = {
+        "Ship: " .. target.Model.Name,
+        "Kind: " .. target.Kind,
+        "Health: " .. tostring(target.Health or "Unknown"),
+        "Phase: " .. tostring(target.Phase),
+        "Distance: " .. tostring(math.floor(target.Distance)),
+        "Stand: " .. tostring(stand),
+        "Engine: " .. tostring(focus)
+    }
+    for _, component in ipairs(components) do
+        table.insert(lines, component.Kind .. " / " .. component.Name .. " / " .. tostring(math.floor(component.Distance)))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineGetLeviathanReport()
+    local model = expeditionGetLeviathanModels()[1]
+    if not model then return "No Leviathan detected" end
+    local segments = expeditionGetLeviathanParts(model)
+    local active = 0
+    local health = 0
+    local known = 0
+    local lines = {"Leviathan: " .. model.Name, "Segment count: " .. tostring(#segments)}
+    for _, segment in ipairs(segments) do
+        if segment.HealthEnabled then active += 1 end
+        if segment.Health then health += segment.Health known += 1 end
+        table.insert(lines, string.format("%s | HP %s | Active %s | %d studs",
+            segment.Name, tostring(segment.Health or "N/A"),
+            tostring(segment.HealthEnabled), math.floor(segment.Distance or 0)))
+    end
+    table.insert(lines, "Active segments: " .. tostring(active))
+    table.insert(lines, "Known total health: " .. tostring(known > 0 and health or "N/A"))
+    table.insert(lines, "Selected segment: " .. tostring(expeditionGetLeviathanPriorityPart() and expeditionGetLeviathanPriorityPart().Name or "None"))
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineGetTargetReport()
+    local target = SeaEventRuntime.CurrentTarget
+    if not target then return "No Sea Event target selected" end
+    local current = seaEngineBuildTarget(target.Model, target.Kind)
+    if not current then return "Target is no longer valid" end
+    local profile = seaEngineGetProfile(current)
+    local duration = seaEngineNow() - (SeaEventRuntime.SpawnTimes[current.Model] or seaEngineNow())
+    return table.concat({
+        "Name: " .. current.Model.Name,
+        "Kind: " .. current.Kind,
+        "Phase: " .. current.Phase,
+        "Health: " .. tostring(current.Health or "Unknown"),
+        "Max health: " .. tostring(current.MaxHealth or "Unknown"),
+        "Health: " .. tostring(current.HealthPercent and math.floor(current.HealthPercent * 100) .. "%" or "Unknown"),
+        "Distance: " .. tostring(math.floor(current.Distance)) .. " studs",
+        "Threat: " .. tostring(current.Threat),
+        "Profile: " .. tostring(profile.Weapon),
+        "Stop distance: " .. tostring(profile.StopDistance),
+        "Tracked for: " .. tostring(math.floor(duration)) .. " seconds",
+        "Position: " .. tostring(current.Position)
+    }, "\n")
+end
+
+local function seaEngineGetBoatReport()
+    local status = seaEngineGetBoatStatus()
+    if not status.Exists then return "No player boat found" end
+    local _, humanoid = seaEnginePlayer()
+    return table.concat({
+        "Boat: " .. status.Name,
+        "Health: " .. tostring(status.Health or "Unknown"),
+        "Max health: " .. tostring(status.MaxHealth or "Unknown"),
+        "Health percent: " .. tostring(status.HealthPercent and math.floor(status.HealthPercent * 100) .. "%" or "Unknown"),
+        "Speed: " .. tostring(math.floor(status.Speed)),
+        "Position: " .. tostring(status.Position),
+        "Seat: " .. tostring(status.Seat),
+        "Player seated: " .. tostring(humanoid and status.Seat and humanoid.SeatPart == status.Seat or false),
+        "Stuck count: " .. tostring(SeaOperations.StuckCount),
+        "Last recovery: " .. tostring(SeaEventRuntime.LastBoatStuck)
+    }, "\n")
+end
+
+local function seaEngineGetSessionReport()
+    local session = SeaEventRuntime.Session
+    local elapsed = math.max(0, os.time() - session.StartedAt)
+    local lines = {
+        "Runtime: " .. tostring(math.floor(elapsed)) .. " seconds",
+        "Events seen: " .. tostring(session.EventsSeen),
+        "Events defeated: " .. tostring(session.EventsDefeated),
+        "Spawn events: " .. tostring(session.SpawnEvents),
+        "Despawn events: " .. tostring(session.DespawnEvents),
+        "Target changes: " .. tostring(session.TargetsChanged),
+        "Damage changes: " .. tostring(session.DamageEvents),
+        "Boat purchases: " .. tostring(session.BoatPurchases),
+        "Boat failures: " .. tostring(session.BoatFailures),
+        "Boat recoveries: " .. tostring(session.BoatRecoveries),
+        "Dodges: " .. tostring(session.Dodges),
+        "Skills: " .. tostring(session.Skills),
+        "M1 actions: " .. tostring(session.M1Actions),
+        "Zone changes: " .. tostring(session.ZoneChanges),
+        "Combat pauses: " .. tostring(session.CombatPauses),
+        "Last event: " .. tostring(session.LastEvent)
+    }
+    for kind, count in pairs(SeaEventRuntime.EventCounts) do
+        table.insert(lines, kind .. ": " .. tostring(count))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineGetStateReport()
+    return table.concat({
+        "Engine: " .. tostring(Config.SeaEventEngineEnabled),
+        "Autopilot: " .. tostring(Config.SeaEventEngineAutoPilot),
+        "State: " .. SeaEventRuntime.CurrentState,
+        "Substate: " .. SeaEventRuntime.CurrentSubstate,
+        "Zone: " .. tostring(SeaEventRuntime.CurrentZone),
+        "Danger level: " .. tostring(seaEngineGetDangerLevel()),
+        "Target: " .. tostring(SeaEventRuntime.CurrentTarget and SeaEventRuntime.CurrentTarget.Model.Name or "None"),
+        "Target kind: " .. tostring(SeaEventRuntime.CurrentTarget and SeaEventRuntime.CurrentTarget.Kind or "None"),
+        "Boat: " .. tostring(SeaEventRuntime.CurrentBoat and SeaEventRuntime.CurrentBoat.Name or "None"),
+        "Destination: " .. tostring(SeaEventRuntime.CurrentDestination),
+        "Combat point: " .. tostring(SeaEventRuntime.CurrentCombatPoint),
+        "Third Sea: " .. tostring(seaEngineIsThirdSea())
+    }, "\n")
+end
+
+local function seaEngineGetHistoryReport()
+    local lines = {}
+    for index = math.max(1, #SeaEventRuntime.StateHistory - 25), #SeaEventRuntime.StateHistory do
+        local item = SeaEventRuntime.StateHistory[index]
+        table.insert(lines, os.date("%H:%M:%S", item.Time) .. " | " .. item.From .. " -> " .. item.To .. " | " .. item.Detail)
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No state transitions"
+end
+
+local function seaEngineGetDamageReport()
+    local lines = {}
+    for index = math.max(1, #SeaEventRuntime.DamageHistory - 25), #SeaEventRuntime.DamageHistory do
+        local item = SeaEventRuntime.DamageHistory[index]
+        table.insert(lines, os.date("%H:%M:%S", item.Time) .. " | " .. item.Name .. " | -" .. tostring(math.floor(item.Lost)) .. " HP")
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No target damage changes recorded"
+end
+
+local function seaEngineGetSpawnReport()
+    local lines = {}
+    for index = math.max(1, #SeaEventRuntime.SpawnHistory - 30), #SeaEventRuntime.SpawnHistory do
+        local item = SeaEventRuntime.SpawnHistory[index]
+        table.insert(lines, os.date("%H:%M:%S", item.Time) .. " | " .. item.Kind .. " | " .. item.Name .. " | " .. tostring(math.floor(item.Distance)) .. " studs")
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No event spawns recorded"
+end
+
+local function seaEngineRefreshAll()
+    seaEngineInvalidateSpawnCache()
+    SeaEventRuntime.LastTargetScan = 0
+    SeaOperations.LastThreatScan = 0
+    SeaOperations.LastResourceScan = 0
+    local targets = seaEngineScanTargets(true)
+    seaOpThreatScan()
+    seaOpScanResources(true)
+    seaOpUpdateTelemetry()
+    seaOpRecord("Engine Refresh", "Sea Events", tostring(#targets) .. " target(s) scanned")
+    return targets
+end
+
+local function seaEngineGetNearestTarget(kind)
+    local best
+    local bestDistance = math.huge
+    for _, target in ipairs(seaEngineScanTargets(true)) do
+        if (not kind or target.Kind == kind) and target.Distance < bestDistance then
+            best = target
+            bestDistance = target.Distance
+        end
+    end
+    return best
+end
+
+local function seaEngineGetThreatTarget()
+    local position = seaEnginePlayerPosition()
+    if not position then return nil end
+    local best
+    local bestDistance = Config.SeaEventEngineThreatRadius
+    for _, folderName in ipairs({"Enemies", "SeaBeasts"}) do
+        local folder = Workspace:FindFirstChild(folderName)
+        if folder then
+            for _, model in ipairs(folder:GetChildren()) do
+                if model:IsA("Model") and model.Name ~= "Shark" and model.Name ~= "Piranha" then
+                    local name = string.lower(model.Name)
+                    local isThreat = name:find("terror", 1, true) or name:find("leviathan", 1, true)
+                    if isThreat then
+                        local root = Core:GetSeaEventRoot(model)
+                        if root then
+                            local distance = seaEngineDistance(position, root.Position)
+                            if distance < bestDistance then
+                                bestDistance = distance
+                                best = {
+                                    Model = model,
+                                    Kind = "Threat",
+                                    Position = root.Position,
+                                    Root = root,
+                                    Distance = distance,
+                                    Health = seaEngineGetHealth(model)
+                                }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function seaEngineChooseTarget()
+    local threat = seaEngineGetThreatTarget()
+    if threat then return threat end
+    local target = seaEngineGetPriorityTarget()
+    if target then return target end
+    if Config.SeaEventEngineUseFarScan then
+        local position = seaEnginePlayerPosition()
+        if position then
+            local far = Core:FindFarSeaEvent(position, Config.SeaEventEngineScanRadius)
+            if far then
+                local kind = seaEngineGetKindFromModel(far)
+                if kind then return seaEngineBuildTarget(far, kind) end
+            end
+        end
+    end
+    return nil
+end
+
+local function seaEngineUpdateTarget(target)
+    if not target or not target.Model then return false end
+    local refreshed = seaEngineBuildTarget(target.Model, target.Kind)
+    if not refreshed then
+        seaEngineRecordDespawn(target.Model, target.Kind)
+        seaEngineClearCurrentTarget("Target invalid or despawned")
+        return false
+    end
+    SeaEventRuntime.CurrentTarget = refreshed
+    State.Target = refreshed
+    seaEngineTrackHealth(refreshed)
+    return true
+end
+
+local function seaEngineMoveToCombatPosition(target, job)
+    local destination, focus, extra = seaEngineGetCombatPosition(target)
+    if not destination then return false end
+    SeaEventRuntime.CurrentCombatPoint = destination
+    local _, humanoid, root = seaEnginePlayer()
+    if not root or not humanoid then return false end
+    if humanoid.SeatPart then return false end
+    local distance = seaEngineDistance(root.Position, destination)
+    local profile = seaEngineGetProfile(target)
+    local tolerance = math.max(12, math.min(profile.StopDistance or Config.SeaEventEngineStopDistance, 40))
+    if distance <= tolerance then return true end
+    Core:MoveTo(destination, job, "Sea Event combat position", tolerance)
+    return true
+end
+
+local function seaEngineCombatStep(target)
+    if not Config.SeaEventEngineAutoCombat or not target then return false end
+    if not seaEngineUpdateTarget(target) then return false end
+    target = SeaEventRuntime.CurrentTarget
+    if not seaEngineCanAttack(target) then
+        SeaEventRuntime.Session.CombatPauses += 1
+        if target.Kind == "Sea Beast" and seaOpIsSubmerged(target) then
+            seaEngineSetState("Attacking Sea Beast", "Waiting for surface")
+        end
+        return false
+    end
+    if seaEngineHandleDodge(target) then
+        seaEngineSetState("Dodging", target.Kind .. " attack window")
+        return false
+    end
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Sea Beast" then
+        seaEngineSetState("Attacking Sea Beast", target.Model.Name)
+    elseif kind == "Leviathan" then
+        seaEngineSetState("Attacking Leviathan", target.Model.Name)
+    elseif kind == "Ship" or kind == "Ghost Ship" then
+        seaEngineSetState("Attacking Ship", target.Model.Name)
+    else
+        seaEngineSetState("Attacking Target", target.Model.Name)
+    end
+    local tool, category = seaEngineGetWeaponForTarget(target)
+    if not tool then
+        seaOpNotify("EngineNoWeapon", "Sea Combat", "No weapon found for the selected combat profile.", 15)
+        return false
+    end
+    if not seaEngineEquipWeapon(tool) then return false end
+    local profile = seaEngineGetProfile(target)
+    local playerPosition = seaEnginePlayerPosition()
+    local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
+    if not playerPosition or not focus then return false end
+    local range = profile.PreferredRange or Config.Range
+    if seaEngineDistance(playerPosition, focus.Position) > range then
+        seaEngineMoveToCombatPosition(target)
+        return false
+    end
+    local skill = seaEngineTryUseSkill(target, tool, category)
+    local m1 = seaEngineTryM1(target, tool)
+    if skill or m1 then
+        SeaEventRuntime.LastCombatTick = seaEngineNow()
+        return true
+    end
+    return false
+end
+
+local function seaEngineHandleBoatHealth(status)
+    if not status or not status.Exists then return false end
+    if status.HealthPercent and status.HealthPercent <= Config.SeaEventEngineBoatHealthLimit then
+        if Config.SeaEventEngineStopAtLowBoatHealth then
+            seaEngineStopBoat(status.Model)
+        end
+        if Config.SeaEventEngineBoatAlerts then
+            seaOpNotify("EngineBoatCritical", "Boat integrity critical",
+                "Boat health is at " .. tostring(math.floor(status.HealthPercent * 100)) .. "%.", 10)
+        end
+        return true
+    end
+    return false
+end
+
+local function seaEngineHandleBoatStuck(status)
+    if not Config.SeaEventEngineAutoRecoverBoat then return false end
+    if not seaOpDetectStuckBoat(status) then return false end
+    SeaEventRuntime.LastBoatStuck = seaEngineNow()
+    SeaEventRuntime.Session.BoatRecoveries += 1
+    seaEngineSetState("Recovering Boat", status.Name)
+    Core:SetBoatControls(status.Model, -0.45, (SeaOperations.StuckCount % 2 == 0) and 0.75 or -0.75)
+    local finish = seaEngineNow() + Config.SeaEventEngineBoatRecoverySeconds
+    while seaEngineNow() < finish do
+        if not State.Running or not Config.SeaEventEngineEnabled then break end
+        task.wait(0.1)
+    end
+    seaEngineStopBoat(status.Model)
+    seaOpRecord("Engine Boat Recovery", status.Name, "Reverse and steering recovery pulse")
+    return true
+end
+
+local function seaEngineShouldReplaceBoat(status)
+    if not Config.SeaEventEngineAutoRespawnBoat then return false end
+    if not status or not status.Exists then return true end
+    if status.Health and status.Health <= 0 then return true end
+    if status.HealthPercent and status.HealthPercent <= 0.02 then return true end
+    return false
+end
+
+local function seaEngineWaitForBoatRemoval(previousBoat, job)
+    local started = seaEngineNow()
+    while seaEngineNow() - started < 10 do
+        if job and not Core:IsActive(job) then return false end
+        local current = Core:FindPlayerBoat()
+        if not current or current ~= previousBoat then return true end
+        task.wait(0.25)
+    end
+    return false
+end
+
+local function seaEngineUpdateBoat(job)
+    local status = seaEngineGetBoatStatus()
+    if not status.Exists then
+        seaEngineSetState("Waiting for Boat", "No player boat found")
+        if Config.SeaEventEngineAutoBuyBoat and seaEngineNow() - SeaEventRuntime.LastBoatPurchase >= Config.SeaEventEnginePurchaseInterval then
+            seaEngineSetState("Buying Boat", Config.SeaEventEngineBoatName)
+            seaEngineTryBuyBoat(false)
+        end
+        return false
+    end
+    if seaEngineHandleBoatHealth(status) then
+        if seaEngineShouldReplaceBoat(status) then
+            seaEngineStopBoat(status.Model)
+            seaEngineWaitForBoatRemoval(status.Model, job)
+            if Config.SeaEventEngineAutoBuyBoat then seaEngineTryBuyBoat(true) end
+            return false
+        end
+    end
+    if seaEngineHandleBoatStuck(status) then return false end
+    local _, humanoid = seaEnginePlayer()
+    if Config.SeaEventEngineAutoBoard and humanoid and status.Seat and humanoid.SeatPart ~= status.Seat then
+        seaEngineSetState("Boarding Boat", status.Name)
+        seaEngineBoardBoat(status.Model, job)
+        return false
+    end
+    return true
+end
+
+local function seaEngineDriveToward(destination, boatStatus, job)
+    if typeof(destination) ~= "Vector3" or not boatStatus or not boatStatus.Model then return false end
+    local boat = boatStatus.Model
+    local seat = boatStatus.Seat
+    if not seat then return false end
+    local distance = seaEngineDistance(seat.Position, destination)
+    if distance <= 100 then
+        seaEngineStopBoat(boat)
+        return true
+    end
+    local targetPosition = Vector3.new(destination.X, seat.Position.Y, destination.Z)
+    local direction = targetPosition - seat.Position
+    if direction.Magnitude < 1 then
+        seaEngineStopBoat(boat)
+        return true
+    end
+    local forward = seat.CFrame.LookVector
+    local desired = direction.Unit
+    local dot = forward:Dot(desired)
+    local cross = forward:Cross(desired).Y
+    local throttle = dot < -0.25 and -0.4 or 1
+    local steer = math.clamp(cross * 2.2, -1, 1)
+    Core:SetBoatControls(boat, throttle, steer)
+    SeaEventRuntime.CurrentDestination = destination
+    if job and not Core:IsActive(job) then
+        seaEngineStopBoat(boat)
+        return false
+    end
+    return false
+end
+
+local function seaEngineNavigateZone(boatStatus, target, job)
+    if not boatStatus or not boatStatus.Exists or not boatStatus.Seat then return false end
+    local destination = seaEngineGetSailingDestination(boatStatus, target)
+    if not destination then
+        seaEngineSetState("Navigation Error", "Zone position unavailable")
+        return false
+    end
+    local danger = seaEngineGetDangerLevel()
+    if Config.SeaEventEngineZone == "Level 6" and danger < 6 then
+        SeaEventRuntime.CurrentSubstate = "Traveling toward danger level 6"
+    end
+    if target and target.Position then
+        seaEngineSetState("Sailing to Zone", "Approaching " .. target.Model.Name)
+    else
+        seaEngineSetState("Sailing to Zone", Config.SeaEventEngineZone)
+    end
+    return seaEngineDriveToward(destination, boatStatus, job)
+end
+
+local function seaEngineCircleZone(boatStatus, job)
+    if not boatStatus or not boatStatus.Seat then return false end
+    local center = SeaEventRuntime.CurrentCircleCenter or seaEngineGetZonePoint()
+    if not center then return false end
+    SeaEventRuntime.CurrentCircleCenter = center
+    local point = seaEngineGetCirclePoint(center, Config.SeaEventEngineCircleRadius)
+    if not point then return false end
+    SeaEventRuntime.CurrentDestination = point
+    return seaEngineDriveToward(point, boatStatus, job)
+end
+
+local function seaEngineCheckTerrorThreats()
+    local target = seaEngineFindTarget("Terrorshark", 500)
+    if target then
+        local key = "Terror_" .. target.Model.Name
+        local last = SeaEventRuntime.WarningTimes[key] or 0
+        if seaEngineNow() - last > 12 and Config.SeaEventEngineTerrorAlerts then
+            SeaEventRuntime.WarningTimes[key] = seaEngineNow()
+            seaOpNotify(key, "Terrorshark warning",
+                target.Model.Name .. " is " .. tostring(math.floor(target.Distance)) .. " studs away.", 12)
+        end
+    end
+    return target
+end
+
+local function seaEngineCheckSeaBeast()
+    local target = seaEngineFindTarget("Sea Beast", Config.SeaEventEngineSeaBeastRange)
+    if target and Config.SeaEventEngineSeaBeastAlerts then
+        local key = "SeaBeast_" .. target.Model.Name
+        local last = SeaEventRuntime.WarningTimes[key] or 0
+        if seaEngineNow() - last > 15 then
+            SeaEventRuntime.WarningTimes[key] = seaEngineNow()
+            seaOpNotify(key, "Sea Beast detected",
+                target.Model.Name .. " / " .. tostring(math.floor(target.Distance)) .. " studs.", 15)
+        end
+    end
+    return target
+end
+
+local function seaEngineCheckLeviathan()
+    local model = expeditionGetLeviathanModels()[1]
+    if model and Config.SeaEventEngineLeviathanAlerts then
+        local key = "Leviathan_" .. model:GetDebugId()
+        local last = SeaEventRuntime.WarningTimes[key] or 0
+        if seaEngineNow() - last > 20 then
+            SeaEventRuntime.WarningTimes[key] = seaEngineNow()
+            seaOpNotify(key, "Leviathan detected", "Leviathan model found in the world.", 20)
+        end
+    end
+    return model
+end
+
+local function seaEngineUpdateSpecialMonitors()
+    local now = seaEngineNow()
+    if now - SeaEventRuntime.LastTerrorTick >= 1 then
+        SeaEventRuntime.LastTerrorTick = now
+        seaEngineCheckTerrorThreats()
+    end
+    if now - SeaEventRuntime.LastSeaBeastTick >= 1 then
+        SeaEventRuntime.LastSeaBeastTick = now
+        seaEngineCheckSeaBeast()
+    end
+    if now - SeaEventRuntime.LastLeviathanTick >= 2 then
+        SeaEventRuntime.LastLeviathanTick = now
+        seaEngineCheckLeviathan()
+    end
+    if now - SeaEventRuntime.LastShipTick >= 2 then
+        SeaEventRuntime.LastShipTick = now
+        local ship = seaEngineFindTarget("Ship", Config.SeaEventEngineScanRadius)
+            or seaEngineFindTarget("Ghost Ship", Config.SeaEventEngineScanRadius)
+        if ship and Config.SeaEventEngineShipAlerts then
+            seaOpNotify("EngineShip_" .. ship.Model.Name, "Ship detected",
+                ship.Model.Name .. " / " .. tostring(math.floor(ship.Distance)) .. " studs.", 15)
+        end
+    end
+end
+
+local function seaEngineRunAutomation(job)
+    if not Config.SeaEventEngineEnabled or not Config.SeaEventEngineAutoPilot then
+        seaEngineSetState("Disabled", "Autopilot disabled")
+        return
+    end
+    if not seaEngineIsThirdSea() then
+        seaEngineSetState("Third Sea Required", "Sea Events automation is restricted to Sea 3")
+        seaOpNotify("EngineThirdSea", "Sea Events", "This automation requires the Third Sea.", 30)
+        return
+    end
+    seaEngineSetState("Checking Sea", "Validating boat and event scan")
+    local boatReady = seaEngineUpdateBoat(job)
+    if not boatReady then return end
+    local boatStatus = seaEngineGetBoatStatus()
+    local target = seaEngineChooseTarget()
+    if target then
+        seaEngineSetCurrentTarget(target, "Sea Event Engine target selection")
+        seaEngineSetState("Selecting Target", target.Kind .. " / " .. target.Model.Name)
+        if target.Distance > Config.SeaEventEngineTargetRadius then
+            seaEngineSetState("Sailing to Zone", "Target outside combat radius")
+            seaEngineNavigateZone(boatStatus, target, job)
+            return
+        end
+        if target.Kind == "Sea Beast" and Config.SeaEventEnginePauseWhenSubmerged and seaOpIsSubmerged(target) then
+            seaEngineSetState("Attacking Sea Beast", "Waiting for Sea Beast to resurface")
+            seaEngineStopBoat(boatStatus.Model)
+            return
+        end
+        seaEngineSetState("Engaging Target", target.Model.Name)
+        if boatStatus.Seat then seaEngineStopBoat(boatStatus.Model) end
+        seaEngineCombatStep(target)
+        return
+    end
+    seaEngineClearCurrentTarget("No sea events in scan range")
+    if Config.SeaEventEngineCircleWhenIdle then
+        seaEngineSetState("Waiting for Event", "Patrolling " .. Config.SeaEventEngineZone)
+        seaEngineCircleZone(boatStatus, job)
+    else
+        seaEngineSetState("Waiting for Event", "Holding current position")
+        seaEngineStopBoat(boatStatus.Model)
+    end
+end
+
+local function seaEngineStartAutomation()
+    if not Config.SeaEventEngineEnabled then return false end
+    if SeaEventRuntime.AutomationJob and Core:IsActive(SeaEventRuntime.AutomationJob) then
+        return true
+    end
+    SeaEventRuntime.AutomationJob = Core:StartJob("SeaEventEngineFull", function(job)
+        while Core:IsActive(job) and State.Running and Config.SeaEventEngineEnabled and Config.SeaEventEngineAutoPilot do
+            local ok, err = pcall(seaEngineRunAutomation, job)
+            if not ok then
+                seaOpError("Sea Event Engine automation", err)
+                seaEngineSetState("Navigation Error", tostring(err))
+            end
+            if not Core:Wait(job, Config.SeaEventEngineCombatInterval) then break end
+        end
+        seaEngineSetState("Idle", "Automation job ended")
+        seaEngineStopBoat(SeaEventRuntime.CurrentBoat)
+        SeaEventRuntime.AutomationJob = nil
+    end)
+    return SeaEventRuntime.AutomationJob ~= nil
+end
+
+local function seaEngineStopAutomation()
+    Config.SeaEventEngineAutoPilot = false
+    if SeaEventRuntime.AutomationJob then
+        Core:StopJob("SeaEventEngineFull")
+        SeaEventRuntime.AutomationJob = nil
+    end
+    seaEngineStopBoat(SeaEventRuntime.CurrentBoat)
+    seaEngineSetState("Idle", "Stopped by user")
+    return true
+end
+
+local function seaEngineToggleAutomation(value)
+    Config.SeaEventEngineAutoPilot = value == true
+    if Config.SeaEventEngineAutoPilot then
+        if not seaEngineStartAutomation() then
+            Config.SeaEventEngineAutoPilot = false
+            seaOpNotify("EngineStartFailed", "Sea Events", "Could not start the automation job.", 10)
+        end
+    else
+        seaEngineStopAutomation()
+    end
+end
+
+local function seaEngineSetSelectedKinds(values)
+    local selected = {}
+    if type(values) == "table" then
+        for _, kind in ipairs(values) do selected[kind] = true end
+    end
+    Config.SeaEventEngineSelectedKinds = selected
+    SeaEventRuntime.CurrentTarget = nil
+    seaOpClearTarget("Sea Event selection changed")
+end
+
+local function seaEngineGetSelectedKinds()
+    local values = {}
+    for kind, selected in pairs(Config.SeaEventEngineSelectedKinds) do
+        if selected then table.insert(values, kind) end
+    end
+    table.sort(values)
+    return values
+end
+
+local function seaEngineSetWeaponKeys(category, keys)
+    if not Config.SeaEventEngineSkillKeys[category] then return false end
+    local filtered = {}
+    local seen = {}
+    for _, key in ipairs(keys or {}) do
+        if type(key) == "string" and Enum.KeyCode[key] and not seen[key] then
+            seen[key] = true
+            table.insert(filtered, key)
+        end
+    end
+    Config.SeaEventEngineSkillKeys[category] = filtered
+    return true
+end
+
+local function seaEngineSetProfile(kind, property, value)
+    local profile = SeaEventRuntime.Profiles[kind]
+    if not profile or profile[property] == nil then return false end
+    if type(profile[property]) == "number" then
+        value = tonumber(value)
+        if not value then return false end
+    elseif type(profile[property]) == "boolean" then
+        value = value == true
+    elseif type(profile[property]) == "string" then
+        value = tostring(value)
+    end
+    profile[property] = value
+    return true
+end
+
+local function seaEngineResetSession()
+    SeaEventRuntime.Session = {
+        StartedAt = os.time(),
+        EventsSeen = 0,
+        EventsDefeated = 0,
+        TargetsChanged = 0,
+        DamageEvents = 0,
+        BoatPurchases = 0,
+        BoatFailures = 0,
+        BoatRecoveries = 0,
+        Dodges = 0,
+        Skills = 0,
+        M1Actions = 0,
+        ZoneChanges = 0,
+        SpawnEvents = 0,
+        DespawnEvents = 0,
+        CombatPauses = 0,
+        NavigationPauses = 0,
+        LastEvent = "None"
+    }
+    table.clear(SeaEventRuntime.EventCounts)
+    table.clear(SeaEventRuntime.SpawnHistory)
+    table.clear(SeaEventRuntime.DamageHistory)
+    table.clear(SeaEventRuntime.StateHistory)
+    SeaEventRuntime.CurrentState = "Idle"
+    SeaEventRuntime.CurrentSubstate = "Session reset"
+end
+
+local function seaEngineGetProfileReport()
+    local lines = {}
+    for kind, profile in pairs(SeaEventRuntime.Profiles) do
+        table.insert(lines, string.format("%s | weapon=%s | stop=%s | range=%s | priority=%s | skills=%s",
+            kind, tostring(profile.Weapon), tostring(profile.StopDistance),
+            tostring(profile.PreferredRange), tostring(profile.Priority), tostring(profile.Skill)))
+    end
+    table.sort(lines)
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineGetZoneReport()
+    local lines = {}
+    for _, name in ipairs({"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"}) do
+        local position = Core:GetSeaZonePosition(name)
+        table.insert(lines, name .. ": " .. tostring(position))
+    end
+    table.insert(lines, "Selected: " .. tostring(Config.SeaEventEngineZone))
+    table.insert(lines, "Danger level: " .. tostring(seaEngineGetDangerLevel()))
+    table.insert(lines, "Endless Sea point: " .. tostring(seaEngineGetEndlessPoint()))
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineGetWeaponReport()
+    local lines = {}
+    for _, category in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
+        local tool
+        local previous = Config.Weapon
+        Config.Weapon = category
+        tool = findWeapon()
+        Config.Weapon = previous
+        table.insert(lines, category .. ": " .. tostring(tool and tool.Name or "Not found"))
+        table.insert(lines, "  Skills: " .. table.concat(Config.SeaEventEngineSkillKeys[category] or {}, ", "))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaEngineBuildUI()
+    local main = OperationsTab:AddSection("Sea Event Engine")
+    main:AddToggle("SeaEngine Enabled", {
+        Title = "Sea Event Engine",
+        Description = "Enables the advanced event state machine and specialized combat profiles.",
+        Icon = "cpu",
+        Default = true,
+        Callback = function(value)
+            Config.SeaEventEngineEnabled = value
+            if not value then seaEngineStopAutomation() end
+        end
+    })
+    main:AddToggle("SeaEngine Autopilot", {
+        Title = "Full Sea Events autopilot",
+        Description = "Scans, selects events, manages the boat, patrols the zone and engages targets.",
+        Icon = "ship",
+        Default = false,
+        Callback = seaEngineToggleAutomation
+    })
+    main:AddToggle("SeaEngine ThirdSea", {
+        Title = "Require Third Sea",
+        Description = "Stops the autopilot outside Sea 3.",
+        Icon = "shield-check",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineRequireThirdSea = value end
+    })
+    main:AddToggle("SeaEngine BuyBoat", {
+        Title = "Automatic boat purchase",
+        Description = "Requests the selected boat when no player boat exists.",
+        Icon = "shopping-cart",
+        Default = false,
+        Callback = function(value) Config.SeaEventEngineAutoBuyBoat = value end
+    })
+    main:AddToggle("SeaEngine AutoBoard", {
+        Title = "Automatic boat boarding",
+        Description = "Moves to the current boat seat and attempts to sit.",
+        Icon = "anchor",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoBoard = value end
+    })
+    main:AddDropdown("SeaEngine Boat", {
+        Title = "Sea Events boat",
+        Description = "Boat selected by the purchase controller.",
+        Icon = "ship-wheel",
+        Values = {"Dinghy", "Sloop", "Brigade", "Grand Brigade", "Miracle", "The Sentinel", "Guardian", "Lantern", "Sleigh", "Beast Hunter"},
+        Default = "Brigade",
+        Callback = function(value)
+            Config.SeaEventEngineBoatName = value
+            Config.BoatDisplayName = value
+        end
+    })
+    main:AddDropdown("SeaEngine Zone", {
+        Title = "Sea event zone",
+        Description = "Selects the target Danger Level zone.",
+        Icon = "map-pin",
+        Values = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"},
+        Default = "Level 6",
+        Callback = seaEngineSetZone
+    })
+    main:AddDropdown("SeaEngine Kinds", {
+        Title = "Event kinds",
+        Description = "Select which sea events the engine can select.",
+        Icon = "list-filter",
+        Values = {"Sea Beast", "Ship", "Ghost Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"},
+        Default = {"Sea Beast", "Ship", "Ghost Ship", "Shark", "Terrorshark", "Piranha", "Leviathan"},
+        Multi = true,
+        Callback = seaEngineSetSelectedKinds
+    })
+    main:AddSlider("SeaEngine ScanRadius", {
+        Title = "Event scan radius",
+        Description = "Maximum range used by the event scanner.",
+        Icon = "scan",
+        Min = 500,
+        Max = 10000,
+        Default = 6000,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineScanRadius = value end
+    })
+    main:AddSlider("SeaEngine CircleRadius", {
+        Title = "Patrol circle radius",
+        Description = "Radius used while waiting for a sea event.",
+        Icon = "circle",
+        Min = 300,
+        Max = 3000,
+        Default = 800,
+        Suffix = " studs",
+        Callback = function(value)
+            Config.SeaEventEngineCircleRadius = value
+            SeaEventRuntime.CurrentCircleCenter = nil
+        end
+    })
+    main:AddToggle("SeaEngine Circle", {
+        Title = "Patrol while waiting",
+        Description = "Circles the selected zone while no event is found.",
+        Icon = "orbit",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineCircleWhenIdle = value end
+    })
+    local combat = OperationsTab:AddSection("Sea Event Combat")
+    combat:AddToggle("SeaEngine AutoCombat", {
+        Title = "Automatic event combat",
+        Description = "Uses the specialized target position and weapon profile.",
+        Icon = "swords",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoCombat = value end
+    })
+    combat:AddToggle("SeaEngine Skills", {
+        Title = "Automatic weapon skills",
+        Description = "Cycles the selected weapon category's configured skill keys.",
+        Icon = "zap",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoSkills = value end
+    })
+    combat:AddToggle("SeaEngine M1", {
+        Title = "Automatic M1",
+        Description = "Uses Tool:Activate while the target is inside the configured range.",
+        Icon = "crosshair",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoM1 = value end
+    })
+    combat:AddToggle("SeaEngine ProfileWeapon", {
+        Title = "Use event weapon profiles",
+        Description = "Prefers Gun for large sea targets and the configured profile category.",
+        Icon = "target",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineUseProfileWeapons = value end
+    })
+    combat:AddToggle("SeaEngine Submerged", {
+        Title = "Pause on submerged Sea Beast",
+        Description = "Pauses combat while the Sea Beast is detected underwater.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Config.SeaEventEnginePauseWhenSubmerged = value end
+    })
+    combat:AddToggle("SeaEngine Dodge", {
+        Title = "Sea Beast and Terrorshark dodge",
+        Description = "Uses detected animation and warning windows to pause or evade.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoDodge = value end
+    })
+    combat:AddToggle("SeaEngine SeaBeastPosition", {
+        Title = "Sea Beast attack positioning",
+        Description = "Uses a lateral stand point and tracks the beast's movement.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineSeaBeastPositioning = value end
+    })
+    combat:AddSlider("SeaEngine StopDistance", {
+        Title = "Combat stop distance",
+        Description = "Preferred distance from ordinary sea-event targets.",
+        Icon = "radius",
+        Min = 50,
+        Max = 500,
+        Default = 150,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineStopDistance = value end
+    })
+    combat:AddSlider("SeaEngine SkillInterval", {
+        Title = "Skill interval",
+        Description = "Minimum delay between automatic skill key presses.",
+        Icon = "timer",
+        Min = 0.25,
+        Max = 5,
+        Default = 1.35,
+        Suffix = " s",
+        Callback = function(value) Config.SeaEventEngineSkillInterval = value end
+    })
+    local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
+    safety:AddToggle("SeaEngine BoatRecovery", {
+        Title = "Recover stuck boat",
+        Description = "Uses a short reverse and steering pulse after no movement is detected.",
+        Icon = "life-buoy",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineAutoRecoverBoat = value end
+    })
+    safety:AddToggle("SeaEngine BoatLowStop", {
+        Title = "Stop at critical boat health",
+        Description = "Stops boat controls when boat health is below the configured threshold.",
+        Icon = "alert-triangle",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineStopAtLowBoatHealth = value end
+    })
+    safety:AddToggle("SeaEngine BoatRespawn", {
+        Title = "Request replacement boat",
+        Description = "Waits for the destroyed boat to disappear before requesting a replacement.",
+        Icon = "refresh-cw",
+        Default = false,
+        Callback = function(value) Config.SeaEventEngineAutoRespawnBoat = value end
+    })
+    safety:AddToggle("SeaEngine TargetLock", {
+        Title = "Keep current target",
+        Description = "Keeps the current target until it is no longer valid.",
+        Icon = "lock",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineTargetLock = value end
+    })
+    safety:AddToggle("SeaEngine FarScan", {
+        Title = "Search distant sea events",
+        Description = "Uses the extended event search when the local scan is empty.",
+        Icon = "radar",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineUseFarScan = value end
+    })
+    safety:AddSlider("SeaEngine BoatHealth", {
+        Title = "Boat health warning threshold",
+        Description = "Stops the boat at or below this health percentage.",
+        Icon = "heart-pulse",
+        Min = 5,
+        Max = 50,
+        Default = 18,
+        Suffix = "%",
+        Callback = function(value) Config.SeaEventEngineBoatHealthLimit = value / 100 end
+    })
+    local alerts = OperationsTab:AddSection("Sea Event Alerts")
+    alerts:AddToggle("SeaEngine SpawnAlerts", {
+        Title = "Event spawn alerts",
+        Description = "Notifies when a selected sea event first appears.",
+        Icon = "bell",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineSpawnAlerts = value end
+    })
+    alerts:AddToggle("SeaEngine PhaseAlerts", {
+        Title = "Phase alerts",
+        Description = "Notifies about Sea Beast, Leviathan and ship state changes.",
+        Icon = "activity",
+        Default = true,
+        Callback = function(value) Config.SeaEventEnginePhaseAlerts = value end
+    })
+    alerts:AddToggle("SeaEngine TerrorAlerts", {
+        Title = "Terrorshark alerts",
+        Description = "Warns when a Terrorshark appears nearby.",
+        Icon = "alert-octagon",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineTerrorAlerts = value end
+    })
+    alerts:AddToggle("SeaEngine BeastAlerts", {
+        Title = "Sea Beast alerts",
+        Description = "Warns when a Sea Beast is detected.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineSeaBeastAlerts = value end
+    })
+    alerts:AddToggle("SeaEngine LeviAlerts", {
+        Title = "Leviathan alerts",
+        Description = "Warns when a Leviathan model is detected.",
+        Icon = "fish",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineLeviathanAlerts = value end
+    })
+    local reports = OperationsTab:AddSection("Sea Event Engine Reports")
+    reports:AddButton("SeaEngine Refresh", {
+        Title = "Refresh all sea-event data",
+        Description = "Invalidates spawn cache and refreshes events, resources and boat telemetry.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Refresh",
+        Callback = function()
+            local targets = seaEngineRefreshAll()
+            GodLib:NotifySuccess("Sea Events", tostring(#targets) .. " target(s) scanned.", 5)
+        end
+    })
+    reports:AddButton("SeaEngine StateReport", {
+        Title = "Engine state report",
+        Description = "Shows state machine, zone, danger level, target and boat.",
+        Icon = "activity",
+        ButtonTitle = "State",
+        Callback = function() GodLib:NotifyInfo("Sea Event Engine", seaEngineGetStateReport(), 10) end
+    })
+    reports:AddButton("SeaEngine TargetReport", {
+        Title = "Current target report",
+        Description = "Shows target phase, health, distance and profile.",
+        Icon = "target",
+        ButtonTitle = "Target",
+        Callback = function() GodLib:NotifyInfo("Sea Event Target", seaEngineGetTargetReport(), 10) end
+    })
+    reports:AddButton("SeaEngine BoatReport", {
+        Title = "Boat telemetry report",
+        Description = "Shows boat health, speed, seat and recovery information.",
+        Icon = "ship",
+        ButtonTitle = "Boat",
+        Callback = function() GodLib:NotifyInfo("Boat Telemetry", seaEngineGetBoatReport(), 10) end
+    })
+    reports:AddButton("SeaEngine SeaBeastReport", {
+        Title = "Sea Beast report",
+        Description = "Shows surface state, positioning and dodge status.",
+        Icon = "waves",
+        ButtonTitle = "Beast",
+        Callback = function() GodLib:NotifyInfo("Sea Beast", seaEngineGetSeaBeastReport(), 10) end
+    })
+    reports:AddButton("SeaEngine ShipReport", {
+        Title = "Ship report",
+        Description = "Shows ship health, engine position and detected components.",
+        Icon = "sailboat",
+        ButtonTitle = "Ship",
+        Callback = function() GodLib:NotifyInfo("Ship Analysis", seaEngineGetShipReport(), 10) end
+    })
+    reports:AddButton("SeaEngine LeviathanReport", {
+        Title = "Leviathan segment report",
+        Description = "Shows segment health, enabled state and active focus.",
+        Icon = "fish",
+        ButtonTitle = "Leviathan",
+        Callback = function() GodLib:NotifyInfo("Leviathan", seaEngineGetLeviathanReport(), 10) end
+    })
+    reports:AddButton("SeaEngine TerrorReport", {
+        Title = "Terrorshark warning report",
+        Description = "Shows nearby Terrorshark and current dodge window.",
+        Icon = "alert-triangle",
+        ButtonTitle = "Terror",
+        Callback = function() GodLib:NotifyInfo("Terrorshark", seaEngineGetTerrorWarningReport(), 10) end
+    })
+    reports:AddButton("SeaEngine SessionReport", {
+        Title = "Session statistics",
+        Description = "Shows event counts, attacks, dodges and boat recoveries.",
+        Icon = "chart-no-axes-column",
+        ButtonTitle = "Stats",
+        Callback = function() GodLib:NotifyInfo("Sea Event Session", seaEngineGetSessionReport(), 10) end
+    })
+    reports:AddButton("SeaEngine HistoryReport", {
+        Title = "State transition history",
+        Description = "Displays recent state-machine transitions.",
+        Icon = "history",
+        ButtonTitle = "History",
+        Callback = function() GodLib:NotifyInfo("Sea Event History", seaEngineGetHistoryReport(), 10) end
+    })
+    reports:AddButton("SeaEngine DamageReport", {
+        Title = "Target damage history",
+        Description = "Displays observed health reductions for sea-event targets.",
+        Icon = "heart-pulse",
+        ButtonTitle = "Damage",
+        Callback = function() GodLib:NotifyInfo("Damage History", seaEngineGetDamageReport(), 10) end
+    })
+    reports:AddButton("SeaEngine SpawnReport", {
+        Title = "Event spawn history",
+        Description = "Displays recent event spawn records.",
+        Icon = "list",
+        ButtonTitle = "Spawns",
+        Callback = function() GodLib:NotifyInfo("Spawn History", seaEngineGetSpawnReport(), 10) end
+    })
+    reports:AddButton("SeaEngine ZoneReport", {
+        Title = "Sea zone coordinates",
+        Description = "Shows configured Sea Event zone coordinates and danger level.",
+        Icon = "map",
+        ButtonTitle = "Zones",
+        Callback = function() GodLib:NotifyInfo("Sea Zones", seaEngineGetZoneReport(), 10) end
+    })
+    reports:AddButton("SeaEngine WeaponReport", {
+        Title = "Weapon availability",
+        Description = "Checks the available weapon in each category.",
+        Icon = "swords",
+        ButtonTitle = "Weapons",
+        Callback = function() GodLib:NotifyInfo("Weapon Inventory", seaEngineGetWeaponReport(), 10) end
+    })
+    reports:AddButton("SeaEngine ProfileReport", {
+        Title = "Combat profiles",
+        Description = "Shows the per-event weapon and positioning profiles.",
+        Icon = "sliders-horizontal",
+        ButtonTitle = "Profiles",
+        Callback = function() GodLib:NotifyInfo("Sea Event Profiles", seaEngineGetProfileReport(), 10) end
+    })
+    reports:AddButton("SeaEngine ResetSession", {
+        Title = "Reset session statistics",
+        Description = "Clears the local event, damage and transition history.",
+        Icon = "rotate-ccw",
+        ButtonTitle = "Reset",
+        Callback = function()
+            seaEngineResetSession()
+            GodLib:NotifySuccess("Sea Events", "Session statistics reset.", 4)
+        end
+    })
+    reports:AddButton("SeaEngine Stop", {
+        Title = "Stop Sea Event Engine",
+        Description = "Stops the full autopilot and releases boat controls.",
+        Icon = "square",
+        ButtonTitle = "Stop",
+        Callback = seaEngineStopAutomation
+    })
+end
+
+seaEngineBuildUI()
+
+table.insert(State.Connections, RunService.Heartbeat:Connect(function()
+    if not State.Running or not Config.SeaEventEngineEnabled then return end
+    local now = seaEngineNow()
+    if now - SeaEventRuntime.LastTick < 0.2 then return end
+    SeaEventRuntime.LastTick = now
+    local ok, err = pcall(function()
+        seaEngineUpdateSeaBeastWatchers()
+        seaEngineUpdateSpecialMonitors()
+        if now - SeaEventRuntime.LastStatsTick >= 1 then
+            SeaEventRuntime.LastStatsTick = now
+            local target = SeaEventRuntime.CurrentTarget
+            if target then seaEngineUpdateTarget(target) end
+            seaOpUpdateTelemetry()
+        end
+        if not Config.SeaEventEngineAutoPilot then
+            if now - SeaEventRuntime.LastTargetScan >= Config.SeaEventEngineScanInterval then
+                seaEngineScanTargets(false)
+            end
+        end
+    end)
+    if not ok then seaOpError("Sea Event Engine heartbeat", err) end
+end))
+
+
 local function seaOpBuildTargetUI()
     local section = OperationsTab:AddSection("Target Control")
     section:AddToggle("SeaOps Auto Select", {
