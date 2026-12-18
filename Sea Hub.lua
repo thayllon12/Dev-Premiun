@@ -4033,6 +4033,39 @@ local function expeditionBeginLootAudit(materialName, object, source)
     return true
 end
 
+local function expeditionStartCollectibleTouch(jobName, object, materialName, source, height)
+    if not object or not object.Parent or Core.Jobs[jobName] then return false end
+    Core:StartJob(jobName, function(job)
+        local deadline = expeditionNow() + 30
+        while Core:IsActive(job) and expeditionNow() < deadline do
+            if not expeditionIsAlive(object) then return end
+            local position = expeditionPosition(object)
+            local root = expeditionPlayerRoot()
+            if not position or not root then return end
+            local distance = expeditionDistance(root.Position, position)
+            if distance <= 2.5 then
+                Expedition.ObjectCooldowns[object] = expeditionNow() + 12
+                expeditionBeginLootAudit(materialName, object, source)
+                expeditionRecord("Collectible Contact", materialName, "Reached object contact range")
+                return
+            end
+            local reached = Core:MoveTo(position + Vector3.new(0, height or 1, 0), job, jobName, 2.5)
+            if not Core:IsActive(job) then return end
+            if reached then
+                local currentRoot = expeditionPlayerRoot()
+                if currentRoot and expeditionDistance(currentRoot.Position, position) <= 3.5 then
+                    Expedition.ObjectCooldowns[object] = expeditionNow() + 12
+                    expeditionBeginLootAudit(materialName, object, source)
+                    expeditionRecord("Collectible Contact", materialName, "Reached object contact range")
+                end
+                return
+            end
+            task.wait(0.15)
+        end
+    end)
+    return true
+end
+
 local function expeditionUpdateLootAudit()
     if not Config.ExpeditionVerifyLoot or next(Expedition.PendingLoot) == nil then return end
     local now = expeditionNow()
@@ -4139,7 +4172,7 @@ local function expeditionScanEmbers()
     local nearestDistance = math.huge
     for _, part in ipairs(parts) do
         local distance = playerPosition and expeditionDistance(part.Position, playerPosition) or math.huge
-        if distance < nearestDistance then
+        if distance < nearestDistance and expeditionNow() >= (Expedition.ObjectCooldowns[part] or 0) then
             nearestDistance = distance
             nearest = part
         end
@@ -4168,19 +4201,17 @@ local function expeditionCollectEmber()
         end
     end
     if not best then return false end
-    if bestDistance <= Config.KitsuneCollectRadius then
-        local last = Expedition.ObjectCooldowns[best] or 0
-        if expeditionNow() - last >= 8 then
-            Expedition.ObjectCooldowns[best] = expeditionNow()
-            Expedition.Counters.EmbersVisited += 1
-            expeditionBeginLootAudit("Azure Ember", best, "Kitsune Island")
-            expeditionRecord("Azure Ember", best.Name, "Reached collectible; inventory confirmation pending")
-            expeditionLog("Azure Ember reached; waiting for inventory confirmation")
-        end
+    if bestDistance > 2.5 then
+        expeditionStartCollectibleTouch("ExpeditionCollectEmber", best, "Azure Ember", "Kitsune Island", 0.5)
         return true
     end
-    if not Core.Jobs["ExpeditionCollectEmber"] then
-        expeditionStartMove("ExpeditionCollectEmber", function() return best end, Config.KitsuneMoveHeight)
+    local last = Expedition.ObjectCooldowns[best] or 0
+    if expeditionNow() >= last then
+        Expedition.Counters.EmbersVisited += 1
+        Expedition.ObjectCooldowns[best] = expeditionNow() + 12
+        expeditionBeginLootAudit("Azure Ember", best, "Kitsune Island")
+        expeditionRecord("Azure Ember", best.Name, "Reached collectible contact; inventory confirmation pending")
+        expeditionLog("Azure Ember contact reached; waiting for inventory confirmation")
     end
     return true
 end
@@ -4376,26 +4407,14 @@ local function expeditionCollectBone()
         end
     end
     if not best then return false end
-    if bestDistance > Config.PrehistoricPromptDistance then
-        if not Core.Jobs["ExpeditionDinosaurBone"] then
-            expeditionStartMove("ExpeditionDinosaurBone", function()
-                local candidates = expeditionFindDinosaurBones()
-                local playerPosition = expeditionPlayerPosition()
-                local nearest
-                local distance = math.huge
-                for _, candidate in ipairs(candidates) do
-                    local d = playerPosition and expeditionDistance(playerPosition, candidate.Position) or math.huge
-                    if d < distance then nearest, distance = candidate, d end
-                end
-                return nearest
-            end, 5)
-        end
+    if bestDistance > 2.5 then
+        expeditionStartCollectibleTouch("ExpeditionDinosaurBone", best, "Dinosaur Bones", "Prehistoric Island", 0.5)
         return false
     end
-    Expedition.ObjectCooldowns[best] = expeditionNow() + 8
+    Expedition.ObjectCooldowns[best] = expeditionNow() + 12
     Expedition.Counters.BonesVisited += 1
     expeditionBeginLootAudit("Dinosaur Bones", best, "Prehistoric Island")
-    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Reached collectible; inventory confirmation pending")
+    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Reached collectible contact; inventory confirmation pending")
     return true
 end
 
@@ -4534,13 +4553,11 @@ local function expeditionScanPrehistoricEvent()
     local egg = expeditionFindDragonEggPrompt(island)
     local bones = expeditionFindDinosaurBones()
     local activation = core and expeditionFind(core, {"ActivationPrompt"}, true)
-    local startPrompt = activation and activation:FindFirstChildWhichIsA("ProximityPrompt", true)
-    local startPosition = expeditionPosition(activation)
-    if not startPosition and startPrompt then
-        local parent = startPrompt.Parent
-        while parent and not parent:IsA("BasePart") do parent = parent.Parent end
-        startPosition = parent and parent.Position or nil
-    end
+    local startPrompt = activation and (activation:IsA("ProximityPrompt")
+        and activation or activation:FindFirstChildWhichIsA("ProximityPrompt", true))
+    local startPart = startPrompt and startPrompt.Parent
+    while startPart and not startPart:IsA("BasePart") do startPart = startPart.Parent end
+    local startPosition = startPart and startPart.Position or expeditionPosition(activation)
     local phase, reason
     if active then
         if activeVents > 0 then
@@ -4589,7 +4606,12 @@ local function expeditionScanPrehistoricEvent()
             expeditionStartMove("ExpeditionPrehistoricRelic", function()
                 local currentIsland = expeditionFindPrehistoricIsland()
                 local currentCore = currentIsland and expeditionFind(currentIsland, {"Core"}, true)
-                return currentCore and expeditionFind(currentCore, {"ActivationPrompt"}, true)
+                local currentActivation = currentCore and expeditionFind(currentCore, {"ActivationPrompt"}, true)
+                local currentPrompt = currentActivation and (currentActivation:IsA("ProximityPrompt")
+                    and currentActivation or currentActivation:FindFirstChildWhichIsA("ProximityPrompt", true))
+                local currentPart = currentPrompt and currentPrompt.Parent
+                while currentPart and not currentPart:IsA("BasePart") do currentPart = currentPart.Parent end
+                return currentPart or currentActivation
             end, 4)
         end
     end
@@ -11469,7 +11491,6 @@ local function seaEngineBuildUI()
         Suffix = " s",
         Callback = function(value) Config.SeaEventEngineSkillInterval = value end
     })
-local function seaEngineBuildSkillPolicyUI()
     local section = OperationsTab:AddSection("Sea Combat Skill Profiles")
     for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha"}) do
         section:AddToggle("SeaEngine Skill Target " .. kind, {
@@ -11512,9 +11533,8 @@ local function seaEngineBuildSkillPolicyUI()
             GodLib:NotifyInfo("Sea Skill Policy", table.concat(lines, "\n"), 10)
         end
     })
-end
 
-local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
+    local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
     safety:AddToggle("SeaEngine BoatRecovery", {
         Title = "Recover stuck boat",
         Description = "Uses a short reverse and steering pulse after no movement is detected.",
@@ -11725,7 +11745,6 @@ local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
 end
 
 seaEngineBuildUI()
-seaEngineBuildSkillPolicyUI()
 
 table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     if not State.Running or not Config.SeaEventEngineEnabled then return end
