@@ -4428,6 +4428,199 @@ local function expeditionScanPrehistoric()
     end
 end
 
+local function expeditionPrehistoricVentIsActive(vent)
+    if not vent then return false end
+    local vfx = expeditionFind(vent, {"VFXLayer"}, true)
+    local specs = vfx and vfx:FindFirstChild("Specs")
+    if specs then
+        local ok, enabled = pcall(function() return specs.Enabled end)
+        if ok and enabled then return true end
+    end
+    local at0 = vfx and vfx:FindFirstChild("At0")
+    local glow = at0 and at0:FindFirstChild("Glow")
+    if glow then
+        local ok, enabled = pcall(function() return glow.Enabled end)
+        if ok and enabled then return true end
+    end
+    local beam = expeditionFind(vent, {"At1Beam"}, true)
+    if beam then
+        local ok, enabled = pcall(function() return beam.Enabled end)
+        if ok and enabled then return true end
+    end
+    local rock = expeditionFind(vent, {"volcanorock"}, true)
+    if rock and rock:IsA("BasePart") then
+        local color = rock.Color
+        if math.abs(color.R * 255 - 185) < 1.5
+            and math.abs(color.G * 255 - 53) < 1.5
+            and math.abs(color.B * 255 - 56.5) < 1.5 then
+            return true
+        end
+    end
+    return false
+end
+
+local function expeditionGetPrehistoricRelic(island)
+    local core = island and expeditionFind(island, {"Core"}, true)
+    local relic = core and expeditionFind(core, {"PrehistoricRelic"}, true)
+    if not relic then return nil, nil, nil end
+    local health, maximum
+    local humanoid = relic:FindFirstChildOfClass("Humanoid")
+    if humanoid then health, maximum = humanoid.Health, humanoid.MaxHealth end
+    local healthValue = expeditionFind(relic, {"Health", "CurrentHealth"}, true)
+    local maxValue = expeditionFind(relic, {"MaxHealth", "MaximumHealth"}, true)
+    if not health and healthValue and healthValue:IsA("ValueBase") then health = tonumber(healthValue.Value) end
+    if not maximum and maxValue and maxValue:IsA("ValueBase") then maximum = tonumber(maxValue.Value) end
+    health = health or tonumber(relic:GetAttribute("Health"))
+    maximum = maximum or tonumber(relic:GetAttribute("MaxHealth"))
+    return relic, health, maximum
+end
+
+local function expeditionGetPrehistoricGolems()
+    local folder = Workspace:FindFirstChild("Enemies")
+    local result = {}
+    for _, model in ipairs(folder and folder:GetChildren() or {}) do
+        if model:IsA("Model") and string.lower(model.Name):find("lava golem", 1, true) then
+            local humanoid = model:FindFirstChildOfClass("Humanoid")
+            if not humanoid or humanoid.Health > 0 then table.insert(result, model) end
+        end
+    end
+    return result
+end
+
+local function expeditionGetPrehistoricVentSnapshot(island)
+    local core = island and expeditionFind(island, {"Core"}, true)
+    local folder = core and expeditionFind(core, {"VolcanoRocks"}, true)
+    local snapshot = {}
+    for _, vent in ipairs(folder and folder:GetChildren() or {}) do
+        local position = expeditionPosition(vent)
+        if position then
+            table.insert(snapshot, {
+                Object = vent,
+                Name = vent.Name,
+                Position = position,
+                Active = expeditionPrehistoricVentIsActive(vent)
+            })
+        end
+    end
+    return snapshot
+end
+
+local function expeditionScanPrehistoricEvent()
+    local now = expeditionNow()
+    local data = Expedition.Prehistoric
+    if now - (data.LastScan or 0) < Config.ExpeditionPrehistoricScanInterval then return data end
+    data.LastScan = now
+    local island = expeditionFindPrehistoricIsland()
+    if not island then
+        data.Phase = "Searching Island"
+        data.Active = false
+        data.ActiveVents = 0
+        data.TotalVents = 0
+        data.LivingGolems = 0
+        data.LastReason = "Prehistoric Island is not streamed"
+        return data
+    end
+    local core = expeditionFind(island, {"Core"}, true)
+    local relic, relicHealth, relicMax = expeditionGetPrehistoricRelic(island)
+    local active = island:GetAttribute("IsMinigameActive") == true
+        or (core and core:GetAttribute("IsMinigameActive") == true)
+        or (relic and relic:GetAttribute("IsMinigameActive") == true)
+    local vents = expeditionGetPrehistoricVentSnapshot(island)
+    local activeVents = 0
+    for _, vent in ipairs(vents) do
+        if vent.Active then activeVents += 1 end
+    end
+    local golems = expeditionGetPrehistoricGolems()
+    local egg = expeditionFindDragonEggPrompt(island)
+    local bones = expeditionFindDinosaurBones()
+    local activation = core and expeditionFind(core, {"ActivationPrompt"}, true)
+    local startPrompt = activation and activation:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local startPosition = expeditionPosition(activation)
+    if not startPosition and startPrompt then
+        local parent = startPrompt.Parent
+        while parent and not parent:IsA("BasePart") do parent = parent.Parent end
+        startPosition = parent and parent.Position or nil
+    end
+    local phase, reason
+    if active then
+        if activeVents > 0 then
+            phase, reason = "Close Vents", tostring(activeVents) .. " active vent(s)"
+        elseif #golems > 0 then
+            phase, reason = "Defeat Lava Golems", tostring(#golems) .. " living golem(s)"
+        elseif egg or #bones > 0 then
+            phase, reason = "Collect Loot", tostring(#bones) .. " bone(s), egg " .. tostring(egg ~= nil)
+        else
+            phase, reason = "Event Stabilizing", "No active vent, golem or visible loot"
+        end
+    elseif startPrompt and startPrompt.Enabled then
+        phase, reason = "Ready to Start", "Relic activation prompt is available"
+    else
+        phase, reason = "Waiting for Event", "Island found; activation prompt unavailable"
+    end
+    data.Active = active == true
+    data.Phase = phase
+    data.ActiveVents = activeVents
+    data.TotalVents = #vents
+    data.LivingGolems = #golems
+    data.Relic = relic
+    data.RelicHealth = relicHealth
+    data.RelicMaxHealth = relicMax
+    data.StartPrompt = startPrompt
+    data.Vents = vents
+    data.Golems = golems
+    data.LastReason = reason
+    if data.LastPhase ~= phase then
+        expeditionRecord("Prehistoric Phase", phase, reason)
+        data.LastPhase = phase
+        expeditionNotify("PrehistoricPhase_" .. phase, "Prehistoric Event", phase .. ": " .. reason, 10)
+    end
+    if Config.ExpeditionAutoStartPrehistoric and not active and startPrompt and startPrompt.Enabled
+        and startPosition and now - (data.LastStartAttempt or 0) >= 8 then
+        local root = expeditionPlayerRoot()
+        local distance = root and expeditionDistance(root.Position, startPosition) or math.huge
+        if distance <= Config.ExpeditionPrehistoricStartDistance then
+            data.LastStartAttempt = now
+            local started = expeditionActivatePrompt(startPrompt, "Prehistoric Relic")
+            if started then
+                expeditionRecord("Prehistoric Event", "Relic activation", "Start prompt activated")
+                data.LastReason = "Activation prompt pressed; waiting for server state"
+            end
+        elseif not Core.Jobs["ExpeditionPrehistoricRelic"] then
+            expeditionStartMove("ExpeditionPrehistoricRelic", function()
+                local currentIsland = expeditionFindPrehistoricIsland()
+                local currentCore = currentIsland and expeditionFind(currentIsland, {"Core"}, true)
+                return currentCore and expeditionFind(currentCore, {"ActivationPrompt"}, true)
+            end, 4)
+        end
+    end
+    return data
+end
+
+local function expeditionGetPrehistoricEventReport()
+    local data = expeditionScanPrehistoricEvent()
+    local health, maximum = data.RelicHealth, data.RelicMaxHealth
+    local percent = health and maximum and maximum > 0 and math.floor(health / maximum * 100) or nil
+    local lines = {
+        "Phase: " .. tostring(data.Phase),
+        "Reason: " .. tostring(data.LastReason),
+        "Event active: " .. tostring(data.Active),
+        "Active vents: " .. tostring(data.ActiveVents) .. " / " .. tostring(data.TotalVents),
+        "Living Lava Golems: " .. tostring(data.LivingGolems),
+        "Relic health: " .. tostring(health or "Unknown") .. " / " .. tostring(maximum or "Unknown"),
+        "Relic health percent: " .. tostring(percent and (percent .. "%") or "Unknown"),
+        "Participant: " .. tostring(player:GetAttribute("PrehistoricIslandParticipant")),
+        "Dragon Egg prompt: " .. tostring(expeditionFindDragonEggPrompt(Expedition.PrehistoricIsland) ~= nil),
+        "Visible Dinosaur Bones: " .. tostring(#expeditionFindDinosaurBones()),
+        "Auto start: " .. tostring(Config.ExpeditionAutoStartPrehistoric),
+        "Auto egg: " .. tostring(Config.PrehistoricAutoEgg),
+        "Auto bones: " .. tostring(Config.PrehistoricAutoBones)
+    }
+    for _, vent in ipairs(data.Vents or {}) do
+        table.insert(lines, vent.Name .. " | Active: " .. tostring(vent.Active) .. " | " .. tostring(vent.Position))
+    end
+    return table.concat(lines, "\n")
+end
+
 local function expeditionGetLeviathanModels()
     local folder = Workspace:FindFirstChild("SeaBeasts")
     local result = {}
@@ -4634,6 +4827,7 @@ local function expeditionGetKitsuneReport()
         "Shrine: " .. tostring(Expedition.KitsuneShrine ~= nil),
         "Ember objects: " .. tostring(#Expedition.EmberParts),
         "Azure Ember inventory: " .. tostring(count),
+        "Confirmed Azure Ember pickups: " .. tostring(Expedition.Counters.EmbersConfirmed),
         "Nearest Ember: " .. tostring(nearest and nearest.Part.Name or "None"),
         "Nearest distance: " .. tostring(nearest and math.floor(nearest.Distance) or "N/A"),
         "Auto collect: " .. tostring(Config.KitsuneAutoCollect),
@@ -4651,10 +4845,17 @@ local function expeditionGetPrehistoricReport()
     return table.concat({
         "Prehistoric Island: " .. tostring(island ~= nil),
         "Participant: " .. tostring(participant),
+        "Event phase: " .. tostring(Expedition.Prehistoric.Phase),
+        "Event active: " .. tostring(Expedition.Prehistoric.Active),
+        "Active vents: " .. tostring(Expedition.Prehistoric.ActiveVents) .. " / " .. tostring(Expedition.Prehistoric.TotalVents),
+        "Living Lava Golems: " .. tostring(Expedition.Prehistoric.LivingGolems),
         "Dragon Egg prompt: " .. tostring(egg ~= nil),
         "Dinosaur Bones visible: " .. tostring(#bones),
+        "Eggs confirmed: " .. tostring(Expedition.Counters.EggsConfirmed),
+        "Bones confirmed: " .. tostring(Expedition.Counters.BonesConfirmed),
         "Auto Egg: " .. tostring(Config.PrehistoricAutoEgg),
-        "Auto Bones: " .. tostring(Config.PrehistoricAutoBones)
+        "Auto Bones: " .. tostring(Config.PrehistoricAutoBones),
+        "Auto Start: " .. tostring(Config.ExpeditionAutoStartPrehistoric)
     }, "\n")
 end
 
@@ -8338,6 +8539,7 @@ local SeaEventRuntime = {
     LastZoneReached = 0,
     LastDodge = 0,
     LastSkill = 0,
+    LastSkillByKind = {},
     LastM1 = 0,
     LastSpawnScan = 0,
     LastFarScan = 0,
@@ -8596,6 +8798,30 @@ Config.SeaEventEngineSkillKeys = {
     Sword = {"Z", "X"},
     Gun = {"Z", "X"},
     ["Blox Fruit"] = {"Z", "X", "C", "V", "F"}
+}
+Config.SeaEventEngineSkillTargets = {
+    Leviathan = true,
+    ["Sea Beast"] = true,
+    Terrorshark = true,
+    Ship = true,
+    ["Ghost Ship"] = true,
+    Shark = true,
+    Piranha = true
+}
+Config.SeaEventEngineSkillKeyEnabled = {
+    Melee = {Z = true, X = true, C = true},
+    Sword = {Z = true, X = true},
+    Gun = {Z = true, X = true},
+    ["Blox Fruit"] = {Z = true, X = true, C = true, V = true, F = true}
+}
+Config.SeaEventEngineSkillIntervalByKind = {
+    Leviathan = 1.1,
+    ["Sea Beast"] = 1.1,
+    Terrorshark = 1.2,
+    Ship = 1.35,
+    ["Ghost Ship"] = 1.35,
+    Shark = 1.25,
+    Piranha = 1.25
 }
 Config.SeaEventEngineSelectedKinds = {
     ["Sea Beast"] = true,
@@ -9389,11 +9615,21 @@ local function seaEngineTryUseSkill(target, tool, category)
     if not Config.SeaEventEngineAutoSkills then return false end
     local profile = seaEngineGetProfile(target)
     if not profile.Skill then return false end
+    local kind = seaOpNormalizeKind(target.Kind)
+    if Config.SeaEventEngineSkillTargets and Config.SeaEventEngineSkillTargets[kind] == false then return false end
     local now = seaEngineNow()
-    if now - SeaEventRuntime.LastSkill < Config.SeaEventEngineSkillInterval then return false end
+    local lastSkill = SeaEventRuntime.LastSkillByKind[kind] or 0
+    local interval = (Config.SeaEventEngineSkillIntervalByKind and Config.SeaEventEngineSkillIntervalByKind[kind])
+        or Config.SeaEventEngineSkillInterval
+    if now - lastSkill < interval then return false end
     if not tool or not seaEngineEquipWeapon(tool) then return false end
     category = category or getToolCategory(tool)
-    local keys = Config.SeaEventEngineSkillKeys[category] or {}
+    local configured = Config.SeaEventEngineSkillKeys[category] or {}
+    local enabled = Config.SeaEventEngineSkillKeyEnabled[category] or {}
+    local keys = {}
+    for _, key in ipairs(configured) do
+        if enabled[key] ~= false then table.insert(keys, key) end
+    end
     if #keys == 0 then return false end
     local cursor = (State.SkillCursor[category] or 0) % #keys + 1
     local key = keys[cursor]
@@ -9402,6 +9638,7 @@ local function seaEngineTryUseSkill(target, tool, category)
         State.SkillCursor[category] = cursor
         State.LastSkill = now
         SeaEventRuntime.LastSkill = now
+        SeaEventRuntime.LastSkillByKind[kind] = now
         SeaEventRuntime.Session.Skills += 1
         seaOpRecord("Sea Skill", tool.Name, category .. " " .. key .. " on " .. target.Model.Name)
         return true
@@ -11232,7 +11469,52 @@ local function seaEngineBuildUI()
         Suffix = " s",
         Callback = function(value) Config.SeaEventEngineSkillInterval = value end
     })
-    local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
+local function seaEngineBuildSkillPolicyUI()
+    local section = OperationsTab:AddSection("Sea Combat Skill Profiles")
+    for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha"}) do
+        section:AddToggle("SeaEngine Skill Target " .. kind, {
+            Title = "Use skills against " .. kind,
+            Description = "Allows or blocks the configured skill keys for this event type.",
+            Icon = "zap",
+            Default = true,
+            Callback = function(value) Config.SeaEventEngineSkillTargets[kind] = value == true end
+        })
+    end
+    for _, category in ipairs({"Melee", "Sword", "Gun", "Blox Fruit"}) do
+        local keys = Config.SeaEventEngineSkillKeys[category] or {}
+        for _, key in ipairs(keys) do
+            section:AddToggle("SeaEngine Skill Key " .. category .. " " .. key, {
+                Title = category .. " " .. key,
+                Description = "Enables this skill key in the sea-event rotation.",
+                Icon = "keyboard",
+                Default = true,
+                Callback = function(value) Config.SeaEventEngineSkillKeyEnabled[category][key] = value == true end
+            })
+        end
+    end
+    section:AddButton("SeaEngine Skill Policy Report", {
+        Title = "Skill policy report",
+        Description = "Shows enabled event profiles and active skill keys.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            local lines = {}
+            for kind, enabled in pairs(Config.SeaEventEngineSkillTargets) do
+                table.insert(lines, kind .. ": " .. tostring(enabled))
+            end
+            for category, keys in pairs(Config.SeaEventEngineSkillKeyEnabled) do
+                local active = {}
+                for key, enabled in pairs(keys) do if enabled then table.insert(active, key) end end
+                table.sort(active)
+                table.insert(lines, category .. ": " .. table.concat(active, ", "))
+            end
+            table.sort(lines)
+            GodLib:NotifyInfo("Sea Skill Policy", table.concat(lines, "\n"), 10)
+        end
+    })
+end
+
+local safety = OperationsTab:AddSection("Sea Event Safety and Recovery")
     safety:AddToggle("SeaEngine BoatRecovery", {
         Title = "Recover stuck boat",
         Description = "Uses a short reverse and steering pulse after no movement is detected.",
@@ -11443,6 +11725,7 @@ local function seaEngineBuildUI()
 end
 
 seaEngineBuildUI()
+seaEngineBuildSkillPolicyUI()
 
 table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     if not State.Running or not Config.SeaEventEngineEnabled then return end
@@ -12277,9 +12560,54 @@ local function expeditionBuildPrehistoricUI()
         Suffix = " studs",
         Callback = function(value) Config.PrehistoricPromptDistance = value end
     })
+    section:AddToggle("Expedition Prehistoric AutoStart", {
+        Title = "Auto start relic event",
+        Description = "Approaches the relic activation prompt and starts the event when it is in range.",
+        Icon = "play",
+        Default = false,
+        Callback = function(value)
+            Config.ExpeditionAutoStartPrehistoric = value
+            if not value then expeditionStopJob("ExpeditionPrehistoricRelic") end
+        end
+    })
+    section:AddSlider("Expedition Prehistoric StartDistance", {
+        Title = "Relic activation distance",
+        Description = "Maximum distance before the activation prompt is pressed.",
+        Icon = "radius",
+        Min = 5,
+        Max = 30,
+        Default = 14,
+        Suffix = " studs",
+        Callback = function(value) Config.ExpeditionPrehistoricStartDistance = value end
+    })
+    section:AddToggle("Expedition Loot Verification", {
+        Title = "Verify pickups in inventory",
+        Description = "Counts Azure Ember, Dragon Egg and Dinosaur Bones only after the inventory count increases.",
+        Icon = "shield-check",
+        Default = true,
+        Callback = function(value) Config.ExpeditionVerifyLoot = value end
+    })
+    section:AddButton("Expedition Prehistoric Event Report", {
+        Title = "Prehistoric event phases",
+        Description = "Shows relic state, live vents, Lava Golems and the current event phase.",
+        Icon = "activity",
+        ButtonTitle = "Phases",
+        Callback = function()
+            GodLib:NotifyInfo("Prehistoric Event", expeditionGetPrehistoricEventReport(), 10)
+        end
+    })
+    section:AddButton("Expedition Loot Audit Report", {
+        Title = "Inventory pickup verification",
+        Description = "Shows confirmed, pending and unconfirmed material pickups.",
+        Icon = "package-check",
+        ButtonTitle = "Audit",
+        Callback = function()
+            GodLib:NotifyInfo("Loot Verification", expeditionGetLootAuditReport(), 10)
+        end
+    })
     section:AddButton("Expedition Prehistoric Report", {
         Title = "Prehistoric status report",
-        Description = "Shows island, participant attribute, egg prompt and bones.",
+        Description = "Shows island, participant attribute, egg prompt, bones and event phases.",
         Icon = "file-text",
         ButtonTitle = "Report",
         Callback = function()
