@@ -9221,6 +9221,7 @@ local SeaEventRuntime = {
     LastSkillByKind = {},
     LastSkillByKey = {},
     LastSkillByCategory = {},
+    SkillCooldowns = {},
     SkillFailures = 0,
     LastSkillFailure = "None",
     SkillHistory = {},
@@ -9493,6 +9494,7 @@ Config.SeaEventEngineCircleSpeed = 0.8
 Config.SeaEventEngineScanInterval = 0.75
 Config.SeaEventEngineCombatInterval = 0.18
 Config.SeaEventEngineSkillInterval = 1.35
+Config.SeaEventEngineSkillDefaultCooldown = 2
 Config.SeaEventEngineSkillKeyCooldown = 0.8
 Config.SeaEventEngineSkillCategoryCooldown = 0.3
 Config.SeaEventEngineM1Interval = 0.28
@@ -10352,6 +10354,69 @@ local function seaEngineCanAttack(target)
     return true
 end
 
+local function seaEngineGetSkillCooldownBar(toolName, key)
+    local gui = player:FindFirstChildOfClass("PlayerGui")
+    local main = gui and gui:FindFirstChild("Main")
+    local skills = main and main:FindFirstChild("Skills")
+    local weapon = skills and skills:FindFirstChild(toolName)
+    local skill = weapon and weapon:FindFirstChild(key)
+    local cooldown = skill and skill:FindFirstChild("Cooldown")
+    if cooldown and cooldown:IsA("GuiObject") then
+        return cooldown.AbsoluteSize.X <= 0
+    end
+    return nil
+end
+
+local function seaEngineGetSkillMemory(toolName, key)
+    SeaEventRuntime.SkillCooldowns[toolName] = SeaEventRuntime.SkillCooldowns[toolName] or {}
+    local memory = SeaEventRuntime.SkillCooldowns[toolName][key]
+    if not memory then
+        memory = {LastCast = nil, CoolStart = nil, Learned = nil, Attempts = 0}
+        SeaEventRuntime.SkillCooldowns[toolName][key] = memory
+    end
+    return memory
+end
+
+local function seaEngineUpdateSkillCooldowns()
+    local now = seaEngineNow()
+    for toolName, keys in pairs(SeaEventRuntime.SkillCooldowns) do
+        for key, memory in pairs(keys) do
+            local ready = seaEngineGetSkillCooldownBar(toolName, key)
+            if ready == false then
+                memory.CoolStart = memory.CoolStart or now
+            elseif ready == true and memory.CoolStart then
+                memory.Learned = math.clamp(now - memory.CoolStart, 0.1, 30)
+                memory.CoolStart = nil
+                memory.LastCast = nil
+            end
+        end
+    end
+end
+
+local function seaEngineSkillReady(toolName, key)
+    local tool = Core:GetTool(toolName)
+    local disabled = false
+    pcall(function() disabled = tool and tool:GetAttribute("DisabledSkill" .. key) == true end)
+    if disabled then return false end
+    local ready = seaEngineGetSkillCooldownBar(toolName, key)
+    if ready == false then return false end
+    local character = player.Character
+    local held = character and character:FindFirstChild(toolName)
+    if held and ready ~= nil then return ready end
+    local memory = seaEngineGetSkillMemory(toolName, key)
+    if memory.LastCast then
+        return seaEngineNow() - memory.LastCast >= (memory.Learned or Config.SeaEventEngineSkillDefaultCooldown)
+    end
+    return true
+end
+
+local function seaEngineRecordSkillCast(toolName, key)
+    local memory = seaEngineGetSkillMemory(toolName, key)
+    memory.LastCast = seaEngineNow()
+    memory.CoolStart = nil
+    memory.Attempts += 1
+end
+
 local function seaEngineTryUseSkill(target, tool, category)
     if not Config.SeaEventEngineAutoSkills then return false end
     local profile = seaEngineGetProfile(target)
@@ -10372,37 +10437,44 @@ local function seaEngineTryUseSkill(target, tool, category)
         if enabled[key] ~= false then table.insert(keys, key) end
     end
     if #keys == 0 then return false end
-    local cursor = (State.SkillCursor[category] or 0) % #keys + 1
-    local key = keys[cursor]
-    local keyId = category .. ":" .. key
+    seaEngineUpdateSkillCooldowns()
+    local startCursor = (State.SkillCursor[category] or 0) % #keys + 1
     local keyCooldown = tonumber(Config.SeaEventEngineSkillKeyCooldown) or 0.8
     local categoryCooldown = tonumber(Config.SeaEventEngineSkillCategoryCooldown) or 0.3
-    if now - (SeaEventRuntime.LastSkillByKey[keyId] or 0) < keyCooldown then return false end
     if now - (SeaEventRuntime.LastSkillByCategory[category] or 0) < categoryCooldown then return false end
-    local ok, reason = Core:ActivateSeaEventSkill(key)
-    if ok then
-        State.SkillCursor[category] = cursor
-        State.LastSkill = now
-        SeaEventRuntime.LastSkill = now
-        SeaEventRuntime.LastSkillByKind[kind] = now
-        SeaEventRuntime.LastSkillByKey[keyId] = now
-        SeaEventRuntime.LastSkillByCategory[category] = now
-        SeaEventRuntime.Session.Skills += 1
-        SeaEventRuntime.LastSkillFailure = "None"
-        table.insert(SeaEventRuntime.SkillHistory, {
-            Time = now,
-            Kind = kind,
-            Category = category,
-            Key = key,
-            Tool = tool.Name,
-            Target = target.Model.Name
-        })
-        while #SeaEventRuntime.SkillHistory > 40 do table.remove(SeaEventRuntime.SkillHistory, 1) end
-        seaOpRecord("Sea Skill", tool.Name, category .. " " .. key .. " on " .. target.Model.Name)
-        return true
+    for offset = 0, #keys - 1 do
+        local cursor = (startCursor + offset - 1) % #keys + 1
+        local key = keys[cursor]
+        local keyId = category .. ":" .. key
+        if now - (SeaEventRuntime.LastSkillByKey[keyId] or 0) >= keyCooldown
+            and seaEngineSkillReady(tool.Name, key) then
+            local ok, reason = Core:ActivateSeaEventSkill(key)
+            if ok then
+                State.SkillCursor[category] = cursor
+                State.LastSkill = now
+                SeaEventRuntime.LastSkill = now
+                SeaEventRuntime.LastSkillByKind[kind] = now
+                SeaEventRuntime.LastSkillByKey[keyId] = now
+                SeaEventRuntime.LastSkillByCategory[category] = now
+                seaEngineRecordSkillCast(tool.Name, key)
+                SeaEventRuntime.Session.Skills += 1
+                SeaEventRuntime.LastSkillFailure = "None"
+                table.insert(SeaEventRuntime.SkillHistory, {
+                    Time = now,
+                    Kind = kind,
+                    Category = category,
+                    Key = key,
+                    Tool = tool.Name,
+                    Target = target.Model.Name
+                })
+                while #SeaEventRuntime.SkillHistory > 40 do table.remove(SeaEventRuntime.SkillHistory, 1) end
+                seaOpRecord("Sea Skill", tool.Name, category .. " " .. key .. " on " .. target.Model.Name)
+                return true
+            end
+            SeaEventRuntime.SkillFailures += 1
+            SeaEventRuntime.LastSkillFailure = tostring(reason or "Input failed") .. " (" .. category .. " " .. key .. ")"
+        end
     end
-    SeaEventRuntime.SkillFailures += 1
-    SeaEventRuntime.LastSkillFailure = tostring(reason or "Input failed") .. " (" .. category .. " " .. key .. ")"
     return false
 end
 
@@ -11945,9 +12017,13 @@ local function seaEngineRunPrehistoricVent(target, job)
             if fired then action = tool.Name .. " M1" end
         end
     end
-    if not fired and key then
+    if not fired and key and Config.SeaEventEngineSkillTargets["Volcano Vent"] ~= false
+        and seaEngineSkillReady(tool.Name, key) then
         fired = Core:ActivateSeaEventSkill(key)
-        if fired then action = category .. " " .. key end
+        if fired then
+            action = category .. " " .. key
+            seaEngineRecordSkillCast(tool.Name, key)
+        end
     end
     task.wait(0.65)
     if camera and originalCamera and Workspace.CurrentCamera == camera then
@@ -12408,6 +12484,16 @@ local function seaEngineBuildUI()
         Icon = "orbit",
         Default = true,
         Callback = function(value) Config.SeaEventEngineCircleWhenIdle = value end
+    })
+    main:AddSlider("SeaEngine SkillDefaultCooldown", {
+        Title = "Fallback skill cooldown",
+        Description = "Used when the game does not expose a readable cooldown bar for a weapon skill.",
+        Icon = "timer",
+        Min = 0.5,
+        Max = 6,
+        Default = 2,
+        Suffix = " s",
+        Callback = function(value) Config.SeaEventEngineSkillDefaultCooldown = value end
     })
     main:AddToggle("SeaEngine KeepBoatMoving", {
         Title = "Keep boat travelling during combat",
