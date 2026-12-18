@@ -11645,8 +11645,7 @@ local function seaEngineUpdateBoat(job)
         return true
     end
     local activeTarget = SeaEventRuntime.CurrentTarget
-    if Config.SeaEventEngineKeepBoatMoving and activeTarget and activeTarget.Model and activeTarget.Model.Parent
-        and Config.SeaEventEngineAutoCombat then
+    if activeTarget and activeTarget.Model and activeTarget.Model.Parent and Config.SeaEventEngineAutoCombat then
         return true
     end
     if Config.SeaEventEngineAutoBoard and humanoid and status.Seat and humanoid.SeatPart ~= status.Seat then
@@ -11959,6 +11958,11 @@ local function seaEngineRunAutomation(job)
         seaEngineSetCurrentTarget(target, "Sea Event Engine target selection")
         seaEngineSetState("Selecting Target", target.Kind .. " / " .. target.Model.Name)
         if (target.Kind == "Ship" or target.Kind == "Ghost Ship") and Config.SeaEventEngineFleeShipRaids then
+            local _, humanoid = seaEnginePlayer()
+            if humanoid and boatStatus.Seat and humanoid.SeatPart ~= boatStatus.Seat then
+                seaEngineBoardBoat(boatStatus.Model, job)
+                return
+            end
             local destination = seaEngineGetShipFleeDestination(boatStatus, target)
             if destination then
                 if not SeaEventRuntime.FledShipModels[target.Model] then
