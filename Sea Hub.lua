@@ -3478,6 +3478,7 @@ Config.ExpeditionVerifyLoot = true
 Config.ExpeditionLootVerifyTimeout = 10
 Config.ExpeditionAutoStartPrehistoric = false
 Config.ExpeditionAutoSearchPrehistoric = false
+Config.ExpeditionAutoSearchKitsune = false
 Config.ExpeditionPrehistoricStartDistance = 14
 Config.ExpeditionPrehistoricScanInterval = 0.75
 Config.PrehistoricRelicMin = 90
@@ -3704,6 +3705,13 @@ end
 local function expeditionFindKitsuneIsland()
     return expeditionFindMapObject({"KitsuneIsland", "Kitsune Island"})
         or expeditionLocation("Kitsune Island")
+end
+
+local function expeditionIsKitsuneIslandLoaded()
+    local map = Workspace:FindFirstChild("Map")
+    return (map and (map:FindFirstChild("KitsuneIsland") or map:FindFirstChild("Kitsune Island")))
+        or Workspace:FindFirstChild("KitsuneIsland")
+        or Workspace:FindFirstChild("Kitsune Island")
 end
 
 local function expeditionFindKitsuneShrine(island)
@@ -5268,6 +5276,7 @@ local function expeditionStopAll()
     Config.PrehistoricGolemContainment = false
     Config.ExpeditionAutoStartPrehistoric = false
     Config.ExpeditionAutoSearchPrehistoric = false
+    Config.ExpeditionAutoSearchKitsune = false
     if Expedition.PreviousSeaZone then
         Config.SeaEventEngineZone = Expedition.PreviousSeaZone
         Expedition.PreviousSeaZone = nil
@@ -11968,9 +11977,12 @@ local function seaEngineRunAutomation(job)
     local boatReady = seaEngineUpdateBoat(job)
     if not boatReady then return end
     local boatStatus = seaEngineGetBoatStatus()
-    if Config.ExpeditionAutoSearchPrehistoric and not expeditionIsPrehistoricIslandLoaded() then
+    local searchingPrehistoric = Config.ExpeditionAutoSearchPrehistoric and not expeditionIsPrehistoricIslandLoaded()
+    local searchingKitsune = Config.ExpeditionAutoSearchKitsune and not expeditionIsKitsuneIslandLoaded()
+    if searchingPrehistoric or searchingKitsune then
         Config.SeaEventEngineZone = "Level 6"
-        seaEngineSetState("Sailing to Zone", "Searching for Prehistoric Island in Sea Danger 6")
+        local destinationName = searchingPrehistoric and "Prehistoric Island" or "Kitsune Island"
+        seaEngineSetState("Sailing to Zone", "Searching for " .. destinationName .. " in Sea Danger 6")
         seaEngineNavigateZone(boatStatus, nil, job)
         return
     end
@@ -13814,6 +13826,26 @@ local function expeditionBuildPrehistoricUI()
         Default = "Cursed Dual Katana",
         Callback = function(value) Config.PrehistoricGolemWeaponName = value end
     })
+    section:AddToggle("Expedition Kitsune AutoSearch", {
+        Title = "Search for Kitsune Island by boat",
+        Description = "Sets the Sea Event Engine route to Level 6 and searches until Kitsune Island is streamed. Requires Sea Event Engine autopilot and boat access.",
+        Icon = "ship",
+        Default = false,
+        Callback = function(value)
+            if value then
+                Expedition.PreviousSeaZone = Expedition.PreviousSeaZone or Config.SeaEventEngineZone
+                Config.ExpeditionAutoSearchPrehistoric = false
+                Config.ExpeditionAutoSearchKitsune = true
+                Config.SeaEventEngineZone = "Level 6"
+            else
+                Config.ExpeditionAutoSearchKitsune = false
+                if not Config.ExpeditionAutoSearchPrehistoric and Expedition.PreviousSeaZone then
+                    Config.SeaEventEngineZone = Expedition.PreviousSeaZone
+                    Expedition.PreviousSeaZone = nil
+                end
+            end
+        end
+    })
     section:AddToggle("Expedition Prehistoric AutoSearch", {
         Title = "Search for Prehistoric Island by boat",
         Description = "Sets the Sea Event Engine route to Level 6 and searches until the island is streamed. Requires Sea Event Engine autopilot and boat access.",
@@ -13822,11 +13854,12 @@ local function expeditionBuildPrehistoricUI()
         Callback = function(value)
             if value then
                 Expedition.PreviousSeaZone = Expedition.PreviousSeaZone or Config.SeaEventEngineZone
+                Config.ExpeditionAutoSearchKitsune = false
                 Config.ExpeditionAutoSearchPrehistoric = true
                 Config.SeaEventEngineZone = "Level 6"
             else
                 Config.ExpeditionAutoSearchPrehistoric = false
-                if Expedition.PreviousSeaZone then
+                if not Config.ExpeditionAutoSearchKitsune and Expedition.PreviousSeaZone then
                     Config.SeaEventEngineZone = Expedition.PreviousSeaZone
                     Expedition.PreviousSeaZone = nil
                 end
