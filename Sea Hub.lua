@@ -9402,6 +9402,8 @@ Config.SeaEventEngineTargetLock = true
 Config.SeaEventEngineUseFarScan = true
 Config.SeaEventEngineUseSpawnPoints = true
 Config.SeaEventEngineCircleWhenIdle = true
+Config.SeaEventEngineKeepBoatMoving = true
+Config.SeaEventEngineCombatOrbitRadius = 1100
 Config.SeaEventEngineFleeShipRaids = true
 Config.SeaEventEngineFleeDistance = 1500
 Config.SeaEventEngineRespectSelectedKinds = true
@@ -10606,6 +10608,8 @@ local function seaEngineGetSessionReport()
         "Zone changes: " .. tostring(session.ZoneChanges),
         "Combat pauses: " .. tostring(session.CombatPauses),
         "Ship raid evasions: " .. tostring(session.ShipFlees or 0),
+        "Boat orbit enabled: " .. tostring(Config.SeaEventEngineKeepBoatMoving),
+        "Last combat boat orbit: " .. tostring(SeaEventRuntime.LastCombatBoatOrbit or "None"),
         "Last event: " .. tostring(session.LastEvent)
     }
     for kind, count in pairs(SeaEventRuntime.EventCounts) do
@@ -11640,6 +11644,11 @@ local function seaEngineUpdateBoat(job)
         end
         return true
     end
+    local activeTarget = SeaEventRuntime.CurrentTarget
+    if Config.SeaEventEngineKeepBoatMoving and activeTarget and activeTarget.Model and activeTarget.Model.Parent
+        and Config.SeaEventEngineAutoCombat then
+        return true
+    end
     if Config.SeaEventEngineAutoBoard and humanoid and status.Seat and humanoid.SeatPart ~= status.Seat then
         seaEngineSetState("Boarding Boat", status.Name)
         seaEngineBoardBoat(status.Model, job)
@@ -11713,6 +11722,31 @@ local function seaEngineCircleZone(boatStatus, job)
     if not point then return false end
     SeaEventRuntime.CurrentDestination = point
     return seaEngineDriveToward(point, boatStatus, job)
+end
+
+local function seaEngineReleaseSeatForCombat()
+    local _, humanoid = seaEnginePlayer()
+    if not humanoid or not humanoid.SeatPart then return true end
+    local seat = humanoid.SeatPart
+    pcall(function() humanoid.Sit = false end)
+    task.wait(0.12)
+    if humanoid.SeatPart == seat then
+        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        task.wait(0.12)
+    end
+    return humanoid.SeatPart == nil
+end
+
+local function seaEngineCircleTarget(boatStatus, job, target)
+    if not Config.SeaEventEngineKeepBoatMoving or not boatStatus or not boatStatus.Seat or not target then return false end
+    if not seaEngineReleaseSeatForCombat() then return false end
+    SeaEventRuntime.CurrentCircleCenter = target.Position
+    local point = seaEngineGetCirclePoint(target.Position, Config.SeaEventEngineCombatOrbitRadius)
+    if not point then return false end
+    SeaEventRuntime.CurrentDestination = point
+    local moved = seaEngineDriveToward(point, boatStatus, job)
+    if moved then SeaEventRuntime.LastCombatBoatOrbit = seaEngineNow() end
+    return moved
 end
 
 local function seaEngineGetShipFleeDestination(boatStatus, target)
@@ -11950,11 +11984,19 @@ local function seaEngineRunAutomation(job)
         end
         if target.Kind == "Sea Beast" and Config.SeaEventEnginePauseWhenSubmerged and seaOpIsSubmerged(target) then
             seaEngineSetState("Attacking Sea Beast", "Waiting for Sea Beast to resurface")
-            seaEngineStopBoat(boatStatus.Model)
+            if Config.SeaEventEngineKeepBoatMoving then
+                seaEngineCircleTarget(boatStatus, job, target)
+            else
+                seaEngineStopBoat(boatStatus.Model)
+            end
             return
         end
         seaEngineSetState("Engaging Target", target.Model.Name)
-        if boatStatus.Seat then seaEngineStopBoat(boatStatus.Model) end
+        if Config.SeaEventEngineKeepBoatMoving then
+            seaEngineCircleTarget(boatStatus, job, target)
+        elseif boatStatus.Seat then
+            seaEngineStopBoat(boatStatus.Model)
+        end
         seaEngineCombatStep(target)
         return
     end
@@ -12252,6 +12294,23 @@ local function seaEngineBuildUI()
         Icon = "orbit",
         Default = true,
         Callback = function(value) Config.SeaEventEngineCircleWhenIdle = value end
+    })
+    main:AddToggle("SeaEngine KeepBoatMoving", {
+        Title = "Keep boat travelling during combat",
+        Description = "Releases the seat and keeps the boat orbiting the active target while the character fights.",
+        Icon = "route",
+        Default = true,
+        Callback = function(value) Config.SeaEventEngineKeepBoatMoving = value end
+    })
+    main:AddSlider("SeaEngine CombatOrbitRadius", {
+        Title = "Combat boat orbit radius",
+        Description = "Distance the boat maintains around the current sea-event target.",
+        Icon = "orbit",
+        Min = 400,
+        Max = 3000,
+        Default = 1100,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaEventEngineCombatOrbitRadius = value end
     })
     main:AddToggle("SeaEngine FleeShips", {
         Title = "Avoid ship raids",
