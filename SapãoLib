@@ -470,67 +470,208 @@ function SapaoLib:CreateWindow(options)
         return {Instance = holder, GetValue = function() return value end, SetValue = setValue}
     end
 
-    function window:CreateDropdown(tab, name, optionsList, default, callback)
+    local function makeDropdown(tab, name, optionsList, defaultValue, callback, multi, playerMode)
         local parent = type(tab) == "table" and tab.Content or self.Tabs[tab].Content
-        local optionsArray = optionsList or {}
-        local index = 1
-        for i, item in ipairs(optionsArray) do
-            if item == default then index = i break end
+        local holder = Instance.new("Frame")
+        holder.Name = tostring(name):gsub("%W", "") .. "Dropdown"
+        holder.Size = UDim2.new(1, -5, 0, 45)
+        holder.BackgroundColor3 = colors.Black
+        holder.BackgroundTransparency = 0.2
+        holder.BorderSizePixel = 0
+        holder.ClipsDescendants = false
+        holder.ZIndex = 40
+        holder.Parent = parent
+        corner(holder, 7)
+        stroke(holder, colors.Green, 0.88, 1)
+
+        local label = Instance.new("TextLabel")
+        label.BackgroundTransparency = 1
+        label.Position = UDim2.fromOffset(10, 2)
+        label.Size = UDim2.new(1, -20, 0, 15)
+        label.Font = Enum.Font.GothamMedium
+        label.Text = tostring(name)
+        label.TextColor3 = colors.TextGray
+        label.TextSize = 9
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.ZIndex = 41
+        label.Parent = holder
+
+        local selector = Instance.new("TextButton")
+        selector.Name = "Selector"
+        selector.Position = UDim2.fromOffset(7, 19)
+        selector.Size = UDim2.new(1, -14, 0, 23)
+        selector.BackgroundColor3 = colors.DarkGray
+        selector.BorderSizePixel = 0
+        selector.AutoButtonColor = false
+        selector.Text = ""
+        selector.ZIndex = 42
+        selector.Parent = holder
+        corner(selector, 5)
+
+        local selectedText = Instance.new("TextLabel")
+        selectedText.BackgroundTransparency = 1
+        selectedText.Position = UDim2.fromOffset(8, 0)
+        selectedText.Size = UDim2.new(1, -28, 1, 0)
+        selectedText.Font = Enum.Font.GothamMedium
+        selectedText.TextColor3 = colors.White
+        selectedText.TextSize = 9
+        selectedText.TextXAlignment = Enum.TextXAlignment.Left
+        selectedText.TextTruncate = Enum.TextTruncate.AtEnd
+        selectedText.ZIndex = 43
+        selectedText.Parent = selector
+
+        local arrow = Instance.new("TextLabel")
+        arrow.BackgroundTransparency = 1
+        arrow.Position = UDim2.new(1, -23, 0, 0)
+        arrow.Size = UDim2.fromOffset(18, 23)
+        arrow.Font = Enum.Font.GothamBold
+        arrow.Text = "v"
+        arrow.TextColor3 = colors.Green
+        arrow.TextSize = 10
+        arrow.ZIndex = 43
+        arrow.Parent = selector
+
+        local list = Instance.new("ScrollingFrame")
+        list.Name = "Options"
+        list.Position = UDim2.fromOffset(7, 46)
+        list.Size = UDim2.new(1, -14, 0, 0)
+        list.BackgroundColor3 = colors.Black
+        list.BackgroundTransparency = 0.02
+        list.BorderSizePixel = 0
+        list.ScrollBarThickness = 2
+        list.ScrollBarImageColor3 = colors.Green
+        list.CanvasSize = UDim2.new()
+        list.Visible = false
+        list.ClipsDescendants = true
+        list.ZIndex = 60
+        list.Parent = holder
+        corner(list, 6)
+        stroke(list, colors.Green, 0.55, 1)
+
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 3)
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = list
+
+        local opened = false
+        local selected = {}
+        if multi then
+            if type(defaultValue) == "table" then
+                for _, value in ipairs(defaultValue) do selected[value] = true end
+            end
+        elseif defaultValue ~= nil then
+            selected[defaultValue] = true
         end
-        local button = self:CreateButton({Content = parent}, tostring(name) .. " : " .. tostring(optionsArray[index] or "None"))
-        local function update(fire)
-            if #optionsArray == 0 then return end
-            button.Text = tostring(name) .. " : " .. tostring(optionsArray[index])
-            if fire and callback then callback(optionsArray[index]) end
+
+        local function getOptions()
+            if playerMode then
+                local players = {}
+                for _, player in ipairs(Players:GetPlayers()) do
+                    if player ~= Players.LocalPlayer then table.insert(players, player) end
+                end
+                return players
+            end
+            return optionsList or {}
         end
-        button.Activated:Connect(function()
-            if #optionsArray == 0 then return end
-            index = index % #optionsArray + 1
-            update(true)
+
+        local function displayValue(value)
+            if playerMode then return value and (value.DisplayName or value.Name) or "Select player" end
+            return tostring(value)
+        end
+
+        local function updateSelectedText()
+            if multi then
+                local values = {}
+                for _, option in ipairs(getOptions()) do
+                    if selected[option] then table.insert(values, displayValue(option)) end
+                end
+                selectedText.Text = #values > 0 and table.concat(values, ", ") or "Select options"
+            else
+                local current
+                for value in pairs(selected) do current = value break end
+                selectedText.Text = current and displayValue(current) or (playerMode and "Select player" or "Select option")
+            end
+        end
+
+        local function closeList()
+            opened = false
+            arrow.Text = "v"
+            tween(list, 0.14, {Size = UDim2.new(1, -14, 0, 0)})
+            tween(holder, 0.14, {Size = UDim2.new(1, -5, 0, 45)})
+            task.delay(0.15, function()
+                if not opened then list.Visible = false end
+            end)
+        end
+
+        local function openList()
+            for _, child in ipairs(list:GetChildren()) do
+                if child:IsA("TextButton") then child:Destroy() end
+            end
+            local options = getOptions()
+            local height = math.clamp(#options * 27 + 6, 32, 135)
+            list.CanvasSize = UDim2.fromOffset(0, #options * 27 + 4)
+
+            for index, option in ipairs(options) do
+                local optionButton = Instance.new("TextButton")
+                optionButton.Name = "Option_" .. index
+                optionButton.Size = UDim2.new(1, -4, 0, 24)
+                optionButton.BackgroundColor3 = selected[option] and colors.GreenDark or colors.DarkGray
+                optionButton.BackgroundTransparency = 0.1
+                optionButton.BorderSizePixel = 0
+                optionButton.AutoButtonColor = false
+                optionButton.Text = displayValue(option)
+                optionButton.TextColor3 = colors.White
+                optionButton.Font = Enum.Font.GothamMedium
+                optionButton.TextSize = 9
+                optionButton.TextTruncate = Enum.TextTruncate.AtEnd
+                optionButton.ZIndex = 61
+                optionButton.Parent = list
+                corner(optionButton, 4)
+
+                optionButton.Activated:Connect(function()
+                    if multi then
+                        selected[option] = not selected[option]
+                        optionButton.BackgroundColor3 = selected[option] and colors.GreenDark or colors.DarkGray
+                        updateSelectedText()
+                        local values = {}
+                        for _, item in ipairs(getOptions()) do
+                            if selected[item] then table.insert(values, item) end
+                        end
+                        if callback then callback(values) end
+                    else
+                        selected = {[option] = true}
+                        updateSelectedText()
+                        if callback then callback(option) end
+                        closeList()
+                    end
+                end)
+            end
+
+            opened = true
+            list.Visible = true
+            arrow.Text = "^"
+            tween(holder, 0.14, {Size = UDim2.new(1, -5, 0, 51 + height)})
+            tween(list, 0.14, {Size = UDim2.new(1, -14, 0, height)})
+        end
+
+        selector.Activated:Connect(function()
+            if opened then closeList() else openList() end
         end)
-        return button
+
+        updateSelectedText()
+        return holder
+    end
+
+    function window:CreateDropdown(tab, name, optionsList, defaultValue, callback)
+        return makeDropdown(tab, name, optionsList, defaultValue, callback, false, false)
     end
 
     function window:CreatePlayerDropdown(tab, name, callback)
-        local parent = type(tab) == "table" and tab.Content or self.Tabs[tab].Content
-        local button = self:CreateButton({Content = parent}, tostring(name) .. " : None")
-        local selected = nil
-        button.Activated:Connect(function()
-            local list = {}
-            for _, player in ipairs(Players:GetPlayers()) do
-                if player ~= Players.LocalPlayer then table.insert(list, player) end
-            end
-            if #list == 0 then
-                selected = nil
-            else
-                local current = table.find(list, selected) or 0
-                selected = list[current % #list + 1]
-            end
-            button.Text = tostring(name) .. " : " .. (selected and selected.DisplayName or "None")
-            if callback then callback(selected) end
-        end)
-        return button
+        return makeDropdown(tab, name, nil, nil, callback, false, true)
     end
 
-    function window:CreateMultiDropdown(tab, name, optionsList, callback)
-        local parent = type(tab) == "table" and tab.Content or self.Tabs[tab].Content
-        local selected = {}
-        local index = 0
-        local button = self:CreateButton({Content = parent}, tostring(name) .. " : None")
-        button.Activated:Connect(function()
-            local optionsArray = optionsList or {}
-            if #optionsArray == 0 then return end
-            index = index % #optionsArray + 1
-            local item = optionsArray[index]
-            selected[item] = not selected[item]
-            local names = {}
-            for _, option in ipairs(optionsArray) do
-                if selected[option] then table.insert(names, option) end
-            end
-            button.Text = tostring(name) .. " : " .. (#names > 0 and table.concat(names, ", ") or "None")
-            if callback then callback(names) end
-        end)
-        return button
+    function window:CreateMultiDropdown(tab, name, optionsList, defaultValues, callback)
+        return makeDropdown(tab, name, optionsList, defaultValues, callback, true, false)
     end
 
     return window
