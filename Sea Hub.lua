@@ -6606,7 +6606,7 @@ end
 function SeaNavigation:BeginAvoidance(memory, obstacle)
     if not memory or not obstacle then return false end
     local now = self:Now()
-    if now - (memory.LastObstacleAt or 0) < self.Settings.RouteObstacleAvoidanceCooldown then
+    if now - (memory.LastObstacleAt or 0) < self.Settings.RouteAvoidanceCooldown then
         return false
     end
     memory.LastObstacleAt = now
@@ -8712,8 +8712,13 @@ local function seaEngineUpdateTarget(target)
     return true
 end
 
-local function seaEngineMoveToCombatPosition(target, job)
-    local destination, focus, extra = seaEngineGetCombatPosition(target)
+local function seaEngineMoveToCombatPosition(target, job, destinationOverride)
+    local destination, focus, extra
+    if typeof(destinationOverride) == "Vector3" then
+        destination = destinationOverride
+    else
+        destination, focus, extra = seaEngineGetCombatPosition(target)
+    end
     if not destination then return false end
     SeaEventRuntime.CurrentCombatPoint = destination
     local _, humanoid, root = seaEnginePlayer()
@@ -8853,7 +8858,8 @@ function SeaEventPhaseDirector:Now()
 end
 
 function SeaEventPhaseDirector:GetProfile(kind)
-    return self.Profiles[kind] or self.Profiles[seaOpNormalizeKind(kind)] or self.Profiles.Shark
+    local normalized = kind and seaOpNormalizeKind(kind) or nil
+    return self.Profiles[kind] or (normalized and self.Profiles[normalized]) or self.Profiles.Shark
 end
 
 function SeaEventPhaseDirector:GetMemory(model)
@@ -9309,8 +9315,12 @@ local function seaEngineCombatStep(target)
     local playerPosition = seaEnginePlayerPosition()
     local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
     if not playerPosition or not focus then return false end
-    local phase = SeaEventPhaseDirector:Update(target)
-    local stand, phaseFocus = SeaEventPhaseDirector:GetFocus(target, playerPosition)
+    local phase
+    local stand, phaseFocus
+    if SeaEventPhaseDirector.Enabled then
+        phase = SeaEventPhaseDirector:Update(target)
+        stand, phaseFocus = SeaEventPhaseDirector:GetFocus(target, playerPosition)
+    end
     if phase and phase.Phase == "Waiting Surface" then
         SeaEventRuntime.CurrentSubstate = "Sea Beast submerged; waiting for surface"
         return false
@@ -9325,9 +9335,9 @@ local function seaEngineCombatStep(target)
     end
     local actualFocus = phaseFocus and typeof(phaseFocus) == "Vector3" and phaseFocus or focus.Position
     local targetDistance = seaEngineDistance(playerPosition, actualFocus)
-    if targetDistance > range or SeaEventPhaseDirector:ShouldReposition(target, playerPosition) then
+    if targetDistance > range then
         if stand then
-            seaEngineMoveToCombatPosition(target)
+            seaEngineMoveToCombatPosition(target, nil, stand)
             SeaEventRuntime.CurrentCombatPoint = stand
         else
             seaEngineMoveToCombatPosition(target)
@@ -9337,10 +9347,10 @@ local function seaEngineCombatStep(target)
     if not SeaEventPhaseDirector:CanAttack(target) then return false end
     local skill = false
     local m1 = false
-    if SeaEventPhaseDirector:CanUseSkill(target) then
+    if not SeaEventPhaseDirector.Enabled or SeaEventPhaseDirector:CanUseSkill(target) then
         skill = seaEngineTryUseSkill(target, tool, category)
     end
-    if SeaEventPhaseDirector:CanUseM1(target) then
+    if not SeaEventPhaseDirector.Enabled or SeaEventPhaseDirector:CanUseM1(target) then
         m1 = seaEngineTryM1(target, tool)
     end
     if skill or m1 then
