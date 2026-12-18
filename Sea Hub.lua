@@ -704,6 +704,71 @@ function Core:FindFarSeaEvent(origin, maxDistance)
     return nearest
 end
 
+function Core:GetAvailableBoatNames()
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local boatInfoModule = modules and modules:FindFirstChild("BoatInfo")
+    if not boatInfoModule then return {} end
+    local ok, info = pcall(require, boatInfoModule)
+    if not ok or type(info) ~= "table" or type(info.getForDealer) ~= "function" then return {} end
+    local team = player.Team and player.Team.Name == "Pirates" and "Pirate" or "Marine"
+    local okList, keys = pcall(info.getForDealer, team)
+    if not okList or type(keys) ~= "table" then return {} end
+    local names, seen = {}, {}
+    for _, key in ipairs(keys) do
+        local item = info.List and info.List[key]
+        local name = item and item.DisplayName
+        if type(name) == "string" and not seen[name] then
+            seen[name] = true
+            table.insert(names, name)
+        end
+    end
+    table.sort(names)
+    return names
+end
+
+function Core:GetBoatHealth(boat)
+    local value = boat and boat:FindFirstChild("Humanoid")
+    if value and value:IsA("NumberValue") then return value.Value end
+    local health = boat and boat:FindFirstChild("Health")
+    if health and (health:IsA("NumberValue") or health:IsA("IntValue")) then return health.Value end
+    return nil
+end
+
+function Core:GetSeaDangerLevel()
+    local attribute = player:GetAttribute("DangerLevel")
+    local raw = tonumber(attribute) or 0
+    local util = ReplicatedStorage:FindFirstChild("Util")
+    local dangerModule = util and util:FindFirstChild("GetDangerLevel")
+    if dangerModule then
+        local ok, fn = pcall(require, dangerModule)
+        if ok and type(fn) == "function" then
+            local success, data = pcall(fn, raw)
+            if success and type(data) == "table" and tonumber(data.level) then
+                return math.max(0, tonumber(data.level) - 1), raw
+            end
+        end
+    end
+    return math.max(0, raw), raw
+end
+
+function Core:GetSeaEventTargetSnapshot(target)
+    if not target or not target.Model or not target.Model.Parent then return nil end
+    local position = self:GetSeaEventSpot(target.Model)
+    if not position then return nil end
+    local _, _, root = self:GetCharacter()
+    if not root then return nil end
+    local health = self:GetSeaEventHealth(target.Model)
+    if health and health <= 0 then return nil end
+    return {
+        Model = target.Model,
+        Kind = target.Kind,
+        Position = position,
+        Distance = (position - root.Position).Magnitude,
+        Health = health,
+        Root = self:GetSeaEventRoot(target.Model)
+    }
+end
+
 
 Core.SeaEvent.BoatRefusalReasons = {
     [0] = "Not Enough Beli",
@@ -962,6 +1027,9 @@ local Config = {
     AutoAttack = false,
     Weapon = "Melee",
     Range = 180,
+    BoatDisplayName = "PirateBasic",
+    AutoEquip = true,
+    AttackInterval = 0.28,
     LeviathanAlert = true,
     KitsuneAlert = true,
     ScanRate = 0.6
@@ -1112,40 +1180,109 @@ local function scanWorld()
     end
 end
 
+local function getToolCategory(tool)
+    if not tool then return nil end
+    local category = tool:GetAttribute("WeaponType") or tool:GetAttribute("ToolType")
+    if type(category) == "string" then
+        local normalized = string.lower(category)
+        if normalized:find("fruit", 1, true) then return "Blox Fruit" end
+        if normalized:find("gun", 1, true) then return "Gun" end
+        if normalized:find("sword", 1, true) then return "Sword" end
+        if normalized:find("melee", 1, true) then return "Melee" end
+    end
+    local tip = string.lower(tool.ToolTip or "")
+    if tip:find("gun", 1, true) then return "Gun" end
+    if tip:find("sword", 1, true) then return "Sword" end
+    if tip:find("fruit", 1, true) then return "Blox Fruit" end
+    return "Melee"
+end
+
 local function findWeapon()
     local character = player.Character
     local backpack = player:FindFirstChildOfClass("Backpack")
-    for _, container in ipairs({character, backpack}) do
+    local containers = {character, backpack}
+    local fallback
+    for _, container in ipairs(containers) do
         if container then
             for _, tool in ipairs(container:GetChildren()) do
                 if tool:IsA("Tool") then
-                    local weaponType = tool:GetAttribute("WeaponType")
-                    if Config.Weapon == "Any"
-                        or weaponType == Config.Weapon
-                        or (Config.Weapon == "Melee" and not weaponType) then
-                        return tool
+                    local category = getToolCategory(tool)
+                    if Config.Weapon == "Any" or category == Config.Weapon then
+                        if tool.Parent == character then return tool end
+                        fallback = fallback or tool
                     end
                 end
             end
         end
     end
-    return nil
+    return fallback
+end
+
+local function getCurrentTarget()
+    local target = State.Target
+    if not target then return nil end
+    local snapshot = Core:GetSeaEventTargetSnapshot(target)
+    if not snapshot then return nil end
+    return snapshot
 end
 
 local function attackTarget()
-    local target = State.Target
-    if not Config.AutoAttack or not target or not target.Model.Parent then return end
-    if target.Distance > Config.Range or os.clock() - State.LastAttack < 0.22 then return end
-    State.LastAttack = os.clock()
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not humanoid then return end
+    if not Config.AutoAttack then return end
+    local target = getCurrentTarget()
+    if not target then return end
+    if target.Distance > Config.Range or os.clock() - State.LastAttack < Config.AttackInterval then return end
+    if Core:GetSeaEventDodgeState() then return end
+
+    local character, humanoid = Core:GetCharacter()
+    if not character or not humanoid then return end
     local tool = findWeapon()
-    if not tool then return end
+    if not tool then
+        if not State.MissingWeaponNotice then
+            State.MissingWeaponNotice = true
+            GodLib:NotifyInfo("Sea Combat", "Nenhuma ferramenta da categoria selecionada está no inventário.", 5)
+        end
+        return
+    end
+    State.MissingWeaponNotice = nil
+
     if tool.Parent ~= character then
-        pcall(function() humanoid:EquipTool(tool) end)
+        if Config.AutoEquip then
+            pcall(function() humanoid:EquipTool(tool) end)
+        end
+        return
+    end
+
+    State.LastAttack = os.clock()
+    local ok, err = pcall(function() tool:Activate() end)
+    if not ok then warn("[Sea Hub] Tool activation: " .. tostring(err)) end
+end
+
+local function refreshBoatStatus()
+    local boat = Core:FindPlayerBoat()
+    local seat = boat and Core:GetBoatSeat(boat)
+    local health = Core:GetBoatHealth(boat)
+    State.Boat = boat
+    State.BoatSeat = seat
+    State.BoatHealth = health
+    return boat, seat, health
+end
+
+local function buySelectedBoat()
+    local boatKey = Core:GetBoatKey(Config.BoatDisplayName)
+    if not boatKey then
+        GodLib:NotifyInfo("Boat", "Não foi possível localizar a chave desse barco para sua equipe.", 5)
+        return
+    end
+    local response, code = Core:BuyBoat(boatKey)
+    if response == nil and code == nil then
+        GodLib:NotifyInfo("Boat", "A compra não retornou confirmação. Verifique Beli e permissões.", 5)
+        return
+    end
+    local refusal = Core:GetSeaEventBoatRefusal(code)
+    if refusal then
+        GodLib:NotifyInfo("Boat", "Compra recusada: " .. refusal, 5)
     else
-        pcall(function() tool:Activate() end)
+        GodLib:NotifyInfo("Boat", "Solicitação de compra enviada: " .. Config.BoatDisplayName, 5)
     end
 end
 
@@ -1178,6 +1315,38 @@ for _, eventName in ipairs({"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranh
     })
 end
 
+SeaTab:AddSection("Boat Control")
+local boatNames = Core:GetAvailableBoatNames()
+if #boatNames == 0 then boatNames = {"Sloop"} end
+Config.BoatDisplayName = boatNames[1]
+SeaTab:AddDropdown("Sea Event Boat", {
+    Title = "Barco para eventos",
+    Description = "Seleciona o modelo usado na compra manual.",
+    Icon = "ship",
+    Values = boatNames,
+    Default = Config.BoatDisplayName,
+    Callback = function(value) Config.BoatDisplayName = value end
+})
+SeaTab:AddButton("Buy Sea Event Boat", {
+    Title = "Comprar barco selecionado",
+    Description = "Envia uma solicitação de compra pelo sistema oficial do jogo.",
+    Icon = "shopping-cart",
+    ButtonTitle = "Comprar",
+    Callback = buySelectedBoat
+})
+local boatStatus = SeaTab:AddLabel("Barco: verificando...")
+SeaTab:AddButton("Refresh Boat Status", {
+    Title = "Atualizar barco",
+    Description = "Verifica barco próprio, assento e vida disponível.",
+    Icon = "refresh-cw",
+    ButtonTitle = "Atualizar",
+    Callback = function()
+        local boat, seat, health = refreshBoatStatus()
+        boatStatus.Text = boat and string.format("Barco: %s | Assento: %s | HP: %s", boat.Name,
+            seat and "OK" or "Não encontrado", health and tostring(math.floor(health)) or "N/D") or "Barco: não encontrado"
+    end
+})
+
 SeaTab:AddSection("Sea Event Scanner")
 local status = SeaTab:AddLabel("Scanner inicializando...")
 SeaTab:AddToggle("Sea Event ESP", {
@@ -1201,6 +1370,13 @@ SeaTab:AddToggle("Auto Sea Attack", {
     Default = false,
     Callback = function(value) Config.AutoAttack = value end
 })
+SeaTab:AddToggle("Sea Auto Equip", {
+    Title = "Equipar automaticamente",
+    Description = "Equipa a ferramenta selecionada antes de atacar.",
+    Icon = "hand",
+    Default = true,
+    Callback = function(value) Config.AutoEquip = value end
+})
 SeaTab:AddDropdown("Sea Weapon", {
     Title = "Tipo de arma",
     Description = "Categoria da ferramenta usada no ataque.",
@@ -1218,6 +1394,16 @@ SeaTab:AddSlider("Sea Attack Range", {
     Default = 180,
     Suffix = " studs",
     Callback = function(value) Config.Range = value end
+})
+SeaTab:AddSlider("Sea Attack Interval", {
+    Title = "Intervalo entre ataques",
+    Description = "Controla a frequência de ativação da ferramenta.",
+    Icon = "timer",
+    Min = 0.15,
+    Max = 1.5,
+    Default = 0.28,
+    Suffix = " s",
+    Callback = function(value) Config.AttackInterval = value end
 })
 SeaTab:AddButton("Refresh Sea Scan", {
     Title = "Atualizar scanner",
@@ -1321,6 +1507,12 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     end
     local ok, err = pcall(attackTarget)
     if not ok then warn("[Sea Hub] Attack: " .. tostring(err)) end
+    if boatStatus and os.clock() - (State.LastBoatRefresh or 0) >= 2 then
+        State.LastBoatRefresh = os.clock()
+        local boat, seat, health = refreshBoatStatus()
+        boatStatus.Text = boat and string.format("Barco: %s | Assento: %s | HP: %s", boat.Name,
+            seat and "OK" or "Não encontrado", health and tostring(math.floor(health)) or "N/D") or "Barco: não encontrado"
+    end
 end))
 
 GodLib:NotifySuccess("Sea Hub", "Carregado com GodLib " .. tostring(GodLib:GetVersion()), 5)
