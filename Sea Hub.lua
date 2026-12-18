@@ -519,8 +519,12 @@ end
 function Core:SeaEventKind(model, isSeaBeast)
     if not model or not model:IsA("Model") then return nil end
     if isSeaBeast then return "Sea Beast" end
-    if model.Name:find("Ship") then return "Ship" end
-    if model.Name:find("Leviathan") then return "Leviathan" end
+    local lowerName = string.lower(model.Name)
+    if string.find(lowerName, "ghost", 1, true) or string.find(lowerName, "haunted", 1, true)
+        or string.find(lowerName, "ship", 1, true) then
+        return "Ship"
+    end
+    if string.find(lowerName, "leviathan", 1, true) then return "Leviathan" end
     return self.SeaEvent.MobKinds[model.Name]
 end
 
@@ -639,6 +643,65 @@ end
 
 function Core:GetSeaZonePosition(zoneName)
     return self.SeaEvent.Zones[zoneName or self.SeaEvent.CurrentZone]
+end
+
+function Core:IsGhostShip(model)
+    if not model then return false end
+    local name = string.lower(model.Name)
+    return string.find(name, "ghost", 1, true) ~= nil
+        or string.find(name, "haunted", 1, true) ~= nil
+end
+
+function Core:GetSeaEventSpot(model)
+    if not model or not model.Parent then return nil end
+    local kind = self:SeaEventKind(model, model.Parent.Name == "SeaBeasts")
+    if not kind then return nil end
+
+    if kind == "Ship" then
+        local engine = model:FindFirstChild("Engine")
+        local health = self:GetSeaEventHealth(model)
+        if engine and engine:IsA("BasePart") and (health == nil or health > 0) then
+            return engine.Position
+        end
+    end
+
+    local root = self:GetSeaEventRoot(model)
+    if root then
+        local health = self:GetSeaEventHealth(model)
+        if health == nil or health > 0 then
+            return root.Position
+        end
+    end
+    return nil
+end
+
+function Core:FindFarSeaEvent(origin, maxDistance)
+    if typeof(origin) ~= "Vector3" then return nil end
+    local limit = maxDistance or 6000
+    local nearest, nearestDistance
+    local function inspect(folderName)
+        local folder = Workspace:FindFirstChild(folderName)
+        if not folder then return end
+        for _, model in ipairs(folder:GetChildren()) do
+            local isBeast = folderName == "SeaBeasts"
+            local kind = self:SeaEventKind(model, isBeast)
+            if kind and self:IsSeaEventSelected(kind) then
+                local spot = self:GetSeaEventSpot(model)
+                if spot then
+                    local distance = (spot - origin).Magnitude
+                    if distance <= limit and (not nearestDistance or distance < nearestDistance) then
+                        nearest = {Model = model, Root = self:GetSeaEventRoot(model), Kind = kind,
+                            Health = self:GetSeaEventHealth(model), Distance = distance,
+                            Position = spot, Folder = folderName}
+                        nearestDistance = distance
+                    end
+                end
+            end
+        end
+    end
+    inspect("Enemies")
+    inspect("SeaBeasts")
+    return nearest
 end
 
 
