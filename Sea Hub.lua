@@ -728,7 +728,8 @@ end
 
 function Core:GetBoatHealth(boat)
     local value = boat and boat:FindFirstChild("Humanoid")
-    if value and value:IsA("NumberValue") then return value.Value end
+    if value and value:IsA("Humanoid") then return value.Health end
+    if value and (value:IsA("NumberValue") or value:IsA("IntValue")) then return value.Value end
     local health = boat and boat:FindFirstChild("Health")
     if health and (health:IsA("NumberValue") or health:IsA("IntValue")) then return health.Value end
     return nil
@@ -1344,6 +1345,40 @@ SeaTab:AddButton("Refresh Boat Status", {
         local boat, seat, health = refreshBoatStatus()
         boatStatus.Text = boat and string.format("Barco: %s | Assento: %s | HP: %s", boat.Name,
             seat and "OK" or "Não encontrado", health and tostring(math.floor(health)) or "N/D") or "Barco: não encontrado"
+    end
+})
+SeaTab:AddButton("Board Sea Event Boat", {
+    Title = "Entrar no meu barco",
+    Description = "Aproxima-se e tenta sentar no assento do seu barco atual.",
+    Icon = "anchor",
+    ButtonTitle = "Entrar",
+    Callback = function()
+        local boat = Core:FindPlayerBoat()
+        if not boat then
+            GodLib:NotifyInfo("Boat", "Nenhum barco próprio foi encontrado.", 5)
+            return
+        end
+        Core:StartJob("SeaBoatBoarding", function(job)
+            local success = Core:SitInBoat(boat, job)
+            if success then
+                GodLib:NotifySuccess("Boat", "Você entrou no barco.", 4)
+            else
+                GodLib:NotifyInfo("Boat", "Não foi possível entrar no barco.", 5)
+            end
+        end)
+    end
+})
+SeaTab:AddButton("Leave Sea Event Boat", {
+    Title = "Sair do barco",
+    Description = "Libera o assento atual.",
+    Icon = "log-out",
+    ButtonTitle = "Sair",
+    Callback = function()
+        local _, humanoid = Core:GetCharacter()
+        if humanoid and humanoid.SeatPart then
+            humanoid.Sit = false
+            GodLib:NotifyInfo("Boat", "Saindo do assento.", 3)
+        end
     end
 })
 
