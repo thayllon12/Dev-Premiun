@@ -2595,13 +2595,16 @@ end
 local function intelTryDodge()
     if not Config.SeaEventDodge then return false end
     if not Core:GetSeaEventDodgeState() then return false end
+    if Core.Jobs["SeaIntelDodge"] then return true end
     local direction = intelGetDodgeVector()
     if not direction then return false end
     local character = player.Character
     local root = character and character:FindFirstChild("HumanoidRootPart")
     if not root then return false end
     local destination = root.Position + direction * Config.SeaCombatDodgeDistance
-    Core:MoveTo(destination, Config.SeaCombatDodgeDuration)
+    Core:StartJob("SeaIntelDodge", function(job)
+        Core:MoveTo(destination, job, "Sea threat dodge", 12)
+    end)
     intelPushDiagnostic("Dodge", "Threat avoidance movement", destination)
     return true
 end
