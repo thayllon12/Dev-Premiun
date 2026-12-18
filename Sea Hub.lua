@@ -1,5 +1,10 @@
-local _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _G
-local _SEA_HUB_ENV = setmetatable({}, {__index = _SEA_HUB_BACKING})
+local _SEA_HUB_FALLBACK = _G
+local _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _SEA_HUB_FALLBACK
+local _SEA_HUB_ENV = setmetatable({}, {__index = function(_, key)
+    local value = _SEA_HUB_BACKING[key]
+    if value ~= nil then return value end
+    return _SEA_HUB_FALLBACK[key]
+end})
 if type(setfenv) ~= "function" then
     error("[SeaHub] Este executor não oferece setfenv; não é possível inicializar o ambiente isolado.")
 end
