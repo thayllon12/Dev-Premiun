@@ -1142,7 +1142,7 @@ local function validateGodLibAPI()
     end
 
     local tabs = {SeaTab, LeviathanTab, KitsuneTab, ExpeditionTab, OperationsTab, SettingsTab}
-    local requiredTabMethods = {"AddTab", "AddSection", "AddParagraph", "AddLabel", "AddButton", "AddToggle", "AddSlider", "AddDropdown"}
+    local requiredTabMethods = {"AddSection", "AddParagraph", "AddLabel", "AddButton", "AddToggle", "AddSlider", "AddDropdown"}
     for _, tab in ipairs(tabs) do
         for _, methodName in ipairs(requiredTabMethods) do
             assert(type(tab[methodName]) == "function", "GodLib incompatível: " .. tostring(tab._name) .. "." .. methodName .. " ausente")
