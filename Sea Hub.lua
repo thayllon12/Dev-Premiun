@@ -838,6 +838,21 @@ function Core:GetSeaDangerLevel()
     return math.max(0, raw), raw
 end
 
+
+function Core:ActivateSeaEventSkill(key)
+    local keyCode = Enum.KeyCode[key]
+    if not keyCode then return false, "Invalid skill key" end
+    local ok, input = pcall(function()
+        return game:GetService("VirtualInputManager")
+    end)
+    if not ok or not input then return false, "VirtualInputManager unavailable" end
+    local pressed = pcall(function() input:SendKeyEvent(true, keyCode, false, game) end)
+    if not pressed then return false, "Skill input blocked" end
+    task.wait(0.07)
+    pcall(function() input:SendKeyEvent(false, keyCode, false, game) end)
+    return true
+end
+
 function Core:GetSeaEventTargetSnapshot(target)
     if not target or not target.Model or not target.Model.Parent then return nil end
     local position = self:GetSeaEventSpot(target.Model)
@@ -1121,6 +1136,8 @@ local Config = {
     KitsuneAlert = true,
     ScanRate = 0.6,
     AutoBuyBoat = false,
+    AutoSkills = false,
+    SkillInterval = 1.35,
     PilotStopDistance = 280
 }
 local State = {
@@ -1134,7 +1151,10 @@ local State = {
     Alerts = {},
     PilotEnabled = false,
     PilotStatus = nil,
-    PilotTarget = nil
+    PilotTarget = nil,
+    SkillCursor = {},
+    LastSkill = 0,
+    BoatCriticalSince = nil
 }
 
 local SeaNames = {
@@ -1349,6 +1369,33 @@ local function attackTarget()
     if not ok then warn("[Sea Hub] Tool activation: " .. tostring(err)) end
 end
 
+
+local function useSeaEventSkill(target)
+    if not Config.AutoSkills or not target or not target.Model or not target.Model.Parent then return end
+    if Core:GetSeaEventDodgeState() then return end
+    if os.clock() - State.LastSkill < Config.SkillInterval then return end
+    local weapon = findWeapon()
+    if not weapon then return end
+    local category = getToolCategory(weapon)
+    if Config.Weapon ~= "Any" then category = Config.Weapon end
+    local keys = Core:GetSeaEventSkillKeys(category)
+    if #keys == 0 then return end
+    local cursor = (State.SkillCursor[category] or 0) % #keys + 1
+    local key = keys[cursor]
+    State.SkillCursor[category] = cursor
+    local character, humanoid = Core:GetCharacter()
+    if not character or not humanoid then return end
+    if weapon.Parent ~= character then
+        if Config.AutoEquip then pcall(function() humanoid:EquipTool(weapon) end) end
+        return
+    end
+    local ok = Core:ActivateSeaEventSkill(key)
+    if ok then
+        State.LastSkill = os.clock()
+        Core:Log("Sea skill activated: " .. category .. " / " .. key)
+    end
+end
+
 local function refreshBoatStatus()
     local boat = Core:FindPlayerBoat()
     local seat = boat and Core:GetBoatSeat(boat)
@@ -1384,6 +1431,7 @@ local function startSeaEventPilot()
         while Core:IsActive(job) and State.PilotEnabled do
             local boat = Core:FindPlayerBoat()
             if not boat then
+                State.BoatCriticalSince = nil
                 Core:StopBoat(State.Boat)
                 updatePilotStatus("Waiting for your boat")
                 if Config.AutoBuyBoat and os.clock() - boatRequestAt >= 15 then
@@ -1411,6 +1459,23 @@ local function startSeaEventPilot()
                     Core:SitInBoat(boat, job)
                     Core:Wait(job, 0.5)
                 else
+                    local boatHealth = Core:GetBoatHealth(boat)
+                    if boatHealth ~= nil and boatHealth <= 0 then
+                        Core:StopBoat(boat)
+                        State.BoatCriticalSince = State.BoatCriticalSince or os.clock()
+                        updatePilotStatus("Boat destroyed; waiting for removal")
+                        if os.clock() - State.BoatCriticalSince >= 8 and Config.AutoBuyBoat and os.clock() - boatRequestAt >= 15 then
+                            boatRequestAt = os.clock()
+                            local key = Core:GetBoatKey(Config.BoatDisplayName)
+                            if key then
+                                local response, code = Core:BuyBoat(key)
+                                local refusal = Core:GetSeaEventBoatRefusal(code)
+                                updatePilotStatus(refusal and ("Replacement denied: " .. refusal) or (response and "Replacement requested" or "Replacement not confirmed"))
+                            end
+                        end
+                        Core:Wait(job, 1)
+                    else
+                    State.BoatCriticalSince = nil
                     local boatRoot = Core:GetBoatRoot(boat)
                     if not boatRoot then
                         updatePilotStatus("Boat root not found")
@@ -1420,6 +1485,7 @@ local function startSeaEventPilot()
                             lastTargetScan = os.clock()
                             target = getPilotTarget(boatRoot.Position)
                             State.PilotTarget = target
+                            State.Target = target
                         end
                         local destination
                         local stopDistance = Config.PilotStopDistance
@@ -1429,6 +1495,7 @@ local function startSeaEventPilot()
                         else
                             target = nil
                             State.PilotTarget = nil
+                            State.Target = nil
                             local zone = Core.SeaEvent.Zones[Core.SeaEvent.CurrentZone] or Core.SeaEvent.Zones["Level 6"]
                             if Core.SeaEvent.CircleWhileWaiting then
                                 local radius = math.clamp(Core.SeaEvent.CircleRadius, 150, 3000)
@@ -1442,7 +1509,16 @@ local function startSeaEventPilot()
                             end
                         end
                         if destination then
-                            local ok, message = Core:DriveBoatStep(boat, destination, stopDistance, driveMemory)
+                            local ok, message
+                            if target and (destination - boatRoot.Position).Magnitude <= stopDistance then
+                                Core:StopBoat(boat)
+                                ok, message = true, "Target in engagement range"
+                                State.Target = target
+                                useSeaEventSkill(target)
+                                attackTarget()
+                            else
+                                ok, message = Core:DriveBoatStep(boat, destination, stopDistance, driveMemory)
+                            end
                             if not ok then updatePilotStatus(message or "Navigation unavailable")
                             elseif target then
                                 local targetRoot = Core:GetSeaEventRoot(target.Model)
@@ -1455,6 +1531,7 @@ local function startSeaEventPilot()
                             updatePilotStatus("Waiting for target position")
                         end
                         if not Core:Wait(job, 0.18) then break end
+                    end
                     end
                 end
             end
@@ -1573,6 +1650,23 @@ SeaTab:AddSlider("Sea Event Circle Radius", {
     Default = 800,
     Suffix = " studs",
     Callback = function(value) Core.SeaEvent.CircleRadius = value end
+})
+SeaTab:AddToggle("Sea Event Auto Skills", {
+    Title = "Auto Sea Skills",
+    Description = "Alterna as habilidades da categoria de arma selecionada enquanto um alvo está ao alcance.",
+    Icon = "zap",
+    Default = false,
+    Callback = function(value) Config.AutoSkills = value end
+})
+SeaTab:AddSlider("Sea Event Skill Interval", {
+    Title = "Intervalo das habilidades",
+    Description = "Tempo mínimo entre ativações automáticas de habilidades.",
+    Icon = "timer",
+    Min = 0.6,
+    Max = 4,
+    Default = 1.35,
+    Suffix = " s",
+    Callback = function(value) Config.SkillInterval = value end
 })
 SeaTab:AddToggle("Sea Event Autopilot", {
     Title = "Auto Sea Event",
