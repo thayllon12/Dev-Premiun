@@ -6012,6 +6012,1207 @@ local function seaOpManualRefresh()
 end
 
 
+
+local SeaNavigation = {
+    Version = "1.0.0",
+    Active = true,
+    Token = 0,
+    Connections = {},
+    BoatMemory = setmetatable({}, {__mode = "k"}),
+    Settings = {
+        Smooth = true,
+        Flat = true,
+        CruiseHeight = 35,
+        MaxCruiseHeight = 700,
+        Speed = 90,
+        MaxSpeed = 90,
+        LiftEnabled = true,
+        ObstacleEnabled = true,
+        OrbitEnabled = true,
+        RecoveryEnabled = true,
+        CollisionOptimization = true,
+        SeatRetry = true,
+        Timeout = 300,
+        ArrivalDistance = 200,
+        StuckDistance = 5,
+        StuckSeconds = 5,
+        ReboardTimeout = 2,
+        LiftSteps = {0, 450, 800, 1200},
+        LiftInterval = 0.15,
+        RaycastHeight = {4, 30, 70},
+        RaycastLength = 260,
+        ReverseThrottle = -0.55,
+        ForwardThrottle = 1,
+        SteeringGain = 2.2,
+        MinimumSteer = 0.08,
+        MaximumSteer = 1,
+        VerticalSpeed = 90,
+        MaximumVerticalDelta = 200,
+        BoatCollisionRefresh = 2,
+        CharacterCollisionRefresh = 0.15,
+        StatusInterval = 1,
+        ProgressInterval = 0.5,
+        RecoveryCooldown = 8,
+        OrbitTurnGain = 0.8,
+        OrbitMinimumTurn = 0.05,
+        OrbitMaximumTurn = 0.7,
+        OwnershipCheck = true,
+        ForceVelocityReset = true,
+        RestoreCollisions = true,
+        RequireSeatWeld = true,
+        RequireAliveCharacter = true,
+        RequireBoatParent = true,
+        IgnoreWater = true,
+        RespectCanCollide = true,
+        RaycastRetries = 3,
+        RouteSmoothing = true,
+        RouteSmoothingFactor = 0.22,
+        RouteWaypointDistance = 180,
+        RouteReplanDistance = 90,
+        RouteMaxDeviation = 900,
+        RouteMinimumDistance = 20,
+        RouteMaximumDistance = 1000000,
+        RouteSafetyMargin = 80,
+        RouteHeightMargin = 45,
+        RouteMaxSlope = 0.75,
+        RouteAvoidanceSide = 1,
+        RouteAvoidanceDuration = 1.5,
+        RouteAvoidanceCooldown = 0.3,
+        RouteReverseDuration = 1.4,
+        RouteReverseCooldown = 2,
+        RouteProgressGrace = 2,
+        RouteProgressSamples = 4,
+        RouteProgressMinimum = 3,
+        RouteArrivalSamples = 2,
+        RouteTargetSamples = 3,
+        RouteMaximumTurn = 0.95,
+        RouteTurnDeadzone = 0.04,
+        RouteThrottleDeadzone = 0.12,
+        RouteThrottleSlowAngle = 1.9,
+        RouteThrottleReverseAngle = 2.45,
+        RouteObstacleSlowdown = 0.35,
+        RouteObstacleReverse = -0.2,
+        RouteObstacleSteer = 0.85,
+        RouteObstacleClearance = 120,
+        RouteObstacleVerticalClearance = 18,
+        RouteObstacleRetry = 0.25,
+        RouteObstacleMemory = 2.5,
+        RouteObstacleMaxMemory = 6,
+        RouteBoatLiftMaximum = 1200,
+        RouteBoatLiftMinimum = 0,
+        RouteBoatLiftStep = 450,
+        RouteBoatLiftCooldown = 15,
+        RouteSeatRetryInterval = 0.2,
+        RouteSeatRetryCount = 3,
+        RouteSeatWeldGrace = 2,
+        RouteCharacterOffset = 2.5,
+        RouteCharacterApproachHeight = 20,
+        RouteCharacterFarDistance = 2000,
+        RouteCharacterNearDistance = 12,
+        RouteCharacterFlyHeight = 30,
+        RouteCharacterDealerHeight = 30,
+        RouteCharacterBoatHeight = 3,
+        RouteCharacterFarBoatHeight = 20,
+        RouteCharacterTeleportThreshold = 3000,
+        RouteCharacterTeleportDistance = 1500,
+        RouteCharacterMoveTolerance = 8,
+        RouteCharacterMoveTimeout = 30,
+        RouteHealthMinimum = 0,
+        RouteHealthMaximum = 100,
+        RouteHealthWarning = 0.2,
+        RouteHealthCritical = 0.08,
+        RouteHealthStop = true,
+        RouteNetworkOwnerDistance = 2000,
+        RouteNetworkOwnerRetry = 1,
+        RouteNetworkOwnerGrace = 3,
+        RouteCleanupRetry = 3,
+        RouteCleanupDelay = 0.1,
+        RouteCleanupTimeout = 2,
+        RouteHeartbeatInterval = 0.05,
+        RouteWaitInterval = 0.1,
+        RouteYieldInterval = 0.2,
+        RouteStatusHistory = 30,
+        RoutePositionHistory = 12,
+        RouteEventHistory = 50,
+        RouteMaximumRetries = 5,
+        RouteErrorCooldown = 2,
+        RouteWarnCooldown = 5,
+        RouteDebug = false
+    },
+    Telemetry = {
+        State = "Idle",
+        Substate = "None",
+        Destination = nil,
+        CurrentPosition = nil,
+        Distance = 0,
+        Speed = 0,
+        VerticalSpeed = 0,
+        Lift = 0,
+        Orbiting = false,
+        Obstacle = false,
+        Stuck = false,
+        Recovery = "None",
+        LastError = nil,
+        LastUpdated = 0,
+        StartedAt = 0,
+        FinishedAt = 0,
+        TotalDistance = 0,
+        TotalRecoveries = 0,
+        TotalReboards = 0,
+        TotalObstacles = 0,
+        TotalRouteChanges = 0,
+        TotalArrivals = 0,
+        TotalTimeouts = 0,
+        TotalCancellations = 0,
+        TotalErrors = 0,
+        LastArrival = 0,
+        LastObstacle = 0,
+        LastRecovery = 0,
+        LastReboard = 0,
+        LastProgress = 0,
+        LastStatus = 0,
+        LastTarget = nil,
+        LastBoat = nil,
+        LastBoatHealth = nil,
+        LastBoatHealthPercent = nil,
+        LastSeat = nil,
+        LastSeatWeld = false,
+        LastOwner = false,
+        LastReason = "Not started"
+    },
+    History = {},
+    RouteProfiles = {
+        SeaEvent = {Arrival = 200, Height = 35, Speed = 90, Smooth = true, Flat = true, Orbit = false},
+        Leviathan = {Arrival = 250, Height = 15, Speed = 90, Smooth = true, Flat = true, Orbit = false},
+        SeaBeast = {Arrival = 180, Height = 30, Speed = 80, Smooth = true, Flat = true, Orbit = false},
+        Ship = {Arrival = 150, Height = 40, Speed = 85, Smooth = true, Flat = true, Orbit = false},
+        Patrol = {Arrival = 90, Height = 30, Speed = 65, Smooth = true, Flat = true, Orbit = true},
+        EndlessSea = {Arrival = 300, Height = 0, Speed = 90, Smooth = true, Flat = true, Orbit = false},
+        Dealer = {Arrival = 12, Height = 30, Speed = 70, Smooth = false, Flat = true, Orbit = false},
+        Recovery = {Arrival = 40, Height = 25, Speed = 45, Smooth = true, Flat = true, Orbit = false}
+    },
+    ObstacleProfiles = {
+        Default = {Distance = 260, Height = {4, 30, 70}, Clearance = 120, Slowdown = 0.35},
+        Island = {Distance = 320, Height = {4, 30, 70}, Clearance = 180, Slowdown = 0.25},
+        Ship = {Distance = 220, Height = {4, 20, 45}, Clearance = 100, Slowdown = 0.4},
+        SeaBeast = {Distance = 160, Height = {4, 18, 35}, Clearance = 80, Slowdown = 0.5},
+        Leviathan = {Distance = 300, Height = {4, 30, 70}, Clearance = 150, Slowdown = 0.3},
+        Patrol = {Distance = 180, Height = {4, 25, 55}, Clearance = 90, Slowdown = 0.4}
+    },
+    StateTransitions = {
+        Idle = {"Preparing", "Stopped", "Error"},
+        Preparing = {"Boarding", "Navigating", "Stopped", "Error"},
+        Boarding = {"Navigating", "Reboarding", "Stopped", "Error"},
+        Navigating = {"Avoiding", "Lifting", "Recovering", "Arrived", "Stopped", "Timeout", "Error"},
+        Avoiding = {"Navigating", "Recovering", "Stopped", "Error"},
+        Lifting = {"Navigating", "Recovering", "Stopped", "Error"},
+        Recovering = {"Reboarding", "Navigating", "Stopped", "Error"},
+        Reboarding = {"Navigating", "Recovering", "Stopped", "Error"},
+        Arrived = {"Preparing", "Stopped", "Idle"},
+        Timeout = {"Preparing", "Stopped", "Idle"},
+        Stopped = {"Preparing", "Idle"},
+        Error = {"Preparing", "Stopped", "Idle"}
+    }
+}
+
+function SeaNavigation:Now()
+    return os.clock()
+end
+
+function SeaNavigation:Log(message)
+    if self.Settings.RouteDebug then
+        Core:Log("[SeaNavigation] " .. tostring(message))
+    end
+end
+
+function SeaNavigation:Record(kind, detail)
+    local item = {
+        Time = os.time(),
+        Clock = self:Now(),
+        Kind = tostring(kind or "Info"),
+        Detail = tostring(detail or "")
+    }
+    table.insert(self.History, item)
+    while #self.History > self.Settings.RouteEventHistory do
+        table.remove(self.History, 1)
+    end
+    self.Telemetry.LastReason = item.Detail
+    return item
+end
+
+function SeaNavigation:SetState(state, detail)
+    local previous = self.Telemetry.State
+    if previous ~= state then
+        local allowed = self.StateTransitions[previous]
+        local valid = not allowed
+        if allowed then
+            for _, candidate in ipairs(allowed) do
+                if candidate == state then
+                    valid = true
+                    break
+                end
+            end
+        end
+        if not valid then
+            self:Log("Transition accepted as recovery: " .. tostring(previous) .. " -> " .. tostring(state))
+        end
+        self.Telemetry.State = state
+        self:Record("State", tostring(previous) .. " -> " .. tostring(state) .. " / " .. tostring(detail or ""))
+    end
+    self.Telemetry.Substate = tostring(detail or "None")
+    self.Telemetry.LastUpdated = self:Now()
+    return true
+end
+
+function SeaNavigation:Clamp(value, minimum, maximum)
+    return math.max(minimum, math.min(maximum, value))
+end
+
+function SeaNavigation:Flat(vector)
+    if typeof(vector) ~= "Vector3" then return nil end
+    return Vector3.new(vector.X, 0, vector.Z)
+end
+
+function SeaNavigation:Distance(a, b)
+    if typeof(a) ~= "Vector3" or typeof(b) ~= "Vector3" then
+        return math.huge
+    end
+    return (self:Flat(a) - self:Flat(b)).Magnitude
+end
+
+function SeaNavigation:Unit(vector, fallback)
+    if typeof(vector) ~= "Vector3" then
+        return fallback or Vector3.new(0, 0, -1)
+    end
+    local flat = self:Flat(vector)
+    if flat.Magnitude < 0.001 then
+        return fallback or Vector3.new(0, 0, -1)
+    end
+    return flat.Unit
+end
+
+function SeaNavigation:IsAlive(instance)
+    return instance ~= nil and instance.Parent ~= nil
+end
+
+function SeaNavigation:GetCharacter()
+    local character, humanoid, root = Core:GetCharacter()
+    if not character or not humanoid or not root then return nil end
+    return character, humanoid, root
+end
+
+function SeaNavigation:GetSeat(boat)
+    if not self:IsAlive(boat) then return nil end
+    return Core:GetBoatSeat(boat)
+end
+
+function SeaNavigation:GetRoot(boat)
+    if not self:IsAlive(boat) then return nil end
+    return Core:GetBoatRoot(boat)
+end
+
+function SeaNavigation:GetBoatMemory(boat)
+    if not boat then return {} end
+    local memory = self.BoatMemory[boat]
+    if not memory then
+        memory = {
+            StartedAt = self:Now(),
+            LastPosition = nil,
+            LastProgressAt = self:Now(),
+            LastDistance = math.huge,
+            LastDestination = nil,
+            LastDestinationAt = 0,
+            LastObstacleAt = 0,
+            LastObstaclePosition = nil,
+            ObstacleSide = 1,
+            ObstacleUntil = 0,
+            LastLiftAt = 0,
+            LiftIndex = 1,
+            Lift = 0,
+            LastRecoveryAt = 0,
+            RecoveryUntil = 0,
+            RecoverySide = 1,
+            LastReboardAt = 0,
+            ReboardAttempts = 0,
+            ArrivalSamples = 0,
+            ProgressSamples = {},
+            PositionSamples = {},
+            CollisionParts = {},
+            CharacterCollisionParts = {},
+            Seat = nil,
+            Boat = boat,
+            LastSpeed = 0,
+            LastVerticalSpeed = 0,
+            LastError = nil,
+            LastStatus = "Created",
+            LastStatusAt = 0,
+            LastTarget = nil,
+            OrbitAngle = nil,
+            OrbitCenter = nil,
+            OrbitRadius = nil,
+            OrbitLastUpdate = 0,
+            OrbitDirection = 1,
+            LastRaycast = nil,
+            LastRaycastAt = 0,
+            LastHealth = nil,
+            LastHealthAt = 0,
+            LastOwnerCheck = 0,
+            HasOwnership = false,
+            HasSeatWeld = false,
+            IsRunning = false,
+            IsStopped = false,
+            Token = 0
+        }
+        self.BoatMemory[boat] = memory
+    end
+    return memory
+end
+
+function SeaNavigation:GetHealth(boat)
+    local health = Core:GetBoatHealth(boat)
+    if not health then return nil, nil end
+    local maximum
+    local humanoid = boat and boat:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        maximum = humanoid.MaxHealth
+    end
+    if not maximum or maximum <= 0 then
+        local maxValue = boat and (boat:FindFirstChild("MaxHealth") or boat:FindFirstChild("MaxHP"))
+        if maxValue and (maxValue:IsA("NumberValue") or maxValue:IsA("IntValue")) then
+            maximum = maxValue.Value
+        end
+    end
+    if not maximum or maximum <= 0 then maximum = 100 end
+    return health, self:Clamp(health / maximum, 0, 1)
+end
+
+function SeaNavigation:GetSeatWeld(seat)
+    if not seat then return nil end
+    return seat:FindFirstChild("SeatWeld")
+end
+
+function SeaNavigation:IsSeated(boat, humanoid)
+    local seat = self:GetSeat(boat)
+    if not seat or not humanoid then return false end
+    local weld = self:GetSeatWeld(seat)
+    return humanoid.SeatPart == seat and (not self.Settings.RequireSeatWeld or weld ~= nil)
+end
+
+function SeaNavigation:CheckOwnership(seat, memory)
+    if not self.Settings.OwnershipCheck then return true end
+    if not seat then return false end
+    local now = self:Now()
+    if memory and now - (memory.LastOwnerCheck or 0) < self.Settings.RouteNetworkOwnerRetry then
+        return memory.HasOwnership == true
+    end
+    if memory then memory.LastOwnerCheck = now end
+    local owner = false
+    if type(isnetworkowner) == "function" then
+        local ok, result = pcall(isnetworkowner, seat)
+        owner = ok and result == true
+    elseif type(getnetworkowner) == "function" then
+        local ok, result = pcall(getnetworkowner, seat)
+        owner = ok and result == player
+    else
+        owner = true
+    end
+    if memory then memory.HasOwnership = owner end
+    self.Telemetry.LastOwner = owner
+    return owner
+end
+
+function SeaNavigation:BuildRaycastParams(boat, character)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.IgnoreWater = self.Settings.IgnoreWater
+    pcall(function() params.RespectCanCollide = self.Settings.RespectCanCollide end)
+    local excluded = {}
+    if boat then table.insert(excluded, boat) end
+    if character then table.insert(excluded, character) end
+    local effects = Workspace:FindFirstChild("_Effects")
+    if effects then table.insert(excluded, effects) end
+    params.FilterDescendantsInstances = excluded
+    return params
+end
+
+function SeaNavigation:Raycast(origin, direction, params)
+    if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" then return nil end
+    local ok, result = pcall(Workspace.Raycast, Workspace, origin, direction, params)
+    if ok then return result end
+    self.Telemetry.LastError = tostring(result)
+    return nil
+end
+
+function SeaNavigation:GetObstacleProfile(kind)
+    return self.ObstacleProfiles[kind] or self.ObstacleProfiles.Default
+end
+
+function SeaNavigation:ScanObstacle(position, direction, params, kind)
+    if not self.Settings.ObstacleEnabled then return nil end
+    local profile = self:GetObstacleProfile(kind)
+    local unit = self:Unit(direction)
+    local best
+    for _, height in ipairs(profile.Height or self.Settings.RaycastHeight) do
+        local origin = position + Vector3.new(0, height, 0)
+        local result = self:Raycast(origin, unit * (profile.Distance or self.Settings.RaycastLength), params)
+        if result and result.Instance and result.Instance.CanCollide then
+            if not best or result.Distance < best.Distance then
+                best = {
+                    Instance = result.Instance,
+                    Position = result.Position,
+                    Normal = result.Normal,
+                    Distance = result.Distance,
+                    Height = height,
+                    Material = result.Material
+                }
+            end
+        end
+    end
+    return best
+end
+
+function SeaNavigation:FindGroundHeight(position, params)
+    local origin = position + Vector3.new(0, 1500, 0)
+    local direction = Vector3.new(0, -1600, 0)
+    local result = self:Raycast(origin, direction, params)
+    return result and result.Position.Y or nil
+end
+
+function SeaNavigation:GetSafeCruiseHeight(destination, seat, params, smooth)
+    local desired = tonumber(self.Settings.CruiseHeight) or 35
+    local ground = self:FindGroundHeight(destination, params)
+    if ground then
+        desired = math.max(desired, ground + self.Settings.RouteHeightMargin)
+    end
+    if smooth then
+        desired = math.min(desired, self.Settings.MaxCruiseHeight)
+    else
+        desired = math.max(desired, 160)
+    end
+    if seat and seat.Position.Y > desired + 350 then
+        desired = math.min(seat.Position.Y, self.Settings.MaxCruiseHeight)
+    end
+    return self:Clamp(desired, -50, self.Settings.MaxCruiseHeight)
+end
+
+function SeaNavigation:NormalizeDestination(destination, seat, options, params)
+    if typeof(destination) ~= "Vector3" or not seat then return nil end
+    options = options or {}
+    local height = options.CruiseHeight
+    if height == nil then
+        height = self:GetSafeCruiseHeight(destination, seat, params, options.Smooth ~= false)
+    end
+    local normalized = Vector3.new(destination.X, height, destination.Z)
+    if options.Flat == true then
+        normalized = Vector3.new(destination.X, seat.Position.Y, destination.Z)
+    end
+    return normalized
+end
+
+function SeaNavigation:GetOrbitDestination(seat, options, memory)
+    local orbit = options and options.Orbit
+    if type(orbit) ~= "table" or typeof(orbit.Center) ~= "Vector3" then return nil end
+    local center = orbit.Center
+    local radius = self:Clamp(tonumber(orbit.Radius) or 800, 100, 10000)
+    local current = seat.Position
+    local offset = Vector3.new(current.X - center.X, 0, current.Z - center.Z)
+    local angle = offset.Magnitude > 1 and math.atan2(offset.Z, offset.X) or 0
+    local speed = tonumber(options.Speed) or self.Settings.Speed
+    local turn = self:Clamp(speed * self.Settings.OrbitTurnGain / radius,
+        self.Settings.OrbitMinimumTurn, self.Settings.OrbitMaximumTurn)
+    local direction = memory.OrbitDirection or 1
+    angle += turn * direction
+    memory.OrbitAngle = angle
+    memory.OrbitCenter = center
+    memory.OrbitRadius = radius
+    memory.OrbitLastUpdate = self:Now()
+    local height = tonumber(options.CruiseHeight) or self.Settings.CruiseHeight
+    return Vector3.new(center.X + math.cos(angle) * radius, height, center.Z + math.sin(angle) * radius)
+end
+
+function SeaNavigation:GetSteering(seat, destination, memory, options)
+    local current = seat.Position
+    local delta = Vector3.new(destination.X - current.X, 0, destination.Z - current.Z)
+    local distance = delta.Magnitude
+    if distance < 1 then return 0, 0, distance, Vector3.zero end
+    local forward = Vector3.new(seat.CFrame.LookVector.X, 0, seat.CFrame.LookVector.Z)
+    if forward.Magnitude < 0.05 then forward = Vector3.new(0, 0, -1) end
+    forward = forward.Unit
+    local desired = delta.Unit
+    local dot = self:Clamp(forward:Dot(desired), -1, 1)
+    local cross = forward:Cross(desired).Y
+    local angle = math.atan2(cross, dot)
+    local gain = tonumber(options.SteeringGain) or self.Settings.SteeringGain
+    local steer = self:Clamp(angle * gain, -self.Settings.MaximumSteer, self.Settings.MaximumSteer)
+    if math.abs(steer) < self.Settings.RouteTurnDeadzone then steer = 0 end
+    local throttle = self.Settings.ForwardThrottle
+    if math.abs(angle) >= self.Settings.RouteThrottleReverseAngle then
+        throttle = self.Settings.ReverseThrottle
+    elseif math.abs(angle) >= self.Settings.RouteThrottleSlowAngle then
+        throttle = self.Settings.RouteObstacleSlowdown
+    end
+    return throttle, steer, distance, desired
+end
+
+function SeaNavigation:UpdateProgress(memory, position, distance)
+    local now = self:Now()
+    if not memory.LastPosition then
+        memory.LastPosition = position
+        memory.LastProgressAt = now
+        memory.LastDistance = distance
+        return true
+    end
+    local moved = self:Distance(position, memory.LastPosition)
+    local improved = distance < (memory.LastDistance or math.huge) - 2
+    if moved >= self.Settings.StuckDistance or improved then
+        memory.LastPosition = position
+        memory.LastProgressAt = now
+        memory.LastDistance = distance
+        table.insert(memory.ProgressSamples, {Time = now, Distance = distance, Position = position})
+        while #memory.ProgressSamples > self.Settings.RouteProgressSamples do
+            table.remove(memory.ProgressSamples, 1)
+        end
+        return true
+    end
+    return now - (memory.LastProgressAt or now) < self.Settings.StuckSeconds
+end
+
+function SeaNavigation:IsStuck(memory)
+    if not memory then return false end
+    return self:Now() - (memory.LastProgressAt or self:Now()) >= self.Settings.StuckSeconds
+end
+
+function SeaNavigation:NextLift(memory)
+    if not self.Settings.LiftEnabled then return 0 end
+    local now = self:Now()
+    if now - (memory.LastLiftAt or 0) < self.Settings.LiftInterval then
+        return memory.Lift or 0
+    end
+    memory.LastLiftAt = now
+    memory.LiftIndex = math.min((memory.LiftIndex or 1) + 1, #self.Settings.LiftSteps)
+    memory.Lift = self.Settings.LiftSteps[memory.LiftIndex] or 0
+    self.Telemetry.Lift = memory.Lift
+    self:Record("Boat Lift", "Lift adjusted to " .. tostring(memory.Lift))
+    return memory.Lift
+end
+
+function SeaNavigation:ResetLift(memory)
+    if not memory then return end
+    memory.LiftIndex = 1
+    memory.Lift = 0
+    self.Telemetry.Lift = 0
+end
+
+function SeaNavigation:BeginAvoidance(memory, obstacle)
+    if not memory or not obstacle then return false end
+    local now = self:Now()
+    if now - (memory.LastObstacleAt or 0) < self.Settings.RouteObstacleAvoidanceCooldown then
+        return false
+    end
+    memory.LastObstacleAt = now
+    memory.LastObstaclePosition = obstacle.Position
+    memory.ObstacleSide = -(memory.ObstacleSide or 1)
+    memory.ObstacleUntil = now + self.Settings.RouteAvoidanceDuration
+    self.Telemetry.TotalObstacles += 1
+    self.Telemetry.LastObstacle = now
+    self.Telemetry.Obstacle = true
+    self:Record("Obstacle", obstacle.Instance and obstacle.Instance.Name or "Unknown")
+    return true
+end
+
+function SeaNavigation:GetAvoidanceControls(memory, throttle, steer)
+    if not memory or self:Now() >= (memory.ObstacleUntil or 0) then
+        if memory then memory.ObstacleUntil = 0 end
+        self.Telemetry.Obstacle = false
+        return throttle, steer
+    end
+    self.Telemetry.Obstacle = true
+    return self.Settings.RouteObstacleSlowdown,
+        self:Clamp(memory.ObstacleSide * self.Settings.RouteObstacleSteer, -1, 1)
+end
+
+function SeaNavigation:BeginRecovery(memory, reason)
+    if not memory or not self.Settings.RecoveryEnabled then return false end
+    local now = self:Now()
+    if now - (memory.LastRecoveryAt or 0) < self.Settings.RecoveryCooldown then return false end
+    memory.LastRecoveryAt = now
+    memory.RecoveryUntil = now + self.Settings.RouteReverseDuration
+    memory.RecoverySide = -(memory.RecoverySide or 1)
+    memory.LastProgressAt = now
+    memory.LastPosition = nil
+    memory.LastDistance = math.huge
+    self.Telemetry.TotalRecoveries += 1
+    self.Telemetry.LastRecovery = now
+    self.Telemetry.Recovery = tostring(reason or "Stuck")
+    self.Telemetry.Stuck = true
+    self:SetState("Recovering", reason or "No progress")
+    self:Record("Recovery", reason or "Stuck")
+    return true
+end
+
+function SeaNavigation:GetRecoveryControls(memory)
+    if not memory or self:Now() >= (memory.RecoveryUntil or 0) then
+        self.Telemetry.Stuck = false
+        self.Telemetry.Recovery = "None"
+        return nil
+    end
+    return self.Settings.ReverseThrottle, memory.RecoverySide or 1
+end
+
+function SeaNavigation:CaptureCollisions(container, storage)
+    if not container or not storage then return 0 end
+    local count = 0
+    for _, item in ipairs(container:GetDescendants()) do
+        if item:IsA("BasePart") and item.CanCollide then
+            storage[item] = true
+            pcall(function() item.CanCollide = false end)
+            count += 1
+        end
+    end
+    return count
+end
+
+function SeaNavigation:RestoreCollisionTable(storage)
+    if type(storage) ~= "table" then return 0 end
+    local restored = 0
+    for part, wasCollidable in pairs(storage) do
+        if part and part.Parent and wasCollidable then
+            pcall(function() part.CanCollide = true end)
+            restored += 1
+        end
+        storage[part] = nil
+    end
+    return restored
+end
+
+function SeaNavigation:OptimizeCollisions(boat, character, memory)
+    if not self.Settings.CollisionOptimization or not memory then return end
+    local now = self:Now()
+    if now - (memory.LastCollisionRefresh or 0) >= self.Settings.BoatCollisionRefresh then
+        memory.LastCollisionRefresh = now
+        self:CaptureCollisions(boat, memory.CollisionParts)
+    end
+    if now - (memory.LastCharacterCollisionRefresh or 0) >= self.Settings.CharacterCollisionRefresh then
+        memory.LastCharacterCollisionRefresh = now
+        self:CaptureCollisions(character, memory.CharacterCollisionParts)
+    end
+end
+
+function SeaNavigation:RestoreCollisions(memory)
+    if not memory or not self.Settings.RestoreCollisions then return end
+    self:RestoreCollisionTable(memory.CollisionParts)
+    self:RestoreCollisionTable(memory.CharacterCollisionParts)
+end
+
+function SeaNavigation:ApplyCruiseHeight(seat, destination, memory, deltaTime, options, params)
+    local targetHeight = destination.Y
+    local obstacleHeight = memory and memory.Lift or 0
+    if obstacleHeight > 0 then
+        targetHeight = math.max(targetHeight, obstacleHeight)
+    end
+    local currentY = seat.Position.Y
+    local verticalRate = tonumber(options.VerticalSpeed) or self.Settings.VerticalSpeed
+    local maximumChange = math.min(self.Settings.MaximumVerticalDelta, verticalRate * math.max(deltaTime, 0.01))
+    local nextY = currentY
+    if currentY < targetHeight then
+        nextY = math.min(targetHeight, currentY + maximumChange)
+    elseif currentY > targetHeight then
+        nextY = math.max(targetHeight, currentY - maximumChange)
+    end
+    return nextY
+end
+
+function SeaNavigation:ApplySeatMotion(seat, position, lookVector, memory, deltaTime, options)
+    if not seat or not seat.Parent then return false end
+    if not self:CheckOwnership(seat, memory) then
+        self.Telemetry.LastError = "Network ownership unavailable"
+        return false
+    end
+    local ok = pcall(function()
+        local look = self:Unit(lookVector, seat.CFrame.LookVector)
+        seat.CFrame = CFrame.lookAt(position, position + look)
+        if self.Settings.ForceVelocityReset then
+            seat.AssemblyLinearVelocity = Vector3.zero
+            seat.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+    if not ok then return false end
+    return true
+end
+
+function SeaNavigation:ApplyOrbitMotion(seat, position, center, angle, memory)
+    if not seat or not center then return false end
+    if not self:CheckOwnership(seat, memory) then return false end
+    local look = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+    return self:ApplySeatMotion(seat, position, look, memory, 0.05, {})
+end
+
+function SeaNavigation:CheckSeat(boat, seat, humanoid, memory)
+    if not boat or not seat or not humanoid then return false end
+    if not self:IsAlive(boat) or not self:IsAlive(seat) then return false end
+    local weld = self:GetSeatWeld(seat)
+    memory.HasSeatWeld = weld ~= nil
+    self.Telemetry.LastSeatWeld = memory.HasSeatWeld
+    if humanoid.SeatPart ~= seat then return false end
+    if self.Settings.RequireSeatWeld and not weld then return false end
+    return true
+end
+
+function SeaNavigation:TryReboard(boat, seat, humanoid, memory)
+    if not self.Settings.SeatRetry or not boat or not seat or not humanoid then return false end
+    local now = self:Now()
+    if now - (memory.LastReboardAt or 0) < self.Settings.RouteSeatRetryInterval then return false end
+    memory.LastReboardAt = now
+    memory.ReboardAttempts = (memory.ReboardAttempts or 0) + 1
+    if memory.ReboardAttempts > self.Settings.RouteSeatRetryCount then
+        memory.ReboardAttempts = 0
+        self.Telemetry.LastError = "Seat retry limit reached"
+        self:Record("Seat Retry", "Retry limit reached")
+        return false
+    end
+    pcall(function() humanoid.Sit = false end)
+    task.wait(0.1)
+    pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    task.wait(0.1)
+    pcall(function() seat:Sit(humanoid) end)
+    self.Telemetry.TotalReboards += 1
+    self.Telemetry.LastReboard = now
+    self:SetState("Reboarding", "Attempt " .. tostring(memory.ReboardAttempts))
+    return true
+end
+
+function SeaNavigation:CheckBoatHealth(boat, memory)
+    local health, percent = self:GetHealth(boat)
+    memory.LastHealth = health
+    memory.LastHealthAt = self:Now()
+    self.Telemetry.LastBoatHealth = health
+    self.Telemetry.LastBoatHealthPercent = percent
+    if percent and percent <= self.Settings.RouteHealthCritical then
+        self:Record("Critical Boat Health", tostring(math.floor(percent * 100)) .. "%")
+        if self.Settings.RouteHealthStop then
+            Core:StopBoat(boat)
+            return false, "Boat health critical"
+        end
+    end
+    return true, health
+end
+
+function SeaNavigation:UpdateTelemetry(boat, seat, destination, memory)
+    if not seat then return end
+    local position = seat.Position
+    local distance = destination and self:Distance(position, destination) or 0
+    local velocity = seat.AssemblyLinearVelocity
+    self.Telemetry.CurrentPosition = position
+    self.Telemetry.Destination = destination
+    self.Telemetry.Distance = distance
+    self.Telemetry.Speed = velocity.Magnitude
+    self.Telemetry.VerticalSpeed = velocity.Y
+    self.Telemetry.LastBoat = boat and boat.Name or nil
+    self.Telemetry.LastSeat = seat.Name
+    self.Telemetry.LastUpdated = self:Now()
+    if memory then
+        memory.LastSpeed = velocity.Magnitude
+        memory.LastVerticalSpeed = velocity.Y
+    end
+end
+
+function SeaNavigation:ValidateRoute(boat, seat, destination, options)
+    if not self.Active then return false, "Navigation module disabled" end
+    if not self:IsAlive(boat) then return false, "Boat unavailable" end
+    if not self:IsAlive(seat) then return false, "VehicleSeat unavailable" end
+    if typeof(destination) ~= "Vector3" then return false, "Destination must be Vector3" end
+    if self:Distance(seat.Position, destination) > self.Settings.RouteMaximumDistance then
+        return false, "Destination exceeds maximum route distance"
+    end
+    if options and options.ShouldStop then
+        local ok, result = pcall(options.ShouldStop)
+        if ok and result then return false, "Stop condition returned true" end
+    end
+    return true
+end
+
+function SeaNavigation:ComputeNextPosition(seat, destination, memory, options, params, deltaTime)
+    local current = seat.Position
+    local orbitPoint
+    if options.Orbit and self.Settings.OrbitEnabled then
+        orbitPoint = self:GetOrbitDestination(seat, options, memory)
+    end
+    local target = orbitPoint or destination
+    local normalized = self:NormalizeDestination(target, seat, options, params)
+    if not normalized then return nil end
+    local throttle, steer, distance, desired = self:GetSteering(seat, normalized, memory, options)
+    local obstacle = self:ScanObstacle(current, desired, params, options.ObstacleKind)
+    if obstacle and distance > self.Settings.RouteObstacleClearance then
+        self:BeginAvoidance(memory, obstacle)
+    end
+    throttle, steer = self:GetAvoidanceControls(memory, throttle, steer)
+    local recoveryThrottle, recoverySteer = self:GetRecoveryControls(memory)
+    if recoveryThrottle then
+        throttle, steer = recoveryThrottle, recoverySteer
+    end
+    local progress = self:UpdateProgress(memory, current, distance)
+    if not progress and self.Settings.RecoveryEnabled then
+        self:BeginRecovery(memory, "Boat stopped making progress")
+        throttle, steer = self:GetRecoveryControls(memory)
+    end
+    local nextY = self:ApplyCruiseHeight(seat, normalized, memory, deltaTime, options, params)
+    local delta = Vector3.new(normalized.X - current.X, 0, normalized.Z - current.Z)
+    local speed = self:Clamp(tonumber(options.Speed) or self.Settings.Speed, 10, self.Settings.MaxSpeed)
+    local horizontal = delta.Magnitude > 1 and delta.Unit * math.min(delta.Magnitude, speed * deltaTime) or Vector3.zero
+    local nextPosition = Vector3.new(current.X, nextY, current.Z) + horizontal
+    local look = delta.Magnitude > 1 and delta.Unit or seat.CFrame.LookVector
+    if memory.ObstacleUntil and self:Now() < memory.ObstacleUntil then
+        local side = Vector3.new(-look.Z, 0, look.X) * (memory.ObstacleSide or 1)
+        nextPosition += side * speed * deltaTime * 0.35
+    end
+    return nextPosition, look, distance, normalized, obstacle, throttle, steer
+end
+
+function SeaNavigation:Step(boat, destination, stopDistance, memory, options, deltaTime)
+    options = options or {}
+    memory = memory or self:GetBoatMemory(boat)
+    local seat = self:GetSeat(boat)
+    local character, humanoid, root = self:GetCharacter()
+    local valid, reason = self:ValidateRoute(boat, seat, destination, options)
+    if not valid then
+        self.Telemetry.LastError = reason
+        return false, reason
+    end
+    if not character or not humanoid or not root then
+        return false, "Character unavailable"
+    end
+    if humanoid.SeatPart ~= seat then
+        self:TryReboard(boat, seat, humanoid, memory)
+        return false, "Boarding boat"
+    end
+    if not self:CheckSeat(boat, seat, humanoid, memory) then
+        self:TryReboard(boat, seat, humanoid, memory)
+        return false, "Seat weld missing"
+    end
+    local healthOk, healthReason = self:CheckBoatHealth(boat, memory)
+    if not healthOk then return false, healthReason end
+    local distance = self:Distance(seat.Position, destination)
+    local arrival = math.max(self.Settings.RouteMinimumDistance, tonumber(stopDistance) or self.Settings.ArrivalDistance)
+    if not options.Orbit and distance <= arrival then
+        memory.ArrivalSamples = (memory.ArrivalSamples or 0) + 1
+        if memory.ArrivalSamples >= self.Settings.RouteArrivalSamples then
+            Core:StopBoat(boat)
+            self.Telemetry.TotalArrivals += 1
+            self.Telemetry.LastArrival = self:Now()
+            self:SetState("Arrived", "Within " .. tostring(math.floor(distance)) .. " studs")
+            return true, "Arrived"
+        end
+    else
+        memory.ArrivalSamples = 0
+    end
+    self:OptimizeCollisions(boat, character, memory)
+    local params = self:BuildRaycastParams(boat, character)
+    local dt = self:Clamp(tonumber(deltaTime) or self.Settings.RouteHeartbeatInterval, 0.01, 0.2)
+    local nextPosition, look, remaining, normalized, obstacle, throttle, steer =
+        self:ComputeNextPosition(seat, destination, memory, options, params, dt)
+    if not nextPosition then return false, "Could not compute route point" end
+    if options.Smooth ~= false and self.Settings.Smooth then
+        local applied = self:ApplySeatMotion(seat, nextPosition, look, memory, dt, options)
+        if not applied then
+            Core:SetBoatControls(boat, throttle, steer)
+            return false, "Smooth movement unavailable; fallback controls active"
+        end
+    else
+        Core:SetBoatControls(boat, throttle, steer)
+    end
+    memory.LastDestination = destination
+    memory.LastDestinationAt = self:Now()
+    memory.LastStatus = obstacle and "Avoiding obstacle" or "Navigating"
+    self:UpdateTelemetry(boat, seat, destination, memory)
+    if self:Now() - (memory.LastStatusAt or 0) >= self.Settings.StatusInterval then
+        memory.LastStatusAt = self:Now()
+        self:SetState(obstacle and "Avoiding" or "Navigating",
+            string.format("%s | %d studs", memory.LastStatus, math.floor(remaining)))
+    end
+    return false, memory.LastStatus
+end
+
+function SeaNavigation:StopBoat(boat, reason)
+    if boat then pcall(Core.StopBoat, Core, boat) end
+    local memory = boat and self.BoatMemory[boat]
+    if memory then
+        memory.IsRunning = false
+        memory.IsStopped = true
+        self:RestoreCollisions(memory)
+        self:ResetLift(memory)
+    end
+    self.Telemetry.FinishedAt = self:Now()
+    self.Telemetry.TotalCancellations += 1
+    self:SetState("Stopped", reason or "Navigation stopped")
+    self:Record("Stop", reason or "Manual stop")
+    return true
+end
+
+function SeaNavigation:CancelAll(reason)
+    self.Token += 1
+    for boat, memory in pairs(self.BoatMemory) do
+        if boat and boat.Parent then
+            pcall(Core.StopBoat, Core, boat)
+        end
+        self:RestoreCollisions(memory)
+        memory.IsRunning = false
+        memory.IsStopped = true
+    end
+    for _, connection in ipairs(self.Connections) do
+        pcall(function() connection:Disconnect() end)
+    end
+    table.clear(self.Connections)
+    self:SetState("Stopped", reason or "All navigation cancelled")
+    return true
+end
+
+function SeaNavigation:Start(boat, destination, options)
+    options = options or {}
+    if not boat or not boat.Parent then return false, "Boat unavailable" end
+    if typeof(destination) ~= "Vector3" then return false, "Destination unavailable" end
+    self.Token += 1
+    local token = self.Token
+    local memory = self:GetBoatMemory(boat)
+    memory.Token = token
+    memory.IsRunning = true
+    memory.IsStopped = false
+    memory.StartedAt = self:Now()
+    memory.LastProgressAt = self:Now()
+    self.Telemetry.StartedAt = self:Now()
+    self.Telemetry.TotalRouteChanges += 1
+    self.Telemetry.Destination = destination
+    self:SetState("Preparing", "Starting route")
+    local started = self:Now()
+    local previous = nil
+    local lastTick = self:Now()
+    while self.Active and self.Token == token and memory.IsRunning do
+        if not boat.Parent then
+            self.Telemetry.TotalErrors += 1
+            self.Telemetry.LastError = "Boat removed"
+            self:SetState("Error", "Boat removed from Workspace")
+            break
+        end
+        local target = options.GetDestination and options.GetDestination() or destination
+        if typeof(target) ~= "Vector3" then
+            self:SetState("Error", "Dynamic destination unavailable")
+            break
+        end
+        if previous and self:Distance(previous, target) >= self.Settings.RouteReplanDistance then
+            self.Telemetry.TotalRouteChanges += 1
+            memory.LastProgressAt = self:Now()
+            memory.LastPosition = nil
+            self:Record("Route Replan", tostring(target))
+        end
+        previous = target
+        if options.ShouldStop then
+            local ok, stop = pcall(options.ShouldStop)
+            if ok and stop then
+                self:SetState("Arrived", "Stop callback")
+                break
+            end
+        end
+        if self:Now() - started >= (tonumber(options.Timeout) or self.Settings.Timeout) then
+            self.Telemetry.TotalTimeouts += 1
+            self:SetState("Timeout", "Route timeout")
+            break
+        end
+        local now = self:Now()
+        local dt = now - lastTick
+        lastTick = now
+        local arrived, status = self:Step(boat, target, options.StopDistance, memory, options, dt)
+        if arrived then break end
+        if status and status ~= memory.LastStatus then
+            memory.LastStatus = status
+        end
+        task.wait(self.Settings.RouteWaitInterval)
+    end
+    self:StopBoat(boat, "Route completed")
+    return self.Telemetry.State == "Arrived", self.Telemetry.State
+end
+
+function SeaNavigation:GetTelemetryReport()
+    local telemetry = self.Telemetry
+    local lines = {
+        "Navigation version: " .. self.Version,
+        "State: " .. tostring(telemetry.State),
+        "Substate: " .. tostring(telemetry.Substate),
+        "Boat: " .. tostring(telemetry.LastBoat),
+        "Seat: " .. tostring(telemetry.LastSeat),
+        "Seat weld: " .. tostring(telemetry.LastSeatWeld),
+        "Network owner: " .. tostring(telemetry.LastOwner),
+        "Destination: " .. tostring(telemetry.Destination),
+        "Current position: " .. tostring(telemetry.CurrentPosition),
+        "Distance: " .. tostring(math.floor(telemetry.Distance or 0)),
+        "Speed: " .. string.format("%.1f", telemetry.Speed or 0),
+        "Vertical speed: " .. string.format("%.1f", telemetry.VerticalSpeed or 0),
+        "Lift: " .. tostring(telemetry.Lift),
+        "Orbiting: " .. tostring(telemetry.Orbiting),
+        "Obstacle: " .. tostring(telemetry.Obstacle),
+        "Stuck: " .. tostring(telemetry.Stuck),
+        "Recovery: " .. tostring(telemetry.Recovery),
+        "Boat health: " .. tostring(telemetry.LastBoatHealth),
+        "Boat health percent: " .. tostring(telemetry.LastBoatHealthPercent),
+        "Recoveries: " .. tostring(telemetry.TotalRecoveries),
+        "Reboards: " .. tostring(telemetry.TotalReboards),
+        "Obstacles: " .. tostring(telemetry.TotalObstacles),
+        "Route changes: " .. tostring(telemetry.TotalRouteChanges),
+        "Arrivals: " .. tostring(telemetry.TotalArrivals),
+        "Timeouts: " .. tostring(telemetry.TotalTimeouts),
+        "Errors: " .. tostring(telemetry.TotalErrors),
+        "Last error: " .. tostring(telemetry.LastError),
+        "Last reason: " .. tostring(telemetry.LastReason)
+    }
+    return table.concat(lines, "\n")
+end
+
+function SeaNavigation:GetHistoryReport(limit)
+    local lines = {}
+    local start = math.max(1, #self.History - (tonumber(limit) or 25) + 1)
+    for index = start, #self.History do
+        local item = self.History[index]
+        table.insert(lines, os.date("%H:%M:%S", item.Time) .. " | " .. item.Kind .. " | " .. item.Detail)
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No navigation history"
+end
+
+function SeaNavigation:GetRouteProfile(name)
+    local profile = self.RouteProfiles[name]
+    if not profile then return nil end
+    local copy = {}
+    for key, value in pairs(profile) do copy[key] = value end
+    return copy
+end
+
+function SeaNavigation:SetRouteProfile(name, values)
+    if type(name) ~= "string" or type(values) ~= "table" then return false end
+    local profile = self.RouteProfiles[name] or {}
+    for key, value in pairs(values) do
+        if profile[key] ~= nil and type(profile[key]) == type(value) then
+            profile[key] = value
+        end
+    end
+    self.RouteProfiles[name] = profile
+    self:Record("Profile", name .. " updated")
+    return true
+end
+
+function SeaNavigation:SetSetting(name, value)
+    if self.Settings[name] == nil then return false end
+    local current = self.Settings[name]
+    if type(current) == "number" then
+        value = tonumber(value)
+        if not value then return false end
+    elseif type(current) == "boolean" then
+        value = value == true
+    elseif type(current) == "table" then
+        if type(value) ~= "table" then return false end
+    else
+        value = tostring(value)
+    end
+    self.Settings[name] = value
+    self:Record("Setting", name .. " = " .. tostring(value))
+    return true
+end
+
+function SeaNavigation:ValidateSettings()
+    local numeric = {
+        "CruiseHeight", "MaxCruiseHeight", "Speed", "MaxSpeed", "Timeout",
+        "ArrivalDistance", "StuckDistance", "StuckSeconds", "VerticalSpeed",
+        "MaximumVerticalDelta", "BoatCollisionRefresh", "CharacterCollisionRefresh",
+        "RecoveryCooldown", "OrbitTurnGain", "OrbitMinimumTurn", "OrbitMaximumTurn",
+        "RouteWaypointDistance", "RouteReplanDistance", "RouteMaxDeviation",
+        "RouteMinimumDistance", "RouteMaximumDistance", "RouteSafetyMargin",
+        "RouteHeightMargin", "RouteMaxSlope", "RouteAvoidanceDuration",
+        "RouteReverseDuration", "RouteProgressGrace", "RouteMaximumTurn",
+        "RouteObstacleClearance", "RouteBoatLiftMaximum", "RouteBoatLiftMinimum",
+        "RouteBoatLiftStep", "RouteSeatRetryInterval", "RouteSeatRetryCount",
+        "RouteCharacterFarDistance", "RouteCharacterNearDistance",
+        "RouteNetworkOwnerDistance", "RouteNetworkOwnerRetry",
+        "RouteCleanupTimeout", "RouteHeartbeatInterval", "RouteWaitInterval",
+        "RouteYieldInterval", "RouteMaximumRetries", "RouteErrorCooldown"
+    }
+    for _, key in ipairs(numeric) do
+        local value = tonumber(self.Settings[key])
+        if not value then
+            self.Settings[key] = 1
+        elseif value < 0 then
+            self.Settings[key] = 0
+        end
+    end
+    self.Settings.Speed = self:Clamp(self.Settings.Speed, 10, 300)
+    self.Settings.MaxSpeed = self:Clamp(self.Settings.MaxSpeed, 10, 300)
+    self.Settings.CruiseHeight = self:Clamp(self.Settings.CruiseHeight, -50, 700)
+    self.Settings.MaxCruiseHeight = self:Clamp(self.Settings.MaxCruiseHeight, 100, 2000)
+    self.Settings.ArrivalDistance = self:Clamp(self.Settings.ArrivalDistance, 20, 2000)
+    self.Settings.StuckSeconds = self:Clamp(self.Settings.StuckSeconds, 2, 30)
+    self.Settings.RouteSeatRetryCount = math.floor(self:Clamp(self.Settings.RouteSeatRetryCount, 1, 10))
+    self.Settings.RouteProgressSamples = math.floor(self:Clamp(self.Settings.RouteProgressSamples, 2, 20))
+    self.Settings.RouteEventHistory = math.floor(self:Clamp(self.Settings.RouteEventHistory, 10, 500))
+    return true
+end
+
+function SeaNavigation:ResetTelemetry()
+    local fresh = {
+        State = "Idle",
+        Substate = "Reset",
+        Destination = nil,
+        CurrentPosition = nil,
+        Distance = 0,
+        Speed = 0,
+        VerticalSpeed = 0,
+        Lift = 0,
+        Orbiting = false,
+        Obstacle = false,
+        Stuck = false,
+        Recovery = "None",
+        LastError = nil,
+        LastUpdated = self:Now(),
+        StartedAt = 0,
+        FinishedAt = 0,
+        TotalDistance = 0,
+        TotalRecoveries = 0,
+        TotalReboards = 0,
+        TotalObstacles = 0,
+        TotalRouteChanges = 0,
+        TotalArrivals = 0,
+        TotalTimeouts = 0,
+        TotalCancellations = 0,
+        TotalErrors = 0,
+        LastArrival = 0,
+        LastObstacle = 0,
+        LastRecovery = 0,
+        LastReboard = 0,
+        LastProgress = 0,
+        LastStatus = 0,
+        LastTarget = nil,
+        LastBoat = nil,
+        LastBoatHealth = nil,
+        LastBoatHealthPercent = nil,
+        LastSeat = nil,
+        LastSeatWeld = false,
+        LastOwner = false,
+        LastReason = "Reset"
+    }
+    self.Telemetry = fresh
+    table.clear(self.History)
+    return true
+end
+
+function SeaNavigation:Stop()
+    self.Active = false
+    return self:CancelAll("Navigation module stopped")
+end
+
+function SeaNavigation:Enable()
+    self.Active = true
+    self:ValidateSettings()
+    self:SetState("Idle", "Navigation module enabled")
+    return true
+end
+
+SeaNavigation:ValidateSettings()
+
+
 local SeaEventRuntime = {
     Enabled = true,
     LastTick = 0,
@@ -7535,6 +8736,544 @@ local function seaEngineMoveToCombatPosition(target, job)
     return true
 end
 
+
+local SeaEventPhaseDirector = {
+    Version = "1.0.0",
+    Enabled = true,
+    Memory = setmetatable({}, {__mode = "k"}),
+    Profiles = {
+        ["Sea Beast"] = {
+            SurfaceRange = 280,
+            SubmergedRange = 360,
+            PreferredSide = 230,
+            RearOffset = 110,
+            Height = 145,
+            SubmergedHeight = 70,
+            AttackCooldown = 0.45,
+            SkillCooldown = 1.25,
+            DodgeCooldown = 1.5,
+            HealthWarning = 0.35,
+            HealthCritical = 0.15,
+            HealthRetreat = 0.08,
+            MaxTargetDistance = 1600,
+            RepositionThreshold = 85,
+            SideSwitchInterval = 18,
+            PhaseRefresh = 0.25
+        },
+        Leviathan = {
+            SegmentRange = 450,
+            PreferredRange = 260,
+            Height = 155,
+            RearOffset = 180,
+            AttackCooldown = 0.5,
+            SkillCooldown = 1.4,
+            SegmentRefresh = 0.65,
+            HealthWarning = 0.4,
+            HealthCritical = 0.18,
+            HealthRetreat = 0.1,
+            MaxTargetDistance = 1800,
+            RepositionThreshold = 100,
+            SegmentLockDuration = 5,
+            SegmentLostGrace = 2
+        },
+        Ship = {
+            ComponentRange = 500,
+            PreferredRange = 170,
+            Height = 115,
+            AttackCooldown = 0.35,
+            SkillCooldown = 1.1,
+            ComponentRefresh = 1,
+            HealthWarning = 0.45,
+            HealthCritical = 0.2,
+            HealthRetreat = 0.1,
+            MaxTargetDistance = 2000,
+            RepositionThreshold = 70
+        },
+        Terrorshark = {
+            PreferredRange = 220,
+            Height = 145,
+            AttackCooldown = 0.55,
+            SkillCooldown = 1.5,
+            DodgeRange = 550,
+            HealthWarning = 0.4,
+            HealthCritical = 0.18,
+            HealthRetreat = 0.1,
+            MaxTargetDistance = 1400
+        },
+        Piranha = {
+            PreferredRange = 125,
+            Height = 90,
+            AttackCooldown = 0.3,
+            SkillCooldown = 0.8,
+            HealthWarning = 0.45,
+            HealthCritical = 0.2,
+            HealthRetreat = 0.12,
+            MaxTargetDistance = 650
+        },
+        Shark = {
+            PreferredRange = 135,
+            Height = 95,
+            AttackCooldown = 0.35,
+            SkillCooldown = 0.9,
+            HealthWarning = 0.45,
+            HealthCritical = 0.2,
+            HealthRetreat = 0.12,
+            MaxTargetDistance = 700
+        }
+    },
+    Events = {},
+    Counters = {
+        PhaseChanges = 0,
+        SegmentSwitches = 0,
+        ComponentSwitches = 0,
+        Repositions = 0,
+        SurfaceWaits = 0,
+        DodgeWindows = 0,
+        HealthRetreats = 0,
+        TargetInvalidations = 0,
+        AttackWindows = 0,
+        SkillWindows = 0
+    },
+    LastReportAt = 0,
+    LastTarget = nil,
+    LastPhase = "Idle",
+    LastReason = "Not initialized",
+    LastUpdated = 0,
+    LastHealthPercent = 1,
+    LastFocus = nil,
+    LastStand = nil,
+    LastSegment = nil,
+    LastComponent = nil,
+    LastDodgeAt = 0,
+    LastRepositionAt = 0
+}
+
+function SeaEventPhaseDirector:Now()
+    return os.clock()
+end
+
+function SeaEventPhaseDirector:GetProfile(kind)
+    return self.Profiles[kind] or self.Profiles[seaOpNormalizeKind(kind)] or self.Profiles.Shark
+end
+
+function SeaEventPhaseDirector:GetMemory(model)
+    if not model then return {} end
+    local memory = self.Memory[model]
+    if not memory then
+        memory = {
+            Phase = "Detected",
+            PhaseAt = self:Now(),
+            LastHealth = nil,
+            LastHealthAt = 0,
+            LastPosition = nil,
+            LastPositionAt = 0,
+            LastFocus = nil,
+            LastFocusAt = 0,
+            LastSegment = nil,
+            LastSegmentAt = 0,
+            LastComponent = nil,
+            LastComponentAt = 0,
+            LastAttackAt = 0,
+            LastSkillAt = 0,
+            LastDodgeAt = 0,
+            LastRepositionAt = 0,
+            Side = 1,
+            SideChangedAt = self:Now(),
+            LostAt = nil,
+            Submerged = false,
+            HealthPercent = 1,
+            HealthTrend = "Unknown",
+            HealthDelta = 0,
+            PhaseHistory = {},
+            SegmentHistory = {},
+            ComponentHistory = {},
+            LastWarning = nil,
+            LastWarningAt = 0,
+            LastReason = "Initial detection"
+        }
+        self.Memory[model] = memory
+    end
+    return memory
+end
+
+function SeaEventPhaseDirector:Record(memory, category, detail)
+    if not memory then return end
+    local item = {
+        Time = self:Now(),
+        Category = tostring(category),
+        Detail = tostring(detail)
+    }
+    table.insert(memory.PhaseHistory, item)
+    while #memory.PhaseHistory > 40 do
+        table.remove(memory.PhaseHistory, 1)
+    end
+    memory.LastReason = item.Detail
+    self.LastReason = item.Detail
+end
+
+function SeaEventPhaseDirector:SetPhase(memory, phase, reason)
+    if not memory then return false end
+    if memory.Phase ~= phase then
+        local previous = memory.Phase
+        memory.Phase = phase
+        memory.PhaseAt = self:Now()
+        self.Counters.PhaseChanges += 1
+        self:Record(memory, "Phase", previous .. " -> " .. phase .. " / " .. tostring(reason or ""))
+    end
+    return true
+end
+
+function SeaEventPhaseDirector:TrackHealth(model, memory)
+    local health = seaEngineGetHealth(model)
+    if not health then
+        memory.HealthTrend = "Unknown"
+        return nil, nil
+    end
+    local now = self:Now()
+    local previous = memory.LastHealth
+    local delta = previous and health - previous or 0
+    memory.HealthDelta = delta
+    memory.HealthTrend = delta < -0.01 and "Decreasing" or (delta > 0.01 and "Increasing" or "Stable")
+    memory.LastHealth = health
+    memory.LastHealthAt = now
+    local maximum
+    local humanoid = model and model:FindFirstChildOfClass("Humanoid")
+    if humanoid then maximum = humanoid.MaxHealth end
+    if not maximum or maximum <= 0 then
+        local maxValue = model and (model:FindFirstChild("MaxHealth") or model:FindFirstChild("MaxHP"))
+        if maxValue and (maxValue:IsA("NumberValue") or maxValue:IsA("IntValue")) then
+            maximum = maxValue.Value
+        end
+    end
+    local percent = maximum and maximum > 0 and math.clamp(health / maximum, 0, 1) or nil
+    if percent then memory.HealthPercent = percent end
+    self.LastHealthPercent = percent or 1
+    return health, percent
+end
+
+function SeaEventPhaseDirector:IsSubmerged(target)
+    if not target or target.Kind ~= "Sea Beast" then return false end
+    local submerged = seaOpIsSubmerged(target)
+    local memory = self:GetMemory(target.Model)
+    if memory.Submerged ~= submerged then
+        memory.Submerged = submerged
+        self.Counters.SurfaceWaits += submerged and 1 or 0
+        self:Record(memory, "Surface", submerged and "Sea Beast submerged" or "Sea Beast surfaced")
+    end
+    return submerged
+end
+
+function SeaEventPhaseDirector:GetSeaBeastFocus(target, playerPosition)
+    if not target or not target.Model then return nil end
+    local model = target.Model
+    local memory = self:GetMemory(model)
+    local root = seaEngineGetTargetRoot(model, "Sea Beast")
+    if not root then return nil end
+    local now = self:Now()
+    if now - memory.SideChangedAt >= self.Profiles["Sea Beast"].SideSwitchInterval then
+        memory.Side = -(memory.Side or 1)
+        memory.SideChangedAt = now
+    end
+    local offset = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+    if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local profile = self.Profiles["Sea Beast"]
+    local stand = root.Position + offset * profile.PreferredSide
+    local phase = self:IsSubmerged(target) and "Submerged" or "Surface"
+    local height = phase == "Submerged" and profile.SubmergedHeight or profile.Height
+    stand = Vector3.new(stand.X, math.max(root.Position.Y + height, 40), stand.Z)
+    local lateral = Vector3.new(-offset.Z, 0, offset.X) * profile.RearOffset * memory.Side
+    stand += lateral
+    memory.LastFocus = root
+    memory.LastFocusAt = now
+    self.LastFocus = root.Position
+    self.LastStand = stand
+    return stand, root.Position, phase
+end
+
+function SeaEventPhaseDirector:GetLeviathanFocus(target, playerPosition)
+    if not target or not target.Model then return nil end
+    local memory = self:GetMemory(target.Model)
+    local segment = expeditionGetLeviathanPriorityPart()
+    if not segment or not segment:IsDescendantOf(target.Model) then
+        local parts = expeditionGetLeviathanParts(target.Model)
+        local best
+        local bestDistance = math.huge
+        for _, item in ipairs(parts) do
+            if item.HealthEnabled and item.Part and item.Part.Parent then
+                local distance = (item.Part.Position - playerPosition).Magnitude
+                if distance < bestDistance then
+                    best = item
+                    bestDistance = distance
+                end
+            end
+        end
+        segment = best and best.Part or nil
+    end
+    if not segment then
+        local root = seaEngineGetTargetRoot(target.Model, "Leviathan")
+        if root then
+            local offset = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+            if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+            local stand = root.Position + offset * self.Profiles.Leviathan.PreferredRange
+            stand = Vector3.new(stand.X, root.Position.Y + self.Profiles.Leviathan.Height, stand.Z)
+            self.LastFocus = root.Position
+            self.LastStand = stand
+            return stand, root.Position, nil
+        end
+        return nil
+    end
+    if memory.LastSegment ~= segment then
+        memory.LastSegment = segment
+        memory.LastSegmentAt = self:Now()
+        self.Counters.SegmentSwitches += 1
+        table.insert(memory.SegmentHistory, {Time = self:Now(), Name = segment.Name})
+        while #memory.SegmentHistory > 30 do table.remove(memory.SegmentHistory, 1) end
+        self:Record(memory, "Segment", "Focus switched to " .. segment.Name)
+    end
+    local offset = Vector3.new(playerPosition.X - segment.Position.X, 0, playerPosition.Z - segment.Position.Z)
+    if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local profile = self.Profiles.Leviathan
+    local stand = segment.Position + offset * profile.PreferredRange
+    stand = Vector3.new(stand.X, math.max(segment.Position.Y + profile.Height, 40), stand.Z)
+    self.LastSegment = segment
+    self.LastFocus = segment.Position
+    self.LastStand = stand
+    return stand, segment.Position, segment
+end
+
+function SeaEventPhaseDirector:GetShipFocus(target, playerPosition)
+    if not target or not target.Model then return nil end
+    local memory = self:GetMemory(target.Model)
+    local components = seaOpFindShipComponents(target.Model)
+    local selected
+    local selectedDistance = math.huge
+    for _, component in ipairs(components) do
+        if component.Part and component.Part.Parent then
+            local distance = (component.Part.Position - playerPosition).Magnitude
+            local weight = component.Kind == "Engine" and 0 or (component.Kind == "Hull" and 30 or 60)
+            local score = distance + weight
+            if score < selectedDistance then
+                selectedDistance = score
+                selected = component
+            end
+        end
+    end
+    local focus = selected and selected.Part or seaEngineGetTargetRoot(target.Model, target.Kind)
+    if not focus then return nil end
+    if memory.LastComponent ~= focus then
+        memory.LastComponent = focus
+        memory.LastComponentAt = self:Now()
+        self.Counters.ComponentSwitches += 1
+        table.insert(memory.ComponentHistory, {Time = self:Now(), Name = focus.Name})
+        while #memory.ComponentHistory > 30 do table.remove(memory.ComponentHistory, 1) end
+        self:Record(memory, "Ship Component", focus.Name)
+    end
+    local offset = Vector3.new(playerPosition.X - focus.Position.X, 0, playerPosition.Z - focus.Position.Z)
+    if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local profile = self.Profiles.Ship
+    local stand = focus.Position + offset * profile.PreferredRange
+    stand = Vector3.new(stand.X, math.max(focus.Position.Y + profile.Height, 40), stand.Z)
+    self.LastComponent = focus
+    self.LastFocus = focus.Position
+    self.LastStand = stand
+    return stand, focus.Position, focus
+end
+
+function SeaEventPhaseDirector:GetFocus(target, playerPosition)
+    if not target or not target.Model or typeof(playerPosition) ~= "Vector3" then return nil end
+    if target.Kind == "Sea Beast" then
+        return self:GetSeaBeastFocus(target, playerPosition)
+    elseif target.Kind == "Leviathan" then
+        return self:GetLeviathanFocus(target, playerPosition)
+    elseif target.Kind == "Ship" or target.Kind == "Ghost Ship" then
+        return self:GetShipFocus(target, playerPosition)
+    end
+    local root = seaEngineGetTargetRoot(target.Model, target.Kind)
+    if not root then return nil end
+    local profile = self:GetProfile(target.Kind)
+    local offset = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
+    if offset.Magnitude < 1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local stand = root.Position + offset * (profile.PreferredRange or 150)
+    stand = Vector3.new(stand.X, math.max(root.Position.Y + (profile.Height or 100), 40), stand.Z)
+    self.LastFocus = root.Position
+    self.LastStand = stand
+    return stand, root.Position, root
+end
+
+function SeaEventPhaseDirector:Update(target)
+    if not target or not target.Model or not target.Model.Parent then
+        self.LastTarget = nil
+        self.LastPhase = "Idle"
+        self.LastReason = "No active target"
+        return nil
+    end
+    local memory = self:GetMemory(target.Model)
+    local health, percent = self:TrackHealth(target.Model, memory)
+    local phase = "Engaging"
+    if target.Kind == "Sea Beast" then
+        phase = self:IsSubmerged(target) and "Waiting Surface" or "Surface Attack"
+    elseif target.Kind == "Leviathan" then
+        local active = expeditionGetLeviathanPriorityPart()
+        phase = active and "Active Segment" or "Searching Segment"
+    elseif target.Kind == "Ship" or target.Kind == "Ghost Ship" then
+        phase = "Component Attack"
+    elseif target.Kind == "Terrorshark" then
+        phase = Core:GetSeaEventDodgeState() and "Warning Window" or "Engaging"
+    end
+    if percent and percent <= (self:GetProfile(target.Kind).HealthRetreat or 0.08) then
+        phase = "Critical Target"
+    elseif percent and percent <= (self:GetProfile(target.Kind).HealthCritical or 0.18) then
+        phase = "Finishing"
+    elseif percent and percent <= (self:GetProfile(target.Kind).HealthWarning or 0.4) then
+        phase = "Weakening"
+    end
+    self:SetPhase(memory, phase, "Health " .. tostring(percent and math.floor(percent * 100) or "N/A") .. "%")
+    self.LastTarget = target.Model
+    self.LastPhase = phase
+    self.LastUpdated = self:Now()
+    self.LastHealthPercent = percent or 1
+    return {
+        Phase = phase,
+        Health = health,
+        HealthPercent = percent,
+        Trend = memory.HealthTrend,
+        Delta = memory.HealthDelta,
+        Memory = memory
+    }
+end
+
+function SeaEventPhaseDirector:CanAttack(target)
+    if not target or not target.Model or not target.Model.Parent then return false, "Target unavailable" end
+    local memory = self:GetMemory(target.Model)
+    if target.Kind == "Sea Beast" and self:IsSubmerged(target) then
+        self:SetPhase(memory, "Waiting Surface", "Submerged")
+        return false, "Sea Beast submerged"
+    end
+    if Core:GetSeaEventDodgeState() then
+        self.Counters.DodgeWindows += 1
+        memory.LastDodgeAt = self:Now()
+        self:SetPhase(memory, "Dodging", "Detected attack animation")
+        return false, "Dodge window active"
+    end
+    local health, percent = self:TrackHealth(target.Model, memory)
+    local profile = self:GetProfile(target.Kind)
+    if percent and percent <= (profile.HealthRetreat or 0.08) then
+        self.Counters.HealthRetreats += 1
+        self:SetPhase(memory, "Critical Target", "Target health critically low")
+        return false, "Target health critical"
+    end
+    return true, "Attack window"
+end
+
+function SeaEventPhaseDirector:CanUseSkill(target)
+    if not target or not target.Model then return false end
+    local memory = self:GetMemory(target.Model)
+    local profile = self:GetProfile(target.Kind)
+    if self:Now() - (memory.LastSkillAt or 0) < (profile.SkillCooldown or 1.2) then
+        return false
+    end
+    memory.LastSkillAt = self:Now()
+    self.Counters.SkillWindows += 1
+    return true
+end
+
+function SeaEventPhaseDirector:CanUseM1(target)
+    if not target or not target.Model then return false end
+    local memory = self:GetMemory(target.Model)
+    local profile = self:GetProfile(target.Kind)
+    if self:Now() - (memory.LastAttackAt or 0) < (profile.AttackCooldown or 0.4) then
+        return false
+    end
+    memory.LastAttackAt = self:Now()
+    self.Counters.AttackWindows += 1
+    return true
+end
+
+function SeaEventPhaseDirector:ShouldReposition(target, playerPosition)
+    if not target or not target.Model then return false end
+    local memory = self:GetMemory(target.Model)
+    local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
+    if not focus then return false end
+    local profile = self:GetProfile(target.Kind)
+    local desired = profile.PreferredRange or 180
+    local distance = (focus.Position - playerPosition).Magnitude
+    if distance > desired + (profile.RepositionThreshold or 80) then
+        memory.LastRepositionAt = self:Now()
+        self.Counters.Repositions += 1
+        return true
+    end
+    return false
+end
+
+function SeaEventPhaseDirector:GetReport(target)
+    target = target or (self.LastTarget and {Model = self.LastTarget, Kind = seaEngineGetKindFromModel(self.LastTarget)})
+    if not target or not target.Model then
+        return "No active phase target"
+    end
+    local memory = self:GetMemory(target.Model)
+    local health, percent = self:TrackHealth(target.Model, memory)
+    local lines = {
+        "Director version: " .. self.Version,
+        "Target: " .. target.Model.Name,
+        "Kind: " .. tostring(target.Kind),
+        "Phase: " .. tostring(memory.Phase),
+        "Health: " .. tostring(health),
+        "Health percent: " .. tostring(percent and math.floor(percent * 100) or "N/A"),
+        "Health trend: " .. tostring(memory.HealthTrend),
+        "Health delta: " .. tostring(memory.HealthDelta),
+        "Submerged: " .. tostring(memory.Submerged),
+        "Side: " .. tostring(memory.Side),
+        "Last focus: " .. tostring(memory.LastFocus),
+        "Last segment: " .. tostring(memory.LastSegment and memory.LastSegment.Name),
+        "Last component: " .. tostring(memory.LastComponent and memory.LastComponent.Name),
+        "Last reason: " .. tostring(memory.LastReason),
+        "Phase changes: " .. tostring(self.Counters.PhaseChanges),
+        "Segment switches: " .. tostring(self.Counters.SegmentSwitches),
+        "Component switches: " .. tostring(self.Counters.ComponentSwitches),
+        "Repositions: " .. tostring(self.Counters.Repositions),
+        "Surface waits: " .. tostring(self.Counters.SurfaceWaits),
+        "Dodge windows: " .. tostring(self.Counters.DodgeWindows),
+        "Health retreats: " .. tostring(self.Counters.HealthRetreats),
+        "Attack windows: " .. tostring(self.Counters.AttackWindows),
+        "Skill windows: " .. tostring(self.Counters.SkillWindows)
+    }
+    return table.concat(lines, "\n")
+end
+
+function SeaEventPhaseDirector:GetHistory(target, limit)
+    if not target or not target.Model then return "No target history" end
+    local memory = self:GetMemory(target.Model)
+    local lines = {}
+    local start = math.max(1, #memory.PhaseHistory - (tonumber(limit) or 20) + 1)
+    for index = start, #memory.PhaseHistory do
+        local item = memory.PhaseHistory[index]
+        table.insert(lines, string.format("%.1f | %s | %s", item.Time, item.Category, item.Detail))
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No phase history"
+end
+
+function SeaEventPhaseDirector:Reset(target)
+    if target and target.Model then
+        self.Memory[target.Model] = nil
+    else
+        self.Memory = setmetatable({}, {__mode = "k"})
+    end
+    self.LastTarget = nil
+    self.LastPhase = "Idle"
+    self.LastReason = "Reset"
+    return true
+end
+
+function SeaEventPhaseDirector:SetEnabled(value)
+    self.Enabled = value == true
+    if not self.Enabled then
+        self.LastPhase = "Disabled"
+        self.LastReason = "Phase director disabled"
+    end
+    return self.Enabled
+end
+
+
 local function seaEngineCombatStep(target)
     if not Config.SeaEventEngineAutoCombat or not target then return false end
     if not seaEngineUpdateTarget(target) then return false end
@@ -7570,16 +9309,40 @@ local function seaEngineCombatStep(target)
     local playerPosition = seaEnginePlayerPosition()
     local focus = seaEngineGetTargetRoot(target.Model, target.Kind)
     if not playerPosition or not focus then return false end
+    local phase = SeaEventPhaseDirector:Update(target)
+    local stand, phaseFocus = SeaEventPhaseDirector:GetFocus(target, playerPosition)
+    if phase and phase.Phase == "Waiting Surface" then
+        SeaEventRuntime.CurrentSubstate = "Sea Beast submerged; waiting for surface"
+        return false
+    end
+    if phase and phase.Phase == "Critical Target" then
+        SeaEventRuntime.CurrentSubstate = "Target health critical; holding safe range"
+        return false
+    end
     local range = profile.PreferredRange or Config.Range
     if Config.SeaEventEngineAvoidLowHealth and seaEngineIsPlayerLow() then
         range = math.max(range, (profile.StopDistance or Config.SeaEventEngineStopDistance) + 80)
     end
-    if seaEngineDistance(playerPosition, focus.Position) > range then
-        seaEngineMoveToCombatPosition(target)
+    local actualFocus = phaseFocus and typeof(phaseFocus) == "Vector3" and phaseFocus or focus.Position
+    local targetDistance = seaEngineDistance(playerPosition, actualFocus)
+    if targetDistance > range or SeaEventPhaseDirector:ShouldReposition(target, playerPosition) then
+        if stand then
+            seaEngineMoveToCombatPosition(target)
+            SeaEventRuntime.CurrentCombatPoint = stand
+        else
+            seaEngineMoveToCombatPosition(target)
+        end
         return false
     end
-    local skill = seaEngineTryUseSkill(target, tool, category)
-    local m1 = seaEngineTryM1(target, tool)
+    if not SeaEventPhaseDirector:CanAttack(target) then return false end
+    local skill = false
+    local m1 = false
+    if SeaEventPhaseDirector:CanUseSkill(target) then
+        skill = seaEngineTryUseSkill(target, tool, category)
+    end
+    if SeaEventPhaseDirector:CanUseM1(target) then
+        m1 = seaEngineTryM1(target, tool)
+    end
     if skill or m1 then
         SeaEventRuntime.LastCombatTick = seaEngineNow()
         return true
@@ -7669,30 +9432,36 @@ end
 local function seaEngineDriveToward(destination, boatStatus, job)
     if typeof(destination) ~= "Vector3" or not boatStatus or not boatStatus.Model then return false end
     local boat = boatStatus.Model
-    local seat = boatStatus.Seat
+    local seat = boatStatus.Seat or Core:GetBoatSeat(boat)
     if not seat then return false end
-    local distance = seaEngineDistance(seat.Position, destination)
-    if distance <= 100 then
-        seaEngineStopBoat(boat)
-        return true
-    end
-    local targetPosition = Vector3.new(destination.X, seat.Position.Y, destination.Z)
-    local direction = targetPosition - seat.Position
-    if direction.Magnitude < 1 then
-        seaEngineStopBoat(boat)
-        return true
-    end
-    local forward = seat.CFrame.LookVector
-    local desired = direction.Unit
-    local dot = forward:Dot(desired)
-    local cross = forward:Cross(desired).Y
-    local throttle = dot < -0.25 and -0.4 or 1
-    local steer = math.clamp(cross * 2.2, -1, 1)
-    Core:SetBoatControls(boat, throttle, steer)
-    SeaEventRuntime.CurrentDestination = destination
     if job and not Core:IsActive(job) then
         seaEngineStopBoat(boat)
         return false
+    end
+    SeaEventRuntime.CurrentDestination = destination
+    local profile = SeaNavigation:GetRouteProfile("SeaEvent") or {}
+    profile.StopDistance = 100
+    profile.Speed = Config.SeaEventEngineNavigationSpeed or SeaNavigation.Settings.Speed
+    profile.CruiseHeight = Config.SeaEventEngineCruiseHeight or SeaNavigation.Settings.CruiseHeight
+    profile.Smooth = Config.SeaEventEngineSmoothNavigation ~= false
+    profile.Flat = Config.SeaEventEngineFlatNavigation ~= false
+    profile.ObstacleKind = SeaEventRuntime.CurrentTarget and SeaEventRuntime.CurrentTarget.Kind or "Default"
+    profile.ShouldStop = function()
+        return (job and not Core:IsActive(job)) or not State.Running
+    end
+    local memory = SeaNavigation:GetBoatMemory(boat)
+    local arrived, status = SeaNavigation:Step(
+        boat,
+        destination,
+        Config.SeaEventEngineNavigationArrival or 100,
+        memory,
+        profile,
+        0.12
+    )
+    SeaEventRuntime.NavigationStatus = status
+    if arrived then
+        seaEngineStopBoat(boat)
+        return true
     end
     return false
 end
@@ -8097,6 +9866,192 @@ local function seaEngineBuildUI()
         Default = true,
         Callback = function(value) Config.SeaEventEngineCircleWhenIdle = value end
     })
+
+    local navigation = OperationsTab:AddSection("Advanced Boat Navigation")
+    navigation:AddToggle("SeaEngine SmoothNavigation", {
+        Title = "Smooth boat navigation",
+        Description = "Uses the migrated smooth sailing controller with adaptive steering and position smoothing.",
+        Icon = "ship-wheel",
+        Default = true,
+        Callback = function(value)
+            Config.SeaEventEngineSmoothNavigation = value
+            SeaNavigation.Settings.Smooth = value
+        end
+    })
+    navigation:AddToggle("SeaEngine FlatNavigation", {
+        Title = "Keep route flat",
+        Description = "Maintains a stable cruise plane while navigating event zones.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value)
+            Config.SeaEventEngineFlatNavigation = value
+        end
+    })
+    navigation:AddToggle("SeaEngine ObstacleNavigation", {
+        Title = "Advanced obstacle avoidance",
+        Description = "Uses multi-height raycasts, obstacle memory and alternate steering sides.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value)
+            SeaNavigation.Settings.ObstacleEnabled = value
+        end
+    })
+    navigation:AddToggle("SeaEngine CollisionOptimization", {
+        Title = "Temporary collision optimization",
+        Description = "Temporarily disables boat and character collisions during smooth sailing, then restores them.",
+        Icon = "move",
+        Default = true,
+        Callback = function(value)
+            SeaNavigation.Settings.CollisionOptimization = value
+        end
+    })
+    navigation:AddToggle("SeaEngine LiftRecovery", {
+        Title = "Vertical stuck recovery",
+        Description = "Raises the boat in controlled stages when it stops progressing.",
+        Icon = "arrow-up",
+        Default = true,
+        Callback = function(value)
+            SeaNavigation.Settings.LiftEnabled = value
+        end
+    })
+    navigation:AddToggle("SeaEngine SeatRetry", {
+        Title = "Automatic seat weld recovery",
+        Description = "Retries boarding when the VehicleSeat weld is missing or detached.",
+        Icon = "anchor",
+        Default = true,
+        Callback = function(value)
+            SeaNavigation.Settings.SeatRetry = value
+        end
+    })
+    navigation:AddToggle("SeaEngine OrbitNavigation", {
+        Title = "Smooth orbital patrol",
+        Description = "Uses angular movement around the selected center while waiting for events.",
+        Icon = "orbit",
+        Default = true,
+        Callback = function(value)
+            SeaNavigation.Settings.OrbitEnabled = value
+        end
+    })
+    navigation:AddSlider("SeaEngine NavigationSpeed", {
+        Title = "Navigation speed",
+        Description = "Speed limit used by the smooth boat controller.",
+        Icon = "gauge",
+        Min = 20,
+        Max = 150,
+        Default = 90,
+        Suffix = " studs/s",
+        Callback = function(value)
+            Config.SeaEventEngineNavigationSpeed = value
+            SeaNavigation.Settings.Speed = value
+        end
+    })
+    navigation:AddSlider("SeaEngine CruiseHeight", {
+        Title = "Cruise height",
+        Description = "Preferred boat height used by smooth routes.",
+        Icon = "arrow-up-down",
+        Min = 0,
+        Max = 250,
+        Default = 35,
+        Suffix = " studs",
+        Callback = function(value)
+            Config.SeaEventEngineCruiseHeight = value
+            SeaNavigation.Settings.CruiseHeight = value
+        end
+    })
+    navigation:AddSlider("SeaEngine NavigationArrival", {
+        Title = "Navigation arrival distance",
+        Description = "Distance at which the boat stops before engaging a target.",
+        Icon = "target",
+        Min = 50,
+        Max = 500,
+        Default = 100,
+        Suffix = " studs",
+        Callback = function(value)
+            Config.SeaEventEngineNavigationArrival = value
+            SeaNavigation.Settings.ArrivalDistance = value
+        end
+    })
+    navigation:AddSlider("SeaEngine StuckSeconds", {
+        Title = "Stuck detection window",
+        Description = "Seconds without measurable progress before recovery starts.",
+        Icon = "timer",
+        Min = 2,
+        Max = 15,
+        Default = 5,
+        Suffix = " s",
+        Callback = function(value)
+            SeaNavigation.Settings.StuckSeconds = value
+        end
+    })
+    navigation:AddSlider("SeaEngine OrbitTurnGain", {
+        Title = "Orbit turn gain",
+        Description = "Controls how quickly the boat advances around the patrol circle.",
+        Icon = "rotate-cw",
+        Min = 0.1,
+        Max = 2,
+        Default = 0.8,
+        Callback = function(value)
+            SeaNavigation.Settings.OrbitTurnGain = value
+        end
+    })
+    local director = OperationsTab:AddSection("Event Phase Director")
+    director:AddToggle("SeaEngine PhaseDirector", {
+        Title = "Specialized event phase director",
+        Description = "Tracks Sea Beast surface state, Leviathan active segments and ship components.",
+        Icon = "workflow",
+        Default = true,
+        Callback = function(value)
+            SeaEventPhaseDirector:SetEnabled(value)
+        end
+    })
+    director:AddButton("SeaEngine PhaseReport", {
+        Title = "Current event phase report",
+        Description = "Shows current phase, health trend, selected segment and component transitions.",
+        Icon = "activity",
+        ButtonTitle = "Phase",
+        Callback = function()
+            GodLib:NotifyInfo("Event Phase Director", SeaEventPhaseDirector:GetReport(), 10)
+        end
+    })
+    director:AddButton("SeaEngine PhaseHistory", {
+        Title = "Current event phase history",
+        Description = "Shows the latest phase changes for the current target.",
+        Icon = "history",
+        ButtonTitle = "History",
+        Callback = function()
+            local target = SeaEventRuntime.CurrentTarget
+            GodLib:NotifyInfo("Phase History", SeaEventPhaseDirector:GetHistory(target, 25), 10)
+        end
+    })
+    director:AddButton("SeaEngine NavigationReport", {
+        Title = "Advanced boat navigation report",
+        Description = "Shows smooth sailing state, speed, obstacle avoidance, lift and recovery counters.",
+        Icon = "ship",
+        ButtonTitle = "Navigation",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Navigation", SeaNavigation:GetTelemetryReport(), 10)
+        end
+    })
+    director:AddButton("SeaEngine NavigationHistory", {
+        Title = "Boat navigation history",
+        Description = "Shows recent route, obstacle, recovery and seat events.",
+        Icon = "list",
+        ButtonTitle = "History",
+        Callback = function()
+            GodLib:NotifyInfo("Navigation History", SeaNavigation:GetHistoryReport(25), 10)
+        end
+    })
+    director:AddButton("SeaEngine NavigationReset", {
+        Title = "Reset navigation telemetry",
+        Description = "Resets counters and the recent navigation history.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Reset",
+        Callback = function()
+            SeaNavigation:ResetTelemetry()
+            GodLib:NotifySuccess("Sea Navigation", "Navigation telemetry reset.", 4)
+        end
+    })
+
     local combat = OperationsTab:AddSection("Sea Event Combat")
     combat:AddToggle("SeaEngine AutoCombat", {
         Title = "Automatic event combat",
@@ -9354,6 +11309,8 @@ SettingsTab:AddButton("Unload Sea Hub", {
         State.Running = false
         Core.Alive = false
         Core:StopMovement()
+        SeaNavigation:CancelAll("Sea Hub unloading")
+        SeaEventPhaseDirector:SetEnabled(false)
         stopSeaEventPilot()
         for name in pairs(Core.Jobs) do Core:StopJob(name) end
         for _, connection in ipairs(Core.Connections) do
