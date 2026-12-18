@@ -305,6 +305,114 @@ function Core:StopMovement()
     if tween then pcall(function() tween:Cancel() end) end
 end
 
+
+function Core:FlatDistance(a, b)
+    return ((a - b) * Vector3.new(1, 0, 1)).Magnitude
+end
+
+function Core:GetBoatFolder()
+    local world = Workspace:FindFirstChild("_WorldOrigin")
+    return world and world:FindFirstChild("Locations") and Workspace:FindFirstChild("Boats")
+        or Workspace:FindFirstChild("Boats")
+end
+
+function Core:FindPlayerBoat()
+    local boats = Workspace:FindFirstChild("Boats")
+    if not boats then return nil end
+    local fallback
+    for _, boat in ipairs(boats:GetChildren()) do
+        local owner = boat:FindFirstChild("Owner")
+        local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+        if owner and owner.Value == player and seat then
+            if seat.CFrame.UpVector.Y >= 0.5 and seat.Position.Y >= 2 then
+                return boat
+            end
+            fallback = fallback or boat
+        end
+    end
+    return fallback
+end
+
+function Core:GetBoatSeat(boat)
+    boat = boat or self:FindPlayerBoat()
+    return boat and boat:FindFirstChildWhichIsA("VehicleSeat", true) or nil
+end
+
+function Core:GetBoatKey(displayName)
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local boatInfoModule = modules and modules:FindFirstChild("BoatInfo")
+    if not boatInfoModule then return nil end
+    local ok, boatInfo = pcall(require, boatInfoModule)
+    if not ok or type(boatInfo) ~= "table" or type(boatInfo.getForDealer) ~= "function" then return nil end
+    local teamName = player.Team and player.Team.Name == "Pirates" and "Pirate" or "Marine"
+    local okList, list = pcall(boatInfo.getForDealer, teamName)
+    if not okList then return nil end
+    for _, key in ipairs(list) do
+        local info = boatInfo.List and boatInfo.List[key]
+        if info and info.DisplayName == displayName then return key end
+    end
+    return nil
+end
+
+function Core:BuyBoat(boatKey)
+    if type(boatKey) ~= "string" or boatKey == "" then return false end
+    local response, status = self:Invoke("BuyBoat", boatKey)
+    if status ~= nil and status ~= 1 then
+        self:Log("Compra de barco recusada: " .. tostring(boatKey) .. " / " .. tostring(status))
+    end
+    return response, status
+end
+
+function Core:SitInBoat(boat, job)
+    local character, humanoid, root = self:GetCharacter()
+    local seat = self:GetBoatSeat(boat)
+    if not character or not humanoid or not root or not boat or not seat then return false end
+    if (seat.Position - root.Position).Magnitude > 15 then
+        if not self:MoveTo(seat.Position + Vector3.new(0, 3, 0), job, "Boat Seat", 8) then return false end
+    end
+    if (seat.Position - root.Position).Magnitude > 15 then return false end
+    if seat.Occupant and seat.Occupant ~= humanoid then return false end
+    humanoid.PlatformStand = false
+    for _ = 1, 3 do
+        if job and not self:IsActive(job) then return false end
+        if humanoid.SeatPart == seat and seat:FindFirstChild("SeatWeld") then return true end
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = seat.CFrame * CFrame.new(0, 2.5, 0)
+        pcall(function() seat:Sit(humanoid) end)
+        local untilAt = os.clock() + 2
+        repeat
+            if job and not self:IsActive(job) then return false end
+            if humanoid.SeatPart == seat and seat:FindFirstChild("SeatWeld") then return true end
+            task.wait(0.1)
+        until os.clock() >= untilAt
+    end
+    return humanoid.SeatPart == seat
+end
+
+function Core:BoatObstacle(origin, direction, boat)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local excluded = {player.Character}
+    if boat then table.insert(excluded, boat) end
+    params.FilterDescendantsInstances = excluded
+    params.IgnoreWater = false
+    local result = Workspace:Raycast(origin, direction, params)
+    if not result then return nil end
+    return result.Instance, result.Position, result.Normal, result.Material
+end
+
+function Core:ApproachBoatTarget(targetPosition, job, label)
+    local _, _, root = self:GetCharacter()
+    if not root then return false end
+    if self:FlatDistance(targetPosition, root.Position) > 100 then
+        if root.Position.Y < 70 then
+            return self:MoveTo(Vector3.new(root.Position.X, 80, root.Position.Z), job, "Climb Above Sea", 12)
+        end
+        return self:MoveTo(Vector3.new(targetPosition.X, 80, targetPosition.Z), job, label or "Boat Target", 18)
+    end
+    return self:MoveTo(targetPosition, job, label or "Boat Target", 12)
+end
+
 function Core:GetCombat()
     if self.Combat and self.Combat.CombatUtil and self.Combat.Global and self.Combat.RegisterAttack then
         return self.Combat
