@@ -4806,6 +4806,10 @@ local function expeditionGetPrehistoricVentSnapshot(island)
     local snapshot = {}
     for _, vent in ipairs(folder and folder:GetChildren() or {}) do
         local position = expeditionPosition(vent)
+        if not position then
+            local part = vent:IsA("BasePart") and vent or vent:FindFirstChildWhichIsA("BasePart", true)
+            position = part and part.Position or nil
+        end
         if position then
             table.insert(snapshot, {
                 Object = vent,
@@ -9688,7 +9692,10 @@ local function seaEngineGetTargetRoot(model, kind)
         if segment and segment.Root and segment.Root:IsA("BasePart") then return segment.Root end
     elseif kind == "Volcano Vent" then
         if model:IsA("BasePart") then return model end
-        return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+        if model:IsA("Model") then
+            return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+        end
+        return model:FindFirstChildWhichIsA("BasePart", true)
     end
     return Core:GetSeaEventRoot(model)
 end
