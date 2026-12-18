@@ -1122,6 +1122,7 @@ local SeaTab = Window:AddTab({Title = "Sea Events", Icon = "waves"})
 local LeviathanTab = Window:AddTab({Title = "Leviathan", Icon = "fish"})
 local KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
 local ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
+local OperationsTab = Window:AddTab({Title = "Sea Operations", Icon = "ship"})
 local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
 
 local Config = {
@@ -3903,6 +3904,10 @@ local function expeditionFindEmberTemplate()
     return Workspace:FindFirstChild("EmberTemplate")
 end
 
+local function expeditionGetEmberTemplate()
+    return expeditionFindEmberTemplate()
+end
+
 local function expeditionGetEmberPart(template)
     if not template then return nil end
     local part = template:IsA("BasePart") and template or expeditionFind(template, {"Part", "Handle"}, true)
@@ -4557,6 +4562,2042 @@ local function expeditionUpdate()
     ok, err = pcall(expeditionRunPrehistoric)
     if not ok then expeditionError("Prehistoric automation", err) end
 end
+
+
+local SeaOperations = {
+    Enabled = true,
+    LastUpdate = 0,
+    LastThreatScan = 0,
+    LastTelemetry = 0,
+    LastTargetCycle = 0,
+    LastCombatAction = 0,
+    LastBoatScan = 0,
+    LastResourceScan = 0,
+    LastRouteUpdate = 0,
+    Threats = {},
+    ThreatByModel = setmetatable({}, {__mode = "k"}),
+    TargetHistory = {},
+    TargetHistoryLimit = 120,
+    Telemetry = {},
+    BoatTelemetry = {},
+    Resources = {},
+    ResourceByName = {},
+    Route = {},
+    RouteIndex = 1,
+    RouteJob = nil,
+    CombatJob = nil,
+    ThreatJob = nil,
+    LastTargetName = nil,
+    LastTargetKind = nil,
+    LastTargetChanged = 0,
+    LastHealth = nil,
+    LastHealthAt = 0,
+    LastBoatHealth = nil,
+    LastBoatHealthAt = 0,
+    LastPosition = nil,
+    LastProgressAt = 0,
+    StuckCount = 0,
+    LastDodgeAt = 0,
+    LastDodgePosition = nil,
+    LastWarning = {},
+    LastPromptAt = {},
+    LastResourceAt = {},
+    EventCounter = 0,
+    ActionCounter = 0,
+    Errors = {},
+    ErrorLimit = 40,
+    SessionStarted = os.time(),
+    SessionStats = {
+        Scans = 0,
+        TargetsSeen = 0,
+        TargetChanges = 0,
+        ThreatAlerts = 0,
+        CombatActions = 0,
+        BoatRecoveries = 0,
+        ResourcesSeen = 0,
+        RouteArrivals = 0,
+        Errors = 0
+    }
+}
+
+Config.SeaOperationsEnabled = true
+Config.SeaThreatMonitor = true
+Config.SeaThreatInterval = 0.75
+Config.SeaThreatAlertDistance = 1800
+Config.SeaThreatAlertCooldown = 12
+Config.SeaTargetLock = false
+Config.SeaTargetPriority = "Balanced"
+Config.SeaTargetRefresh = 1.2
+Config.SeaTargetMemory = 8
+Config.SeaTargetIgnoreDead = true
+Config.SeaTargetIgnoreDistance = 12000
+Config.SeaCombatProfiles = true
+Config.SeaCombatAssist = false
+Config.SeaCombatApproach = false
+Config.SeaCombatStopDistance = 95
+Config.SeaCombatReposition = false
+Config.SeaCombatRepositionDistance = 55
+Config.SeaCombatMaxApproach = 600
+Config.SeaCombatAutoWeapon = false
+Config.SeaCombatAutoAttack = false
+Config.SeaCombatAutoSkills = false
+Config.SeaCombatAttackCooldown = 0.32
+Config.SeaCombatSkillCooldown = 1.25
+Config.SeaCombatRespectDodge = true
+Config.SeaCombatUseTargetHealth = true
+Config.SeaCombatShipFocus = true
+Config.SeaCombatSeaBeastFocus = true
+Config.SeaCombatTerrorsharkDodge = true
+Config.SeaCombatLeviathanSegments = true
+Config.SeaBoatTelemetry = true
+Config.SeaBoatStuckMonitor = true
+Config.SeaBoatStuckSeconds = 9
+Config.SeaBoatRecoveryEnabled = false
+Config.SeaBoatRecoveryReverse = 1.5
+Config.SeaBoatHealthAlert = 0.35
+Config.SeaBoatLowHealthStop = false
+Config.SeaRouteEnabled = false
+Config.SeaRouteLoop = false
+Config.SeaRouteStopDistance = 260
+Config.SeaRouteWaypointPause = 2
+Config.SeaRouteUseZones = true
+Config.SeaResourceMonitor = true
+Config.SeaResourceInterval = 2
+Config.SeaResourceAlert = true
+Config.SeaResourceAlertDistance = 2500
+Config.SeaResourceMaxRecords = 100
+Config.SeaResourceAutoApproach = false
+Config.SeaResourceApproachDistance = 18
+Config.SeaResourceApproachHeight = 7
+Config.SeaResourceNames = {
+    ["Chest"] = true,
+    ["Chest1"] = true,
+    ["Chest2"] = true,
+    ["Chest3"] = true,
+    ["Fruit"] = true,
+    ["BloxFruit"] = true,
+    ["AzureEmber"] = true,
+    ["Azure Ember"] = true,
+    ["DinoBone"] = true,
+    ["DragonEgg"] = true,
+    ["MirageChest"] = true
+}
+Config.SeaOperationLog = true
+Config.SeaOperationDebug = false
+Config.SeaOperationMaxActionsPerMinute = 24
+Config.SeaOperationRequireThirdSea = true
+Config.SeaOperationStopOnDeath = true
+Config.SeaOperationSafeMode = true
+Config.SeaOperationHistoryLimit = 120
+Config.SeaOperationScanBudget = 3500
+Config.SeaOperationDistanceUnits = "studs"
+Config.SeaOperationShowDiagnostics = true
+Config.SeaOperationAutoSelectTarget = false
+Config.SeaOperationAutoClearTarget = true
+Config.SeaOperationTargetLockSeconds = 20
+Config.SeaOperationRouteName = "Level 6"
+
+local SeaOperationPriority = {
+    Threat = 1,
+    Leviathan = 2,
+    ["Sea Beast"] = 3,
+    Terrorshark = 4,
+    ["Ghost Ship"] = 5,
+    Ship = 6,
+    Piranha = 7,
+    Shark = 8
+}
+
+local SeaOperationProfiles = {
+    Leviathan = {
+        StopDistance = 150,
+        PreferredRange = 220,
+        MaxApproach = 1200,
+        Weapon = "Gun",
+        UseSkills = true,
+        Dodge = true,
+        Focus = "ActiveSegment"
+    },
+    ["Sea Beast"] = {
+        StopDistance = 170,
+        PreferredRange = 240,
+        MaxApproach = 1200,
+        Weapon = "Gun",
+        UseSkills = true,
+        Dodge = true,
+        Focus = "SeaBeastRoot"
+    },
+    Terrorshark = {
+        StopDistance = 125,
+        PreferredRange = 190,
+        MaxApproach = 1000,
+        Weapon = "Gun",
+        UseSkills = true,
+        Dodge = true,
+        Focus = "Root"
+    },
+    ["Ghost Ship"] = {
+        StopDistance = 90,
+        PreferredRange = 130,
+        MaxApproach = 1500,
+        Weapon = "Gun",
+        UseSkills = true,
+        Dodge = false,
+        Focus = "Engine"
+    },
+    Ship = {
+        StopDistance = 90,
+        PreferredRange = 130,
+        MaxApproach = 1500,
+        Weapon = "Gun",
+        UseSkills = true,
+        Dodge = false,
+        Focus = "Engine"
+    },
+    Piranha = {
+        StopDistance = 55,
+        PreferredRange = 85,
+        MaxApproach = 700,
+        Weapon = "Melee",
+        UseSkills = true,
+        Dodge = false,
+        Focus = "Root"
+    },
+    Shark = {
+        StopDistance = 65,
+        PreferredRange = 95,
+        MaxApproach = 700,
+        Weapon = "Melee",
+        UseSkills = true,
+        Dodge = false,
+        Focus = "Root"
+    }
+}
+
+local function seaOpNow()
+    return os.clock()
+end
+
+local function seaOpLog(message)
+    if Config.SeaOperationDebug then
+        print("[Sea Hub/Operations] " .. tostring(message))
+    end
+end
+
+local function seaOpError(scope, err)
+    local entry = {
+        At = os.time(),
+        Scope = tostring(scope),
+        Error = tostring(err)
+    }
+    table.insert(SeaOperations.Errors, entry)
+    while #SeaOperations.Errors > SeaOperations.ErrorLimit do
+        table.remove(SeaOperations.Errors, 1)
+    end
+    SeaOperations.SessionStats.Errors += 1
+    Expedition.LastError = entry.Scope .. ": " .. entry.Error
+    warn("[Sea Hub/Operations] " .. entry.Scope .. ": " .. entry.Error)
+end
+
+local function seaOpProtected(scope, callback, ...)
+    if type(callback) ~= "function" then return false, "callback unavailable" end
+    local args = table.pack(...)
+    local packed = table.pack(pcall(function()
+        return callback(table.unpack(args, 1, args.n))
+    end))
+    if not packed[1] then
+        seaOpError(scope, packed[2])
+        return false, packed[2]
+    end
+    return true, table.unpack(packed, 2, packed.n)
+end
+
+local function seaOpIsAlive(instance)
+    if not instance then return false end
+    local ok, parent = pcall(function() return instance.Parent end)
+    return ok and parent ~= nil
+end
+
+local function seaOpRoot(model)
+    if not model then return nil end
+    return Core:GetSeaEventRoot(model) or rootOf(model)
+end
+
+local function seaOpPosition(instance)
+    if not instance then return nil end
+    local ok, position = pcall(function()
+        if instance:IsA("BasePart") then return instance.Position end
+        if instance:IsA("Attachment") then return instance.WorldPosition end
+        if instance:IsA("Model") then return instance:GetPivot().Position end
+        return nil
+    end)
+    return ok and position or nil
+end
+
+local function seaOpDistance(a, b)
+    if not a or not b then return math.huge end
+    local ok, distance = pcall(function() return (a - b).Magnitude end)
+    return ok and distance or math.huge
+end
+
+local function seaOpPlayer()
+    local character, humanoid, root = Core:GetCharacter()
+    return character, humanoid, root
+end
+
+local function seaOpPlayerPosition()
+    local _, _, root = seaOpPlayer()
+    return root and root.Position or nil
+end
+
+local function seaOpSeaAllowed()
+    if not Config.SeaOperationRequireThirdSea then return true end
+    return expeditionIsThirdSea()
+end
+
+local function seaOpNormalizeKind(kind)
+    if type(kind) ~= "string" then return "Unknown" end
+    if kind == "Ghost Ship" then return "Ghost Ship" end
+    if kind == "Ship" then return "Ship" end
+    if kind:lower():find("leviathan", 1, true) then return "Leviathan" end
+    if kind:lower():find("beast", 1, true) then return "Sea Beast" end
+    if kind:lower():find("terror", 1, true) then return "Terrorshark" end
+    return kind
+end
+
+local function seaOpTargetValid(target)
+    if type(target) ~= "table" or not target.Model then return false end
+    if not seaOpIsAlive(target.Model) then return false end
+    local root = seaOpRoot(target.Model)
+    if not root or not seaOpIsAlive(root) then return false end
+    local health = Core:GetSeaEventHealth(target.Model)
+    if Config.SeaTargetIgnoreDead and health and health <= 0 then return false end
+    local position = Core:GetSeaEventSpot(target.Model)
+    if not position then return false end
+    local playerPosition = seaOpPlayerPosition()
+    if playerPosition and seaOpDistance(playerPosition, position) > Config.SeaTargetIgnoreDistance then
+        return false
+    end
+    return true
+end
+
+local function seaOpRecord(category, name, detail, extra)
+    if not Config.SeaOperationLog then return end
+    SeaOperations.EventCounter += 1
+    local record = {
+        Id = SeaOperations.EventCounter,
+        Time = os.time(),
+        Clock = seaOpNow(),
+        Category = tostring(category),
+        Name = tostring(name or "Unknown"),
+        Detail = tostring(detail or ""),
+        Extra = extra
+    }
+    table.insert(SeaOperations.TargetHistory, record)
+    while #SeaOperations.TargetHistory > Config.SeaOperationHistoryLimit do
+        table.remove(SeaOperations.TargetHistory, 1)
+    end
+    expeditionRecord(category, name, detail)
+end
+
+local function seaOpNotify(key, title, message, cooldown)
+    local now = seaOpNow()
+    local last = SeaOperations.LastWarning[key] or 0
+    if now - last < (cooldown or Config.SeaThreatAlertCooldown) then return false end
+    SeaOperations.LastWarning[key] = now
+    pcall(function() GodLib:NotifyInfo(title, message, 5) end)
+    return true
+end
+
+local function seaOpGetThreatClass(kind, distance, health)
+    if kind == "Threat" or kind == "Leviathan" or kind == "Terrorshark" then
+        return "Critical"
+    end
+    if kind == "Sea Beast" or kind == "Ghost Ship" then
+        return distance <= 900 and "High" or "Medium"
+    end
+    if kind == "Ship" then
+        return distance <= 600 and "Medium" or "Low"
+    end
+    if kind == "Shark" or kind == "Piranha" then
+        return distance <= 250 and "Medium" or "Low"
+    end
+    return "Info"
+end
+
+local function seaOpThreatScore(target)
+    local kind = seaOpNormalizeKind(target.Kind)
+    local base = SeaOperationPriority[kind] or 20
+    local distance = tonumber(target.Distance) or math.huge
+    local health = tonumber(target.Health)
+    local healthBonus = health and health <= 0 and 1000 or 0
+    local distanceBonus = math.min(distance / 1000, 15)
+    local priorityMode = Config.SeaTargetPriority
+    if priorityMode == "Nearest" then
+        return distance + healthBonus
+    elseif priorityMode == "Danger" then
+        return base * 100 - distanceBonus + healthBonus
+    end
+    return base * 100 + distanceBonus + healthBonus
+end
+
+local function seaOpSortTargets(targets)
+    table.sort(targets, function(a, b)
+        local scoreA = seaOpThreatScore(a)
+        local scoreB = seaOpThreatScore(b)
+        if Config.SeaTargetPriority == "Nearest" then
+            return scoreA < scoreB
+        end
+        return scoreA < scoreB
+    end)
+    return targets
+end
+
+local function seaOpRefreshTargetSnapshot(target)
+    if not seaOpTargetValid(target) then return nil end
+    local snapshot = Core:GetSeaEventTargetSnapshot(target)
+    if not snapshot then return nil end
+    snapshot.Kind = seaOpNormalizeKind(snapshot.Kind)
+    snapshot.Priority = SeaOperationPriority[snapshot.Kind] or 20
+    snapshot.Threat = seaOpGetThreatClass(snapshot.Kind, snapshot.Distance, snapshot.Health)
+    snapshot.HealthPercent = nil
+    local maxHealth = target.MaxHealth or target.Model:GetAttribute("MaxHealth")
+    if type(maxHealth) == "number" and maxHealth > 0 and snapshot.Health then
+        snapshot.HealthPercent = math.clamp(snapshot.Health / maxHealth, 0, 1)
+    end
+    return snapshot
+end
+
+local function seaOpGetAllTargets()
+    local position = seaOpPlayerPosition()
+    if not position then return {} end
+    local targets = {}
+    local seen = {}
+    local function add(target)
+        if not target or not target.Model or seen[target.Model] then return end
+        seen[target.Model] = true
+        local snapshot = seaOpRefreshTargetSnapshot(target)
+        if snapshot then table.insert(targets, snapshot) end
+    end
+    local scanned = Core:ScanSeaEvents(position)
+    for _, target in ipairs(scanned) do add(target) end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local beasts = Workspace:FindFirstChild("SeaBeasts")
+    local function inspect(folder, isBeast)
+        if not folder then return end
+        for _, model in ipairs(folder:GetChildren()) do
+            if model:IsA("Model") then
+                local kind = Core:SeaEventKind(model, isBeast)
+                if kind and Core:IsSeaEventSelected(kind) and not seen[model] then
+                    local spot = Core:GetSeaEventSpot(model)
+                    if spot then
+                        add({
+                            Model = model,
+                            Root = seaOpRoot(model),
+                            Kind = kind,
+                            Position = spot,
+                            Distance = seaOpDistance(position, spot),
+                            Health = Core:GetSeaEventHealth(model)
+                        })
+                    end
+                end
+            end
+        end
+    end
+    inspect(enemies, false)
+    inspect(beasts, true)
+    return seaOpSortTargets(targets)
+end
+
+local function seaOpFindByKind(kind)
+    kind = seaOpNormalizeKind(kind)
+    for _, target in ipairs(seaOpGetAllTargets()) do
+        if target.Kind == kind then return target end
+    end
+    return nil
+end
+
+local function seaOpGetTargetReport(target)
+    if not target then return "No active target" end
+    local snapshot = seaOpRefreshTargetSnapshot(target)
+    if not snapshot then return "Target disappeared or is no longer valid" end
+    return table.concat({
+        "Name: " .. tostring(snapshot.Model.Name),
+        "Kind: " .. tostring(snapshot.Kind),
+        "Threat: " .. tostring(snapshot.Threat),
+        "Distance: " .. tostring(math.floor(snapshot.Distance)) .. " studs",
+        "Health: " .. tostring(snapshot.Health or "Unknown"),
+        "Position: " .. tostring(snapshot.Position),
+        "Root: " .. tostring(snapshot.Root and snapshot.Root.Name or "None"),
+        "Parent: " .. tostring(snapshot.Model.Parent and snapshot.Model.Parent.Name or "None")
+    }, "\n")
+end
+
+local function seaOpSetTarget(target, reason)
+    if not target or not seaOpTargetValid(target) then return false end
+    local snapshot = seaOpRefreshTargetSnapshot(target)
+    if not snapshot then return false end
+    local previous = State.Target
+    if previous and previous.Model == snapshot.Model then
+        State.Target = snapshot
+        return true
+    end
+    State.Target = snapshot
+    SeaOperations.LastTargetName = snapshot.Model.Name
+    SeaOperations.LastTargetKind = snapshot.Kind
+    SeaOperations.LastTargetChanged = seaOpNow()
+    SeaOperations.LastHealth = snapshot.Health
+    SeaOperations.LastHealthAt = seaOpNow()
+    SeaOperations.SessionStats.TargetChanges += 1
+    seaOpRecord("Target Lock", snapshot.Model.Name, reason or snapshot.Kind, {
+        Kind = snapshot.Kind,
+        Distance = snapshot.Distance
+    })
+    Expedition.LastAction = "Target: " .. snapshot.Model.Name
+    return true
+end
+
+local function seaOpClearTarget(reason)
+    local old = State.Target
+    State.Target = nil
+    if old and old.Model then
+        seaOpRecord("Target Clear", old.Model.Name, reason or "Cleared")
+    end
+    SeaOperations.LastTargetName = nil
+    SeaOperations.LastTargetKind = nil
+    return true
+end
+
+local function seaOpSelectTarget(force)
+    local now = seaOpNow()
+    if not force and now - SeaOperations.LastTargetCycle < Config.SeaTargetRefresh then
+        return State.Target
+    end
+    SeaOperations.LastTargetCycle = now
+    if Config.SeaTargetLock and State.Target and seaOpTargetValid(State.Target) then
+        local locked = seaOpRefreshTargetSnapshot(State.Target)
+        if locked then
+            State.Target = locked
+            return locked
+        end
+    end
+    local targets = seaOpGetAllTargets()
+    SeaOperations.SessionStats.TargetsSeen += #targets
+    local selected = targets[1]
+    if selected then
+        seaOpSetTarget(selected, "Automatic priority selection")
+    elseif Config.SeaOperationAutoClearTarget then
+        seaOpClearTarget("No valid sea event target")
+    end
+    return selected
+end
+
+local function seaOpGetProfile(target)
+    if not Config.SeaCombatProfiles or not target then
+        return {
+            StopDistance = Config.SeaCombatStopDistance,
+            PreferredRange = Config.Range,
+            MaxApproach = Config.SeaCombatMaxApproach,
+            Weapon = Config.Weapon,
+            UseSkills = Config.SeaCombatAutoSkills,
+            Dodge = true,
+            Focus = "Root"
+        }
+    end
+    local profile = SeaOperationProfiles[seaOpNormalizeKind(target.Kind)]
+    if not profile then
+        return {
+            StopDistance = Config.SeaCombatStopDistance,
+            PreferredRange = Config.Range,
+            MaxApproach = Config.SeaCombatMaxApproach,
+            Weapon = Config.Weapon,
+            UseSkills = Config.SeaCombatAutoSkills,
+            Dodge = true,
+            Focus = "Root"
+        }
+    end
+    return profile
+end
+
+local function seaOpGetTargetFocus(target)
+    if not target or not target.Model then return nil end
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Leviathan" and Config.SeaCombatLeviathanSegments then
+        local segment = expeditionGetLeviathanPriorityPart()
+        if segment and segment.Root and seaOpIsAlive(segment.Root) then
+            return segment.Root, segment.Model
+        end
+    end
+    if kind == "Ship" or kind == "Ghost Ship" then
+        local engine = target.Model:FindFirstChild("Engine")
+        if engine and engine:IsA("BasePart") then return engine, target.Model end
+    end
+    return seaOpRoot(target.Model), target.Model
+end
+
+local function seaOpGetBoatStatus()
+    local boat = Core:FindPlayerBoat()
+    if not boat then
+        return {
+            Exists = false,
+            Name = "None",
+            Health = nil,
+            MaxHealth = nil,
+            HealthPercent = nil,
+            Seat = nil,
+            Root = nil,
+            Position = nil,
+            Speed = 0,
+            Occupied = false
+        }
+    end
+    local root = Core:GetBoatRoot(boat)
+    local seat = Core:GetBoatSeat(boat)
+    local health = Core:GetBoatHealth(boat)
+    local maxHealth = boat:GetAttribute("MaxHealth")
+    if type(maxHealth) ~= "number" then
+        local value = boat:FindFirstChild("MaxHealth", true)
+        if value and (value:IsA("NumberValue") or value:IsA("IntValue")) then
+            maxHealth = value.Value
+        end
+    end
+    local percent
+    if health and maxHealth and maxHealth > 0 then
+        percent = math.clamp(health / maxHealth, 0, 1)
+    end
+    local velocity = root and root.AssemblyLinearVelocity or Vector3.zero
+    return {
+        Exists = true,
+        Model = boat,
+        Name = boat.Name,
+        Health = health,
+        MaxHealth = maxHealth,
+        HealthPercent = percent,
+        Seat = seat,
+        Root = root,
+        Position = root and root.Position or nil,
+        Speed = velocity.Magnitude,
+        Occupied = seat and seat.Occupant ~= nil or false,
+        SeatOccupant = seat and seat.Occupant or nil
+    }
+end
+
+local function seaOpUpdateBoatTelemetry()
+    local status = seaOpGetBoatStatus()
+    SeaOperations.BoatTelemetry = status
+    if not status.Exists then
+        SeaOperations.LastBoatHealth = nil
+        return status
+    end
+    local now = seaOpNow()
+    if status.Health ~= nil then
+        if SeaOperations.LastBoatHealth and status.Health < SeaOperations.LastBoatHealth then
+            local lost = SeaOperations.LastBoatHealth - status.Health
+            seaOpRecord("Boat Damage", status.Name, "Health decreased by " .. tostring(math.floor(lost)))
+        end
+        SeaOperations.LastBoatHealth = status.Health
+        SeaOperations.LastBoatHealthAt = now
+    end
+    if status.HealthPercent and status.HealthPercent <= Config.SeaBoatHealthAlert then
+        seaOpNotify("BoatLowHealth", "Boat integrity", "Boat health is low (" .. tostring(math.floor(status.HealthPercent * 100)) .. "%).", 15)
+        if Config.SeaBoatLowHealthStop then
+            Core:StopBoat(status.Model)
+        end
+    end
+    return status
+end
+
+local function seaOpDetectStuckBoat(status)
+    if not status or not status.Exists or not status.Position then
+        SeaOperations.LastPosition = nil
+        SeaOperations.StuckCount = 0
+        return false
+    end
+    local now = seaOpNow()
+    if not SeaOperations.LastPosition then
+        SeaOperations.LastPosition = status.Position
+        SeaOperations.LastProgressAt = now
+        return false
+    end
+    local moved = seaOpDistance(status.Position, SeaOperations.LastPosition)
+    if moved >= 7 then
+        SeaOperations.LastPosition = status.Position
+        SeaOperations.LastProgressAt = now
+        SeaOperations.StuckCount = 0
+        return false
+    end
+    if now - SeaOperations.LastProgressAt >= Config.SeaBoatStuckSeconds then
+        SeaOperations.StuckCount += 1
+        SeaOperations.LastProgressAt = now
+        seaOpRecord("Boat Stuck", status.Name, "No meaningful movement detected")
+        seaOpNotify("BoatStuck", "Boat navigation", "Boat may be stuck. Recovery is " .. (Config.SeaBoatRecoveryEnabled and "enabled" or "disabled") .. ".", 12)
+        return true
+    end
+    return false
+end
+
+local function seaOpRecoverBoat(status)
+    if not Config.SeaBoatRecoveryEnabled or not status or not status.Exists then return false end
+    local boat = status.Model
+    local seat = status.Seat
+    if not boat or not seat then return false end
+    Core:SetBoatControls(boat, -0.45, (SeaOperations.StuckCount % 2 == 0) and 0.75 or -0.75)
+    local untilAt = seaOpNow() + Config.SeaBoatRecoveryReverse
+    while seaOpNow() < untilAt do
+        if not State.Running or not Config.SeaOperationsEnabled then break end
+        task.wait(0.1)
+    end
+    Core:StopBoat(boat)
+    SeaOperations.SessionStats.BoatRecoveries += 1
+    seaOpRecord("Boat Recovery", boat.Name, "Reverse and steering pulse")
+    return true
+end
+
+local function seaOpThreatScan()
+    if not Config.SeaThreatMonitor then return {} end
+    local now = seaOpNow()
+    if now - SeaOperations.LastThreatScan < Config.SeaThreatInterval then
+        return SeaOperations.Threats
+    end
+    SeaOperations.LastThreatScan = now
+    local targets = seaOpGetAllTargets()
+    local threats = {}
+    for _, target in ipairs(targets) do
+        local class = seaOpGetThreatClass(target.Kind, target.Distance, target.Health)
+        target.Threat = class
+        target.Score = seaOpThreatScore(target)
+        table.insert(threats, target)
+        local previous = SeaOperations.ThreatByModel[target.Model]
+        if not previous then
+            SeaOperations.SessionStats.ThreatAlerts += 1
+            seaOpRecord("Threat Detected", target.Model.Name, class .. " / " .. tostring(math.floor(target.Distance)) .. " studs")
+            if target.Distance <= Config.SeaThreatAlertDistance then
+                seaOpNotify("Threat_" .. target.Model:GetDebugId(), "Sea threat: " .. target.Kind,
+                    target.Model.Name .. " detected at " .. tostring(math.floor(target.Distance)) .. " studs.", Config.SeaThreatAlertCooldown)
+            end
+        end
+        SeaOperations.ThreatByModel[target.Model] = {
+            Kind = target.Kind,
+            Distance = target.Distance,
+            Health = target.Health,
+            Threat = class,
+            Updated = now
+        }
+    end
+    for model in pairs(SeaOperations.ThreatByModel) do
+        if not seaOpIsAlive(model) then
+            SeaOperations.ThreatByModel[model] = nil
+        end
+    end
+    SeaOperations.Threats = threats
+    SeaOperations.SessionStats.Scans += 1
+    return threats
+end
+
+local function seaOpGetThreatReport()
+    local threats = seaOpThreatScan()
+    local lines = {}
+    for index, target in ipairs(threats) do
+        table.insert(lines, string.format("%d. %s | %s | %s | %d studs | HP %s",
+            index,
+            target.Model.Name,
+            target.Kind,
+            target.Threat,
+            math.floor(target.Distance),
+            tostring(target.Health or "N/A")))
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No sea threats detected"
+end
+
+local function seaOpFindShipComponents(model)
+    if not model then return {} end
+    local components = {}
+    local seen = {}
+    for _, object in ipairs(model:GetDescendants()) do
+        if object:IsA("BasePart") then
+            local lower = string.lower(object.Name)
+            local kind
+            if lower == "engine" or lower:find("engine", 1, true) then
+                kind = "Engine"
+            elseif lower:find("cannon", 1, true) then
+                kind = "Cannon"
+            elseif lower:find("mast", 1, true) then
+                kind = "Mast"
+            elseif lower:find("wheel", 1, true) then
+                kind = "Wheel"
+            elseif lower:find("hull", 1, true) then
+                kind = "Hull"
+            end
+            if kind and not seen[object] then
+                seen[object] = true
+                table.insert(components, {
+                    Part = object,
+                    Name = object.Name,
+                    Kind = kind,
+                    Position = object.Position,
+                    Distance = seaOpDistance(object.Position, seaOpPlayerPosition())
+                })
+            end
+        end
+    end
+    table.sort(components, function(a, b)
+        local order = {Engine = 1, Cannon = 2, Hull = 3, Mast = 4, Wheel = 5}
+        if order[a.Kind] ~= order[b.Kind] then return order[a.Kind] < order[b.Kind] end
+        return a.Distance < b.Distance
+    end)
+    return components
+end
+
+local function seaOpGetShipReport()
+    local target = State.Target
+    if not target or (target.Kind ~= "Ship" and target.Kind ~= "Ghost Ship") then
+        for _, candidate in ipairs(SeaOperations.Threats) do
+            if candidate.Kind == "Ship" or candidate.Kind == "Ghost Ship" then
+                target = candidate
+                break
+            end
+        end
+    end
+    if not target then return "No ship target selected" end
+    local components = seaOpFindShipComponents(target.Model)
+    local lines = {
+        "Ship: " .. tostring(target.Model.Name),
+        "Health: " .. tostring(Core:GetSeaEventHealth(target.Model) or "Unknown"),
+        "Distance: " .. tostring(math.floor(target.Distance or 0)) .. " studs"
+    }
+    for _, component in ipairs(components) do
+        table.insert(lines, string.format("%s: %s (%d studs)", component.Kind, component.Name, math.floor(component.Distance)))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaOpGetLeviathanFocusReport()
+    local model = expeditionGetLeviathanModels()[1]
+    if not model then return "No Leviathan detected" end
+    local segments = expeditionGetLeviathanParts(model)
+    local lines = {"Leviathan: " .. model.Name, "Segments: " .. tostring(#segments)}
+    for _, segment in ipairs(segments) do
+        table.insert(lines, string.format("%s | Health=%s | Enabled=%s | Distance=%d",
+            segment.Name,
+            tostring(segment.Health or "N/A"),
+            tostring(segment.HealthEnabled),
+            math.floor(segment.Distance or 0)))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaOpGetCombatPosition(target)
+    if not target then return nil end
+    local profile = seaOpGetProfile(target)
+    local focus = seaOpGetTargetFocus(target)
+    if not focus then return nil end
+    local targetPosition = focus.Position
+    local playerPosition = seaOpPlayerPosition()
+    if not playerPosition then return nil end
+    local horizontal = Vector3.new(playerPosition.X - targetPosition.X, 0, playerPosition.Z - targetPosition.Z)
+    if horizontal.Magnitude < 0.1 then horizontal = Vector3.new(1, 0, 0) end
+    local direction = horizontal.Unit
+    local offset = math.max(profile.PreferredRange or 150, profile.StopDistance or 100)
+    local destination = targetPosition + direction * offset
+    local kind = seaOpNormalizeKind(target.Kind)
+    if kind == "Sea Beast" or kind == "Leviathan" or kind == "Terrorshark" then
+        destination += Vector3.new(0, 8, 0)
+    else
+        destination += Vector3.new(0, 3, 0)
+    end
+    return destination
+end
+
+local function seaOpIsSubmerged(target)
+    if not target or not target.Model then return false end
+    local model = target.Model
+    local attributes = {"Submerged", "IsSubmerged", "Underwater", "IsUnderwater"}
+    for _, attribute in ipairs(attributes) do
+        local value = model:GetAttribute(attribute)
+        if value == true then return true end
+    end
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming then
+        return true
+    end
+    local root = seaOpRoot(model)
+    if root and root.Position.Y < -15 then return true end
+    return false
+end
+
+local function seaOpIsTargetInvulnerable(target)
+    if not target or not target.Model then return false end
+    local model = target.Model
+    for _, attribute in ipairs({"Invulnerable", "IsInvulnerable", "Shielded", "DamageDisabled"}) do
+        if model:GetAttribute(attribute) == true then return true end
+    end
+    local healthEnabled = model:GetAttribute("HealthEnabled")
+    if healthEnabled == false then return true end
+    return false
+end
+
+local function seaOpTargetHealthChanged(target)
+    if not target or not target.Model then return false, nil end
+    local health = Core:GetSeaEventHealth(target.Model)
+    if health == nil then return false, nil end
+    local previous = SeaOperations.Telemetry[target.Model]
+    local changed = previous and previous.Health ~= health or false
+    SeaOperations.Telemetry[target.Model] = {
+        Health = health,
+        Updated = seaOpNow(),
+        Kind = target.Kind,
+        Distance = target.Distance
+    }
+    return changed, health
+end
+
+local function seaOpRecordCombat(target, action, detail)
+    SeaOperations.ActionCounter += 1
+    SeaOperations.SessionStats.CombatActions += 1
+    seaOpRecord("Combat", target and target.Model and target.Model.Name or "Unknown",
+        tostring(action) .. " / " .. tostring(detail or ""), {
+            Kind = target and target.Kind or "Unknown",
+            Action = action
+        })
+end
+
+local function seaOpEquipPreferredWeapon(target)
+    if not Config.SeaCombatAutoWeapon then return false end
+    local profile = seaOpGetProfile(target)
+    local preferred = profile.Weapon or Config.Weapon
+    local old = Config.Weapon
+    Config.Weapon = preferred
+    local tool = findWeapon()
+    Config.Weapon = old
+    if not tool then return false end
+    local character, humanoid = Core:GetCharacter()
+    if not character or not humanoid then return false end
+    if tool.Parent == character then return true end
+    local ok = pcall(function() humanoid:EquipTool(tool) end)
+    if ok then
+        seaOpRecordCombat(target, "Equip", tool.Name)
+        return true
+    end
+    return false
+end
+
+local function seaOpCanAttack(target)
+    if not target or not seaOpTargetValid(target) then return false end
+    if Config.SeaCombatRespectDodge and Core:GetSeaEventDodgeState() then return false end
+    if seaOpIsSubmerged(target) then return false end
+    if seaOpIsTargetInvulnerable(target) then return false end
+    local profile = seaOpGetProfile(target)
+    if target.Distance > (profile.PreferredRange or Config.Range) then return false end
+    return true
+end
+
+local function seaOpActivateWeapon(target)
+    if not Config.SeaCombatAutoAttack or not seaOpCanAttack(target) then return false end
+    local now = seaOpNow()
+    if now - SeaOperations.LastCombatAction < Config.SeaCombatAttackCooldown then return false end
+    local character, humanoid = Core:GetCharacter()
+    if not character or not humanoid then return false end
+    local oldWeapon = Config.Weapon
+    if Config.SeaCombatAutoWeapon then
+        local profile = seaOpGetProfile(target)
+        Config.Weapon = profile.Weapon or oldWeapon
+    end
+    local tool = findWeapon()
+    Config.Weapon = oldWeapon
+    if not tool then
+        seaOpNotify("SeaOpsNoWeapon", "Sea Combat", "No weapon found for the selected combat profile.", 20)
+        return false
+    end
+    if tool.Parent ~= character then
+        if Config.AutoEquip then
+            pcall(function() humanoid:EquipTool(tool) end)
+        end
+        return false
+    end
+    local ok, err = pcall(function() tool:Activate() end)
+    if not ok then
+        seaOpError("Weapon activation", err)
+        return false
+    end
+    SeaOperations.LastCombatAction = now
+    seaOpRecordCombat(target, "Attack", tool.Name)
+    return true
+end
+
+local function seaOpActivateSkills(target)
+    if not Config.SeaCombatAutoSkills or not target or not target.Model then return false end
+    if Config.SeaCombatRespectDodge and Core:GetSeaEventDodgeState() then return false end
+    if seaOpIsSubmerged(target) or seaOpIsTargetInvulnerable(target) then return false end
+    local profile = seaOpGetProfile(target)
+    if profile.UseSkills == false then return false end
+    if seaOpNow() - State.LastSkill < Config.SeaCombatSkillCooldown then return false end
+    local oldWeapon = Config.Weapon
+    if Config.SeaCombatAutoWeapon then Config.Weapon = profile.Weapon or oldWeapon end
+    local tool = findWeapon()
+    Config.Weapon = oldWeapon
+    if not tool then return false end
+    local category = getToolCategory(tool)
+    if Config.SeaCombatAutoWeapon then category = profile.Weapon or category end
+    local keys = Core:GetSeaEventSkillKeys(category)
+    if #keys == 0 then return false end
+    local cursor = (State.SkillCursor[category] or 0) % #keys + 1
+    local key = keys[cursor]
+    State.SkillCursor[category] = cursor
+    local character, humanoid = Core:GetCharacter()
+    if not character or not humanoid then return false end
+    if tool.Parent ~= character then
+        if Config.AutoEquip then pcall(function() humanoid:EquipTool(tool) end) end
+        return false
+    end
+    local ok = Core:ActivateSeaEventSkill(key)
+    if ok then
+        State.LastSkill = seaOpNow()
+        seaOpRecordCombat(target, "Skill", category .. " " .. key)
+        return true
+    end
+    return false
+end
+
+local function seaOpCombatStep(target)
+    if not Config.SeaCombatAssist or not target then return false end
+    if not seaOpTargetValid(target) then return false end
+    local snapshot = seaOpRefreshTargetSnapshot(target)
+    if not snapshot then return false end
+    local profile = seaOpGetProfile(snapshot)
+    local kind = seaOpNormalizeKind(snapshot.Kind)
+    if kind == "Sea Beast" and Config.SeaCombatSeaBeastFocus then
+        if seaOpIsSubmerged(snapshot) then
+            seaOpNotify("SeaBeastSubmerged", "Sea Beast", "Target appears submerged; attack paused until it surfaces.", 10)
+            return false
+        end
+    end
+    if kind == "Terrorshark" and Config.SeaCombatTerrorsharkDodge then
+        local dodge = Core:GetSeaEventDodgeState()
+        if dodge then
+            local position = Core:GetSeaEventDodgePosition()
+            if position then
+                SeaOperations.LastDodgePosition = position
+                SeaOperations.LastDodgeAt = seaOpNow()
+            end
+            return false
+        end
+    end
+    if kind == "Leviathan" and Config.SeaCombatLeviathanSegments then
+        local segment = expeditionGetLeviathanPriorityPart()
+        if segment and segment.Model and segment.Root then
+            snapshot.Model = segment.Model
+            snapshot.Root = segment.Root
+            snapshot.Position = segment.Root.Position
+            snapshot.Distance = seaOpDistance(segment.Root.Position, seaOpPlayerPosition())
+            snapshot.Health = segment.Health
+            snapshot.FocusSegment = segment.Name
+        end
+    end
+    seaOpEquipPreferredWeapon(snapshot)
+    if Config.SeaCombatApproach and snapshot.Distance <= Config.SeaCombatMaxApproach
+        and snapshot.Distance > (profile.StopDistance or Config.SeaCombatStopDistance) then
+        local destination = seaOpGetCombatPosition(snapshot)
+        if destination and not Core.Jobs["SeaOperationsCombatApproach"] then
+            expeditionStartMove("SeaOperationsCombatApproach", function()
+                local latest = seaOpRefreshTargetSnapshot(snapshot)
+                if not latest then return nil end
+                return latest.Root
+            end, 7)
+        end
+    end
+    if Config.SeaCombatReposition and snapshot.Distance < Config.SeaCombatRepositionDistance then
+        local destination = seaOpGetCombatPosition(snapshot)
+        if destination and not Core.Jobs["SeaOperationsReposition"] then
+            expeditionStartMove("SeaOperationsReposition", function()
+                return destination
+            end, 6)
+        end
+    end
+    seaOpActivateWeapon(snapshot)
+    seaOpActivateSkills(snapshot)
+    return true
+end
+
+local function seaOpSelectByButton(kind)
+    local target = seaOpFindByKind(kind)
+    if not target then
+        GodLib:NotifyInfo("Sea Operations", "No " .. tostring(kind) .. " target detected.", 5)
+        return false
+    end
+    if seaOpSetTarget(target, "Manual " .. kind .. " selection") then
+        GodLib:NotifySuccess("Sea Operations", kind .. " target selected.", 4)
+        return true
+    end
+    return false
+end
+
+local function seaOpCycleTarget(direction)
+    local targets = seaOpGetAllTargets()
+    if #targets == 0 then
+        seaOpClearTarget("No targets available")
+        return false
+    end
+    local currentIndex = 0
+    for index, target in ipairs(targets) do
+        if State.Target and target.Model == State.Target.Model then
+            currentIndex = index
+            break
+        end
+    end
+    local nextIndex = currentIndex + (direction or 1)
+    if nextIndex > #targets then nextIndex = 1 end
+    if nextIndex < 1 then nextIndex = #targets end
+    return seaOpSetTarget(targets[nextIndex], "Manual target cycle")
+end
+
+local function seaOpGetTargetHealthHistory()
+    local target = State.Target
+    if not target or not target.Model then return "No target selected" end
+    local current = Core:GetSeaEventHealth(target.Model)
+    local telemetry = SeaOperations.Telemetry[target.Model]
+    local previous = telemetry and telemetry.Health or nil
+    local lines = {
+        "Target: " .. target.Model.Name,
+        "Current health: " .. tostring(current or "Unknown"),
+        "Previous sample: " .. tostring(previous or "Unknown"),
+        "Health changed: " .. tostring(previous ~= nil and current ~= previous),
+        "Last sample: " .. tostring(telemetry and telemetry.Updated or "None")
+    }
+    return table.concat(lines, "\n")
+end
+
+local function seaOpFindResourceObjects()
+    local result = {}
+    local seen = {}
+    local roots = {
+        Workspace:FindFirstChild("Map"),
+        Workspace:FindFirstChild("_WorldOrigin"),
+        Workspace:FindFirstChild("ChestModels"),
+        Workspace:FindFirstChild("Resources")
+    }
+    local budget = Config.SeaOperationScanBudget
+    local examined = 0
+    for _, root in ipairs(roots) do
+        if root then
+            local descendants = root:GetDescendants()
+            for _, object in ipairs(descendants) do
+                examined += 1
+                if examined > budget then break end
+                if Config.SeaResourceNames[object.Name] then
+                    local part = object:IsA("BasePart") and object
+                        or (object:IsA("Model") and (object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart", true)))
+                    if part and not seen[object] then
+                        seen[object] = true
+                        table.insert(result, {
+                            Object = object,
+                            Part = part,
+                            Name = object.Name,
+                            Position = part.Position,
+                            Distance = seaOpDistance(part.Position, seaOpPlayerPosition()),
+                            ClassName = object.ClassName
+                        })
+                    end
+                end
+            end
+        end
+        if examined > budget then break end
+    end
+    table.sort(result, function(a, b) return a.Distance < b.Distance end)
+    return result
+end
+
+local function seaOpScanResources(force)
+    local now = seaOpNow()
+    if not force and now - SeaOperations.LastResourceScan < Config.SeaResourceInterval then
+        return SeaOperations.Resources
+    end
+    SeaOperations.LastResourceScan = now
+    local resources = seaOpFindResourceObjects()
+    local previous = SeaOperations.ResourceByName
+    local current = {}
+    for _, resource in ipairs(resources) do
+        local key = resource.Name .. ":" .. tostring(resource.Object:GetDebugId())
+        current[key] = resource
+        if not previous[key] then
+            SeaOperations.SessionStats.ResourcesSeen += 1
+            seaOpRecord("Resource", resource.Name, tostring(math.floor(resource.Distance)) .. " studs")
+            if Config.SeaResourceAlert and resource.Distance <= Config.SeaResourceAlertDistance then
+                seaOpNotify("Resource_" .. key, "Sea resource", resource.Name .. " detected nearby.", 25)
+            end
+        end
+    end
+    SeaOperations.ResourceByName = current
+    SeaOperations.Resources = resources
+    return resources
+end
+
+local function seaOpGetResourceReport()
+    local resources = seaOpScanResources(true)
+    local lines = {}
+    for index, resource in ipairs(resources) do
+        if index > 30 then break end
+        table.insert(lines, string.format("%d. %s | %d studs | %s",
+            index, resource.Name, math.floor(resource.Distance), resource.ClassName))
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No recognized resources detected"
+end
+
+local function seaOpApproachNearestResource()
+    if not Config.SeaResourceAutoApproach then return false end
+    local resources = seaOpScanResources(true)
+    local resource = resources[1]
+    if not resource or not resource.Part then return false end
+    if resource.Distance <= Config.SeaResourceApproachDistance then
+        seaOpRecord("Resource Reached", resource.Name, "Within interaction radius")
+        return true
+    end
+    if Core.Jobs["SeaOperationsResourceApproach"] then return false end
+    expeditionStartMove("SeaOperationsResourceApproach", function()
+        if not seaOpIsAlive(resource.Part) then return nil end
+        return resource.Part
+    end, Config.SeaResourceApproachHeight, function()
+        seaOpRecord("Resource Arrival", resource.Name, "Navigation reached resource")
+    end)
+    return true
+end
+
+local function seaOpGetZonePosition(name)
+    local zones = Core.SeaEvent and Core.SeaEvent.Zones
+    if not zones then return nil end
+    local zone = zones[name]
+    if typeof(zone) == "Vector3" then return zone end
+    if type(zone) == "table" and typeof(zone.Position) == "Vector3" then return zone.Position end
+    return nil
+end
+
+local function seaOpBuildRoute(name)
+    local route = {}
+    local zonePosition = seaOpGetZonePosition(name)
+    if zonePosition then
+        table.insert(route, {Name = name, Position = zonePosition, StopDistance = Config.SeaRouteStopDistance})
+    end
+    if name == "Level 6" then
+        local endless = Core.SeaEvent and Core.SeaEvent.EndlessSeaPoint
+        if typeof(endless) == "Vector3" then
+            table.insert(route, {Name = "Endless Sea", Position = endless, StopDistance = 900})
+        end
+    end
+    return route
+end
+
+local function seaOpSetRoute(route)
+    if type(route) ~= "table" then return false end
+    local valid = {}
+    for _, waypoint in ipairs(route) do
+        if type(waypoint) == "table" and typeof(waypoint.Position) == "Vector3" then
+            table.insert(valid, {
+                Name = tostring(waypoint.Name or ("Waypoint " .. tostring(#valid + 1))),
+                Position = waypoint.Position,
+                StopDistance = tonumber(waypoint.StopDistance) or Config.SeaRouteStopDistance
+            })
+        end
+    end
+    SeaOperations.Route = valid
+    SeaOperations.RouteIndex = 1
+    return #valid > 0
+end
+
+local function seaOpStartRoute()
+    if Core.Jobs["SeaOperationsRoute"] then return false end
+    if #SeaOperations.Route == 0 then
+        if Config.SeaRouteUseZones then
+            seaOpSetRoute(seaOpBuildRoute(Config.SeaOperationRouteName))
+        end
+    end
+    if #SeaOperations.Route == 0 then
+        GodLib:NotifyInfo("Sea Route", "No valid route or zone selected.", 5)
+        return false
+    end
+    Core:StartJob("SeaOperationsRoute", function(job)
+        while Core:IsActive(job) and Config.SeaRouteEnabled do
+            if not seaOpSeaAllowed() then
+                updatePilotStatus("Route paused: Third Sea guard")
+                break
+            end
+            local boat = Core:FindPlayerBoat()
+            if not boat then
+                updatePilotStatus("Route waiting for boat")
+                task.wait(1)
+            else
+                local waypoint = SeaOperations.Route[SeaOperations.RouteIndex]
+                if not waypoint then
+                    if Config.SeaRouteLoop then
+                        SeaOperations.RouteIndex = 1
+                        waypoint = SeaOperations.Route[1]
+                    else
+                        break
+                    end
+                end
+                if waypoint then
+                    local root = Core:GetBoatRoot(boat)
+                    if not root then break end
+                    local reached = seaOpDistance(root.Position, waypoint.Position) <= waypoint.StopDistance
+                    if reached then
+                        SeaOperations.SessionStats.RouteArrivals += 1
+                        seaOpRecord("Route Arrival", waypoint.Name, "Waypoint reached")
+                        updatePilotStatus("Route: reached " .. waypoint.Name)
+                        task.wait(Config.SeaRouteWaypointPause)
+                        SeaOperations.RouteIndex += 1
+                    else
+                        Core:DriveBoatStep(boat, waypoint.Position, waypoint.StopDistance, {})
+                    end
+                end
+            end
+            task.wait(0.12)
+        end
+        local boat = Core:FindPlayerBoat()
+        if boat then Core:StopBoat(boat) end
+    end, function()
+        SeaOperations.RouteJob = nil
+    end)
+    SeaOperations.RouteJob = true
+    return true
+end
+
+local function seaOpStopRoute()
+    Config.SeaRouteEnabled = false
+    Core:StopJob("SeaOperationsRoute")
+    SeaOperations.RouteJob = nil
+    local boat = Core:FindPlayerBoat()
+    if boat then Core:StopBoat(boat) end
+end
+
+local function seaOpGetRouteReport()
+    local lines = {
+        "Route enabled: " .. tostring(Config.SeaRouteEnabled),
+        "Route name: " .. tostring(Config.SeaOperationRouteName),
+        "Waypoint count: " .. tostring(#SeaOperations.Route),
+        "Current index: " .. tostring(SeaOperations.RouteIndex)
+    }
+    for index, waypoint in ipairs(SeaOperations.Route) do
+        table.insert(lines, string.format("%d. %s | %s | %d studs",
+            index, waypoint.Name, tostring(waypoint.Position), waypoint.StopDistance))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function seaOpGetSessionReport()
+    local stats = {}
+    for key, value in pairs(SeaOperations.SessionStats) do
+        table.insert(stats, tostring(key) .. ": " .. tostring(value))
+    end
+    table.sort(stats)
+    table.insert(stats, 1, "Session seconds: " .. tostring(os.time() - SeaOperations.SessionStarted))
+    table.insert(stats, "Target: " .. tostring(SeaOperations.LastTargetName or "None"))
+    table.insert(stats, "Target kind: " .. tostring(SeaOperations.LastTargetKind or "None"))
+    table.insert(stats, "Recent errors: " .. tostring(#SeaOperations.Errors))
+    return table.concat(stats, "\n")
+end
+
+local function seaOpGetErrorReport()
+    local lines = {}
+    for index = math.max(1, #SeaOperations.Errors - 19), #SeaOperations.Errors do
+        local item = SeaOperations.Errors[index]
+        table.insert(lines, os.date("%H:%M:%S", item.At) .. " | " .. item.Scope .. " | " .. item.Error)
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No errors recorded"
+end
+
+local function seaOpGetHistoryReport()
+    local lines = {}
+    for index = math.max(1, #SeaOperations.TargetHistory - 24), #SeaOperations.TargetHistory do
+        local item = SeaOperations.TargetHistory[index]
+        table.insert(lines, string.format("%s | %s | %s: %s",
+            os.date("%H:%M:%S", item.Time), item.Category, item.Name, item.Detail))
+    end
+    return #lines > 0 and table.concat(lines, "\n") or "No Sea Operations events recorded"
+end
+
+local function seaOpUpdateTelemetry()
+    local target = State.Target
+    if target and seaOpTargetValid(target) then
+        local snapshot = seaOpRefreshTargetSnapshot(target)
+        if snapshot then
+            State.Target = snapshot
+            local changed, health = seaOpTargetHealthChanged(snapshot)
+            if changed then
+                seaOpRecord("Target Health", snapshot.Model.Name, "Health now " .. tostring(health))
+            end
+        end
+    end
+    seaOpUpdateBoatTelemetry()
+end
+
+local function seaOpUpdate()
+    if not State.Running or not Config.SeaOperationsEnabled or not SeaOperations.Enabled then return end
+    if not seaOpSeaAllowed() then return end
+    local now = seaOpNow()
+    if now - SeaOperations.LastUpdate < 0.25 then return end
+    SeaOperations.LastUpdate = now
+    if Config.SeaThreatMonitor then
+        local ok, err = pcall(seaOpThreatScan)
+        if not ok then seaOpError("Threat scan", err) end
+    end
+    if Config.SeaOperationAutoSelectTarget then
+        local ok, err = pcall(seaOpSelectTarget, false)
+        if not ok then seaOpError("Target selection", err) end
+    end
+    if now - SeaOperations.LastTelemetry >= 1 then
+        SeaOperations.LastTelemetry = now
+        local ok, err = pcall(seaOpUpdateTelemetry)
+        if not ok then seaOpError("Telemetry", err) end
+    end
+    if Config.SeaBoatTelemetry and now - SeaOperations.LastBoatScan >= 2 then
+        SeaOperations.LastBoatScan = now
+        local status = seaOpUpdateBoatTelemetry()
+        if Config.SeaBoatStuckMonitor then
+            local stuck = seaOpDetectStuckBoat(status)
+            if stuck then seaOpRecoverBoat(status) end
+        end
+    end
+    if Config.SeaResourceMonitor then
+        local ok, err = pcall(seaOpScanResources, false)
+        if not ok then seaOpError("Resource scan", err) end
+    end
+    if Config.SeaResourceAutoApproach then
+        local ok, err = pcall(seaOpApproachNearestResource)
+        if not ok then seaOpError("Resource approach", err) end
+    end
+    if Config.SeaCombatAssist and State.Target then
+        local ok, err = pcall(seaOpCombatStep, State.Target)
+        if not ok then seaOpError("Combat assist", err) end
+    end
+end
+
+local function seaOpSetEnabled(value)
+    Config.SeaOperationsEnabled = value
+    SeaOperations.Enabled = value
+    if not value then
+        seaOpStopRoute()
+        expeditionStopJob("SeaOperationsCombatApproach")
+        expeditionStopJob("SeaOperationsReposition")
+        expeditionStopJob("SeaOperationsResourceApproach")
+    end
+end
+
+local function seaOpStopAll()
+    Config.SeaOperationsEnabled = false
+    Config.SeaCombatAssist = false
+    Config.SeaCombatApproach = false
+    Config.SeaCombatAutoAttack = false
+    Config.SeaCombatAutoSkills = false
+    Config.SeaResourceAutoApproach = false
+    Config.SeaRouteEnabled = false
+    Config.SeaBoatRecoveryEnabled = false
+    seaOpStopRoute()
+    expeditionStopJob("SeaOperationsCombatApproach")
+    expeditionStopJob("SeaOperationsReposition")
+    expeditionStopJob("SeaOperationsResourceApproach")
+    local boat = Core:FindPlayerBoat()
+    if boat then Core:StopBoat(boat) end
+    GodLib:NotifyInfo("Sea Operations", "All Sea Operations movement and combat assists stopped.", 5)
+end
+
+local function seaOpManualRefresh()
+    SeaOperations.LastThreatScan = 0
+    SeaOperations.LastResourceScan = 0
+    pcall(seaOpThreatScan)
+    pcall(seaOpScanResources, true)
+    pcall(seaOpUpdateTelemetry)
+    seaOpRecord("Manual Refresh", "Sea Operations", "Full scan requested")
+    GodLib:NotifySuccess("Sea Operations", "Threats, resources and telemetry refreshed.", 4)
+end
+
+local function seaOpBuildTargetUI()
+    local section = OperationsTab:AddSection("Target Control")
+    section:AddToggle("SeaOps Auto Select", {
+        Title = "Automatic target selection",
+        Description = "Selects the highest-priority valid sea event target.",
+        Icon = "target",
+        Default = false,
+        Callback = function(value) Config.SeaOperationAutoSelectTarget = value end
+    })
+    section:AddToggle("SeaOps Target Lock", {
+        Title = "Keep current target locked",
+        Description = "Maintains the selected target while it remains valid.",
+        Icon = "lock",
+        Default = false,
+        Callback = function(value) Config.SeaTargetLock = value end
+    })
+    section:AddDropdown("SeaOps Target Priority", {
+        Title = "Target priority",
+        Description = "Controls whether the selector prefers danger, balanced priority or nearest target.",
+        Icon = "list-filter",
+        Values = {"Balanced", "Danger", "Nearest"},
+        Default = "Balanced",
+        Callback = function(value) Config.SeaTargetPriority = value end
+    })
+    section:AddSlider("SeaOps Target Refresh", {
+        Title = "Target refresh interval",
+        Description = "Delay between automatic target selection updates.",
+        Icon = "timer",
+        Min = 0.3,
+        Max = 5,
+        Default = 1.2,
+        Suffix = " s",
+        Callback = function(value) Config.SeaTargetRefresh = value end
+    })
+    section:AddButton("SeaOps Refresh Target", {
+        Title = "Select best target now",
+        Description = "Scans all visible sea event targets and selects the best match.",
+        Icon = "crosshair",
+        ButtonTitle = "Select",
+        Callback = function()
+            local target = seaOpSelectTarget(true)
+            if target then GodLib:NotifySuccess("Target", target.Model.Name .. " selected.", 4)
+            else GodLib:NotifyInfo("Target", "No valid target found.", 4) end
+        end
+    })
+    section:AddButton("SeaOps Next Target", {
+        Title = "Next target",
+        Description = "Cycles to the next target in the current priority list.",
+        Icon = "arrow-right",
+        ButtonTitle = "Next",
+        Callback = function() seaOpCycleTarget(1) end
+    })
+    section:AddButton("SeaOps Previous Target", {
+        Title = "Previous target",
+        Description = "Cycles backward through detected targets.",
+        Icon = "arrow-left",
+        ButtonTitle = "Previous",
+        Callback = function() seaOpCycleTarget(-1) end
+    })
+    section:AddButton("SeaOps Clear Target", {
+        Title = "Clear target lock",
+        Description = "Clears the currently selected sea event target.",
+        Icon = "x-circle",
+        ButtonTitle = "Clear",
+        Callback = function() seaOpClearTarget("Manual clear") end
+    })
+    section:AddButton("SeaOps Target Report", {
+        Title = "Current target report",
+        Description = "Shows target kind, health, distance, root and threat class.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Current Target", seaOpGetTargetReport(State.Target), 9)
+        end
+    })
+    section:AddButton("SeaOps Health Report", {
+        Title = "Target health telemetry",
+        Description = "Shows health samples and whether target health changed.",
+        Icon = "heart-pulse",
+        ButtonTitle = "Health",
+        Callback = function()
+            GodLib:NotifyInfo("Target Health", seaOpGetTargetHealthHistory(), 8)
+        end
+    })
+    section:AddButton("SeaOps Lock Leviathan", {
+        Title = "Select Leviathan",
+        Description = "Finds and locks the nearest detected Leviathan.",
+        Icon = "fish",
+        ButtonTitle = "Lock",
+        Callback = function() seaOpSelectByButton("Leviathan") end
+    })
+    section:AddButton("SeaOps Lock Sea Beast", {
+        Title = "Select Sea Beast",
+        Description = "Finds and locks the nearest Sea Beast.",
+        Icon = "waves",
+        ButtonTitle = "Lock",
+        Callback = function() seaOpSelectByButton("Sea Beast") end
+    })
+    section:AddButton("SeaOps Lock Terrorshark", {
+        Title = "Select Terrorshark",
+        Description = "Finds and locks the nearest Terrorshark.",
+        Icon = "fish",
+        ButtonTitle = "Lock",
+        Callback = function() seaOpSelectByButton("Terrorshark") end
+    })
+    section:AddButton("SeaOps Lock Ship", {
+        Title = "Select Ghost Ship / Ship",
+        Description = "Finds and locks the nearest ship event.",
+        Icon = "ship",
+        ButtonTitle = "Lock",
+        Callback = function()
+            local target = seaOpFindByKind("Ghost Ship") or seaOpFindByKind("Ship")
+            if target then seaOpSetTarget(target, "Manual ship selection") end
+        end
+    })
+end
+
+local function seaOpBuildCombatUI()
+    local section = OperationsTab:AddSection("Specialized Sea Combat")
+    section:AddToggle("SeaOps Combat Profiles", {
+        Title = "Use event combat profiles",
+        Description = "Adjusts preferred weapon category and engagement range by target type.",
+        Icon = "sliders-horizontal",
+        Default = true,
+        Callback = function(value) Config.SeaCombatProfiles = value end
+    })
+    section:AddToggle("SeaOps Combat Assist", {
+        Title = "Enable combat assistant",
+        Description = "Runs safe target checks, dodge checks and the selected attack actions.",
+        Icon = "swords",
+        Default = false,
+        Callback = function(value) Config.SeaCombatAssist = value end
+    })
+    section:AddToggle("SeaOps Combat Approach", {
+        Title = "Approach target",
+        Description = "Moves the character toward a target using the existing movement controller.",
+        Icon = "navigation",
+        Default = false,
+        Callback = function(value)
+            Config.SeaCombatApproach = value
+            if not value then expeditionStopJob("SeaOperationsCombatApproach") end
+        end
+    })
+    section:AddToggle("SeaOps Reposition", {
+        Title = "Reposition when too close",
+        Description = "Creates distance when the character is inside the configured close-range threshold.",
+        Icon = "move",
+        Default = false,
+        Callback = function(value)
+            Config.SeaCombatReposition = value
+            if not value then expeditionStopJob("SeaOperationsReposition") end
+        end
+    })
+    section:AddToggle("SeaOps Auto Weapon", {
+        Title = "Select profile weapon",
+        Description = "Temporarily selects the weapon category assigned to the event profile.",
+        Icon = "crosshair",
+        Default = false,
+        Callback = function(value) Config.SeaCombatAutoWeapon = value end
+    })
+    section:AddToggle("SeaOps Auto Attack", {
+        Title = "Auto attack selected target",
+        Description = "Activates the equipped tool only when the target is in the profile range.",
+        Icon = "swords",
+        Default = false,
+        Callback = function(value) Config.SeaCombatAutoAttack = value end
+    })
+    section:AddToggle("SeaOps Auto Skills", {
+        Title = "Auto rotate weapon skills",
+        Description = "Cycles the supported Z/X/C/V/F key set using the existing key handler.",
+        Icon = "zap",
+        Default = false,
+        Callback = function(value) Config.SeaCombatAutoSkills = value end
+    })
+    section:AddToggle("SeaOps Respect Dodge", {
+        Title = "Respect incoming attack dodge",
+        Description = "Pauses combat actions while Sea Beast or Terrorshark dodge state is active.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value) Config.SeaCombatRespectDodge = value end
+    })
+    section:AddToggle("SeaOps Leviathan Segments", {
+        Title = "Prioritize active Leviathan segments",
+        Description = "Focuses a segment only when its HealthEnabled state and health are valid.",
+        Icon = "target",
+        Default = true,
+        Callback = function(value) Config.SeaCombatLeviathanSegments = value end
+    })
+    section:AddToggle("SeaOps Sea Beast Focus", {
+        Title = "Pause on submerged Sea Beast",
+        Description = "Pauses attack actions while the Sea Beast appears underwater.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Config.SeaCombatSeaBeastFocus = value end
+    })
+    section:AddSlider("SeaOps Combat Stop", {
+        Title = "Combat stop distance",
+        Description = "Preferred minimum engagement distance.",
+        Icon = "radius",
+        Min = 30,
+        Max = 350,
+        Default = 95,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaCombatStopDistance = value end
+    })
+    section:AddSlider("SeaOps Combat Range", {
+        Title = "Combat approach range",
+        Description = "Maximum target distance for approach logic.",
+        Icon = "move-horizontal",
+        Min = 100,
+        Max = 2000,
+        Default = 600,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaCombatMaxApproach = value end
+    })
+    section:AddSlider("SeaOps Attack Cooldown", {
+        Title = "Attack interval",
+        Description = "Minimum time between tool activations.",
+        Icon = "timer",
+        Min = 0.15,
+        Max = 2,
+        Default = 0.32,
+        Suffix = " s",
+        Callback = function(value) Config.SeaCombatAttackCooldown = value end
+    })
+    section:AddSlider("SeaOps Skill Cooldown", {
+        Title = "Skill interval",
+        Description = "Minimum time between skill key activations.",
+        Icon = "timer",
+        Min = 0.5,
+        Max = 5,
+        Default = 1.25,
+        Suffix = " s",
+        Callback = function(value) Config.SeaCombatSkillCooldown = value end
+    })
+    section:AddButton("SeaOps Leviathan Parts", {
+        Title = "Leviathan segment analysis",
+        Description = "Lists segment names, health, active state and distance.",
+        Icon = "list",
+        ButtonTitle = "Analyze",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Segments", seaOpGetLeviathanFocusReport(), 10)
+        end
+    })
+    section:AddButton("SeaOps Ship Components", {
+        Title = "Ship component analysis",
+        Description = "Lists engine, cannon, mast, wheel and hull parts.",
+        Icon = "ship",
+        ButtonTitle = "Analyze",
+        Callback = function()
+            GodLib:NotifyInfo("Ship Components", seaOpGetShipReport(), 10)
+        end
+    })
+end
+
+local function seaOpBuildThreatUI()
+    local section = OperationsTab:AddSection("Threat Monitor")
+    section:AddToggle("SeaOps Threat Monitor", {
+        Title = "Monitor sea threats",
+        Description = "Tracks nearby sea events and records newly detected targets.",
+        Icon = "radar",
+        Default = true,
+        Callback = function(value) Config.SeaThreatMonitor = value end
+    })
+    section:AddSlider("SeaOps Threat Distance", {
+        Title = "Threat alert distance",
+        Description = "Maximum distance for a notification.",
+        Icon = "radius",
+        Min = 250,
+        Max = 6000,
+        Default = 1800,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaThreatAlertDistance = value end
+    })
+    section:AddSlider("SeaOps Threat Interval", {
+        Title = "Threat scan interval",
+        Description = "Controls scan frequency.",
+        Icon = "timer",
+        Min = 0.25,
+        Max = 3,
+        Default = 0.75,
+        Suffix = " s",
+        Callback = function(value) Config.SeaThreatInterval = value end
+    })
+    section:AddButton("SeaOps Threat Report", {
+        Title = "Threat report",
+        Description = "Lists current threats by priority and distance.",
+        Icon = "alert-triangle",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Threats", seaOpGetThreatReport(), 10)
+        end
+    })
+    section:AddButton("SeaOps Operations History", {
+        Title = "Recent operation history",
+        Description = "Displays the most recent target and combat events.",
+        Icon = "history",
+        ButtonTitle = "History",
+        Callback = function()
+            GodLib:NotifyInfo("Operations History", seaOpGetHistoryReport(), 10)
+        end
+    })
+    section:AddButton("SeaOps Error Report", {
+        Title = "Diagnostics errors",
+        Description = "Shows recent protected-operation errors.",
+        Icon = "bug",
+        ButtonTitle = "Errors",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Operations Errors", seaOpGetErrorReport(), 10)
+        end
+    })
+end
+
+local function seaOpBuildBoatUI()
+    local section = OperationsTab:AddSection("Boat Diagnostics")
+    section:AddToggle("SeaOps Boat Telemetry", {
+        Title = "Boat health and speed monitor",
+        Description = "Tracks boat health, position, speed and seat occupancy.",
+        Icon = "gauge",
+        Default = true,
+        Callback = function(value) Config.SeaBoatTelemetry = value end
+    })
+    section:AddToggle("SeaOps Boat Stuck", {
+        Title = "Detect stuck boat",
+        Description = "Detects when the boat stops making meaningful progress.",
+        Icon = "anchor",
+        Default = true,
+        Callback = function(value) Config.SeaBoatStuckMonitor = value end
+    })
+    section:AddToggle("SeaOps Boat Recovery", {
+        Title = "Automatic stuck recovery",
+        Description = "Applies a short reverse and steering pulse after stuck detection.",
+        Icon = "rotate-cw",
+        Default = false,
+        Callback = function(value) Config.SeaBoatRecoveryEnabled = value end
+    })
+    section:AddToggle("SeaOps Low Boat Stop", {
+        Title = "Stop boat at low health",
+        Description = "Stops boat controls when health falls below the configured percentage.",
+        Icon = "shield-alert",
+        Default = false,
+        Callback = function(value) Config.SeaBoatLowHealthStop = value end
+    })
+    section:AddSlider("SeaOps Boat Stuck Seconds", {
+        Title = "Stuck detection delay",
+        Description = "Time without movement before stuck state is recorded.",
+        Icon = "timer",
+        Min = 4,
+        Max = 30,
+        Default = 9,
+        Suffix = " s",
+        Callback = function(value) Config.SeaBoatStuckSeconds = value end
+    })
+    section:AddSlider("SeaOps Boat Health Alert", {
+        Title = "Low health threshold",
+        Description = "Alert threshold for boat health.",
+        Icon = "heart",
+        Min = 0.1,
+        Max = 0.8,
+        Default = 0.35,
+        Suffix = " %",
+        Callback = function(value) Config.SeaBoatHealthAlert = value end
+    })
+    section:AddButton("SeaOps Boat Report", {
+        Title = "Boat telemetry report",
+        Description = "Shows boat health, speed, root, seat and occupancy.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            local status = seaOpUpdateBoatTelemetry()
+            local report = table.concat({
+                "Exists: " .. tostring(status.Exists),
+                "Name: " .. tostring(status.Name),
+                "Health: " .. tostring(status.Health or "N/A"),
+                "Max health: " .. tostring(status.MaxHealth or "N/A"),
+                "Health percent: " .. tostring(status.HealthPercent and math.floor(status.HealthPercent * 100) or "N/A"),
+                "Speed: " .. tostring(math.floor(status.Speed or 0)),
+                "Occupied: " .. tostring(status.Occupied),
+                "Position: " .. tostring(status.Position)
+            }, "\n")
+            GodLib:NotifyInfo("Boat Telemetry", report, 9)
+        end
+    })
+end
+
+local function seaOpBuildRouteUI()
+    local section = OperationsTab:AddSection("Sea Route Planner")
+    section:AddDropdown("SeaOps Route Zone", {
+        Title = "Route destination",
+        Description = "Selects one of the existing Sea Hub event zones.",
+        Icon = "map",
+        Values = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"},
+        Default = "Level 6",
+        Callback = function(value) Config.SeaOperationRouteName = value end
+    })
+    section:AddToggle("SeaOps Route Loop", {
+        Title = "Loop route",
+        Description = "Returns to the first waypoint after the final waypoint.",
+        Icon = "repeat",
+        Default = false,
+        Callback = function(value) Config.SeaRouteLoop = value end
+    })
+    section:AddSlider("SeaOps Route Stop Distance", {
+        Title = "Waypoint stop distance",
+        Description = "Distance at which the route considers a waypoint reached.",
+        Icon = "radius",
+        Min = 80,
+        Max = 900,
+        Default = 260,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaRouteStopDistance = value end
+    })
+    section:AddSlider("SeaOps Route Pause", {
+        Title = "Waypoint pause",
+        Description = "Delay after reaching each waypoint.",
+        Icon = "timer",
+        Min = 0,
+        Max = 15,
+        Default = 2,
+        Suffix = " s",
+        Callback = function(value) Config.SeaRouteWaypointPause = value end
+    })
+    section:AddButton("SeaOps Build Route", {
+        Title = "Build route",
+        Description = "Builds a route from the selected event zone.",
+        Icon = "route",
+        ButtonTitle = "Build",
+        Callback = function()
+            local route = seaOpBuildRoute(Config.SeaOperationRouteName)
+            if seaOpSetRoute(route) then
+                GodLib:NotifySuccess("Sea Route", "Route built with " .. tostring(#route) .. " waypoint(s).", 4)
+            else
+                GodLib:NotifyInfo("Sea Route", "Selected zone is unavailable.", 4)
+            end
+        end
+    })
+    section:AddToggle("SeaOps Route Enabled", {
+        Title = "Start automatic boat route",
+        Description = "Drives the current boat through the built route.",
+        Icon = "navigation",
+        Default = false,
+        Callback = function(value)
+            Config.SeaRouteEnabled = value
+            if value then seaOpStartRoute() else seaOpStopRoute() end
+        end
+    })
+    section:AddButton("SeaOps Stop Route", {
+        Title = "Stop route",
+        Description = "Stops the route job and boat controls.",
+        Icon = "square",
+        ButtonTitle = "Stop",
+        Callback = seaOpStopRoute
+    })
+    section:AddButton("SeaOps Route Report", {
+        Title = "Route report",
+        Description = "Shows waypoints and current route progress.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Route", seaOpGetRouteReport(), 10)
+        end
+    })
+end
+
+local function seaOpBuildResourceUI()
+    local section = OperationsTab:AddSection("Sea Resource Scanner")
+    section:AddToggle("SeaOps Resource Monitor", {
+        Title = "Monitor sea resources",
+        Description = "Scans known resource object names within the configured workspace budget.",
+        Icon = "scan-search",
+        Default = true,
+        Callback = function(value) Config.SeaResourceMonitor = value end
+    })
+    section:AddToggle("SeaOps Resource Alerts", {
+        Title = "Resource alerts",
+        Description = "Notifies when a recognized resource appears within alert distance.",
+        Icon = "bell",
+        Default = true,
+        Callback = function(value) Config.SeaResourceAlert = value end
+    })
+    section:AddToggle("SeaOps Resource Approach", {
+        Title = "Approach nearest resource",
+        Description = "Moves toward the nearest recognized resource; does not automatically collect it.",
+        Icon = "navigation",
+        Default = false,
+        Callback = function(value)
+            Config.SeaResourceAutoApproach = value
+            if not value then expeditionStopJob("SeaOperationsResourceApproach") end
+        end
+    })
+    section:AddSlider("SeaOps Resource Interval", {
+        Title = "Resource scan interval",
+        Description = "Delay between resource scans.",
+        Icon = "timer",
+        Min = 0.5,
+        Max = 10,
+        Default = 2,
+        Suffix = " s",
+        Callback = function(value) Config.SeaResourceInterval = value end
+    })
+    section:AddSlider("SeaOps Resource Alert Distance", {
+        Title = "Resource alert distance",
+        Description = "Maximum distance for resource notifications.",
+        Icon = "radius",
+        Min = 250,
+        Max = 8000,
+        Default = 2500,
+        Suffix = " studs",
+        Callback = function(value) Config.SeaResourceAlertDistance = value end
+    })
+    section:AddButton("SeaOps Resource Report", {
+        Title = "Resource report",
+        Description = "Lists recognized objects and their distance.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Resources", seaOpGetResourceReport(), 10)
+        end
+    })
+end
+
+local function seaOpBuildSystemUI()
+    local section = OperationsTab:AddSection("System Controls")
+    section:AddToggle("SeaOps Master", {
+        Title = "Sea Operations master switch",
+        Description = "Enables or disables all Sea Operations monitoring and assists.",
+        Icon = "power",
+        Default = true,
+        Callback = seaOpSetEnabled
+    })
+    section:AddToggle("SeaOps Third Sea Guard", {
+        Title = "Require Third Sea",
+        Description = "Prevents Sea Operations from running outside the Third Sea.",
+        Icon = "shield-check",
+        Default = true,
+        Callback = function(value) Config.SeaOperationRequireThirdSea = value end
+    })
+    section:AddToggle("SeaOps Stop On Death", {
+        Title = "Stop on death",
+        Description = "Stops movement automation when the character dies.",
+        Icon = "heart-crack",
+        Default = true,
+        Callback = function(value) Config.SeaOperationStopOnDeath = value end
+    })
+    section:AddToggle("SeaOps Debug", {
+        Title = "Debug logging",
+        Description = "Prints Sea Operations diagnostics to the executor output.",
+        Icon = "terminal",
+        Default = false,
+        Callback = function(value) Config.SeaOperationDebug = value end
+    })
+    section:AddButton("SeaOps Refresh All", {
+        Title = "Refresh all systems",
+        Description = "Refreshes targets, threats, boat telemetry and resources.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Refresh",
+        Callback = seaOpManualRefresh
+    })
+    section:AddButton("SeaOps Session Report", {
+        Title = "Session statistics",
+        Description = "Shows scans, targets, threats, combat actions, recoveries and errors.",
+        Icon = "chart-no-axes-column",
+        ButtonTitle = "Statistics",
+        Callback = function()
+            GodLib:NotifyInfo("Sea Operations", seaOpGetSessionReport(), 10)
+        end
+    })
+    section:AddButton("SeaOps Stop All", {
+        Title = "Emergency stop",
+        Description = "Stops route, approach, combat and resource movement jobs.",
+        Icon = "octagon-x",
+        ButtonTitle = "STOP",
+        Callback = seaOpStopAll
+    })
+end
+
+seaOpBuildTargetUI()
+seaOpBuildCombatUI()
+seaOpBuildThreatUI()
+seaOpBuildBoatUI()
+seaOpBuildRouteUI()
+seaOpBuildResourceUI()
+seaOpBuildSystemUI()
+
+table.insert(State.Connections, RunService.Heartbeat:Connect(function()
+    if not State.Running then return end
+    local ok, err = pcall(seaOpUpdate)
+    if not ok then seaOpError("Heartbeat", err) end
+end))
+
 
 local function expeditionBuildFrozenUI()
     local section = ExpeditionTab:AddSection("Frozen Dimension")
