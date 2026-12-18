@@ -826,6 +826,7 @@ GodLib.Icons = {
 		["zoom-out"] = "rbxassetid://10747384679",
 	}
 
+local function buildLibrary()
 local startClock = os.clock()
 
 -- ========== SERVIÇOS (com fallback) ==========
@@ -3455,3 +3456,6 @@ GodLib.Discord = setmetatable({ _url = nil }, Discord)
 genv.GodLib = GodLib
 
 return GodLib
+end
+
+return buildLibrary()
