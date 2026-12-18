@@ -3391,8 +3391,14 @@ local Expedition = {
         ActiveVents = 0,
         TotalVents = 0,
         LivingGolems = 0,
+        FreeGolems = 0,
         RelicHealth = nil,
         RelicMaxHealth = nil,
+        RelicPercent = nil,
+        PressurePercent = nil,
+        RelicMeterSource = nil,
+        PressureMeterSource = nil,
+        GuiHits = {},
         LastScan = 0,
         LastStartAttempt = 0,
         LastReason = "Waiting for island"
@@ -3463,6 +3469,8 @@ Config.ExpeditionLootVerifyTimeout = 10
 Config.ExpeditionAutoStartPrehistoric = false
 Config.ExpeditionPrehistoricStartDistance = 14
 Config.ExpeditionPrehistoricScanInterval = 0.75
+Config.PrehistoricRelicMin = 90
+Config.PrehistoricPressureMax = 70
 Config.ExpeditionShowWorldMarkers = true
 Config.ExpeditionMarkerDistance = 6000
 Config.ExpeditionMaxActionsPerMinute = 18
@@ -4604,6 +4612,140 @@ local function expeditionGetPrehistoricRelic(island)
     return relic, health, maximum
 end
 
+local function expeditionParsePercentText(value)
+    local text = tostring(value or "")
+    local percent = text:match("([%d%.]+)%s*%%")
+    if percent then return math.clamp(tonumber(percent) or 0, 0, 100) end
+    local current, maximum = text:match("([%d,%.]+)%s*/%s*([%d,%.]+)")
+    if current and maximum then
+        current = tonumber((current:gsub(",", "")))
+        maximum = tonumber((maximum:gsub(",", "")))
+        if current and maximum and maximum > 0 then
+            return math.clamp(current / maximum * 100, 0, 100)
+        end
+    end
+    local number = tonumber(text:match("([%d%.]+)"))
+    if number and number >= 0 and number <= 100 then return number end
+    return nil
+end
+
+local function expeditionValuePercent(value, maximum)
+    value, maximum = tonumber(value), tonumber(maximum)
+    if not value then return nil end
+    if maximum and maximum > 0 then return math.clamp(value / maximum * 100, 0, 100) end
+    if value >= 0 and value <= 1 then return value * 100 end
+    if value >= 0 and value <= 100 then return value end
+    return nil
+end
+
+local function expeditionAttributePercent(instance, words)
+    if not instance then return nil end
+    local ok, attributes = pcall(function() return instance:GetAttributes() end)
+    if not ok or type(attributes) ~= "table" then return nil end
+    for name, value in pairs(attributes) do
+        local lower = string.lower(tostring(name))
+        if type(value) == "number" and not lower:find("max", 1, true) then
+            for _, word in ipairs(words) do
+                if lower:find(word, 1, true) then
+                    local maximum
+                    for maxName, maxValue in pairs(attributes) do
+                        if type(maxValue) == "number" and string.lower(tostring(maxName)):find("max", 1, true) then
+                            maximum = maxValue
+                            break
+                        end
+                    end
+                    local percent = expeditionValuePercent(value, maximum)
+                    if percent then return percent, instance.Name .. " attribute " .. tostring(name) end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function expeditionFindMeterText(root, words, cacheKey)
+    local cache = Expedition.Prehistoric.GuiHits
+    local cached = cache[cacheKey]
+    if cached and cached.Parent then
+        local value = expeditionParsePercentText(cached.Text)
+        if value then return value, "text " .. cached:GetFullName() end
+    end
+    if not root then return nil end
+    for _, item in ipairs(root:GetDescendants()) do
+        if item:IsA("TextLabel") or item:IsA("TextButton") then
+            local combined = string.lower(tostring(item.Text) .. " " .. item.Name .. " "
+                .. tostring(item.Parent and item.Parent.Name or ""))
+            for _, word in ipairs(words) do
+                if combined:find(word, 1, true) then
+                    local value = expeditionParsePercentText(item.Text)
+                    if value then
+                        cache[cacheKey] = item
+                        return value, "text " .. item:GetFullName()
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function expeditionGetPrehistoricMeters(island, relic, health, maximum)
+    local relicPercent, relicSource
+    if health and maximum and maximum > 0 then
+        relicPercent = expeditionValuePercent(health, maximum)
+        relicSource = "PrehistoricRelic Humanoid"
+    end
+    if not relicPercent then
+        for _, instance in ipairs({relic, island and expeditionFind(island, {"Core"}, true), island}) do
+            local value, source = expeditionAttributePercent(instance, {"relic"})
+            if value then relicPercent, relicSource = value, source break end
+        end
+    end
+    if not relicPercent then
+        local value, source = expeditionAttributePercent(relic, {"health", "hp"})
+        if value then relicPercent, relicSource = value, source end
+    end
+    if not relicPercent and relic then
+        for _, item in ipairs(relic:GetDescendants()) do
+            if (item:IsA("NumberValue") or item:IsA("IntValue"))
+                and (string.lower(item.Name):find("health", 1, true) or string.lower(item.Name) == "hp") then
+                local maxValue = item.Parent and (item.Parent:FindFirstChild("MaxHealth") or item.Parent:FindFirstChild("Max"))
+                local value = expeditionValuePercent(item.Value, maxValue and maxValue.Value)
+                if value then relicPercent, relicSource = value, "value " .. item:GetFullName() break end
+            end
+        end
+    end
+    local playerGui = player:FindFirstChildOfClass("PlayerGui")
+    if not relicPercent then
+        local value, source = expeditionFindMeterText(relic, {""}, "RelicBoard")
+        if value then relicPercent, relicSource = value, source end
+    end
+    if not relicPercent then
+        local value, source = expeditionFindMeterText(playerGui, {"relic"}, "Relic")
+        if value then relicPercent, relicSource = value, source end
+    end
+    local pressurePercent, pressureSource
+    for _, instance in ipairs({island, island and expeditionFind(island, {"Core"}, true)}) do
+        local value, source = expeditionAttributePercent(instance, {"pressure", "heat", "erupt"})
+        if value then pressurePercent, pressureSource = value, source break end
+    end
+    if not pressurePercent then
+        local core = island and expeditionFind(island, {"Core"}, true)
+        for _, item in ipairs(core and core:GetChildren() or {}) do
+            if (item:IsA("NumberValue") or item:IsA("IntValue"))
+                and string.lower(item.Name):find("pressure", 1, true) then
+                pressurePercent = expeditionValuePercent(item.Value)
+                if pressurePercent then pressureSource = "value " .. item:GetFullName() break end
+            end
+        end
+    end
+    if not pressurePercent then
+        local value, source = expeditionFindMeterText(playerGui, {"pressure", "heat", "erupt"}, "Pressure")
+        if value then pressurePercent, pressureSource = value, source end
+    end
+    return relicPercent, relicSource, pressurePercent, pressureSource
+end
+
 local function expeditionGetPrehistoricGolems()
     local folder = Workspace:FindFirstChild("Enemies")
     local result = {}
@@ -4651,6 +4793,8 @@ local function expeditionScanPrehistoricEvent()
     end
     local core = expeditionFind(island, {"Core"}, true)
     local relic, relicHealth, relicMax = expeditionGetPrehistoricRelic(island)
+    local relicPercent, relicSource, pressurePercent, pressureSource =
+        expeditionGetPrehistoricMeters(island, relic, relicHealth, relicMax)
     local active = island:GetAttribute("IsMinigameActive") == true
         or (core and core:GetAttribute("IsMinigameActive") == true)
         or (relic and relic:GetAttribute("IsMinigameActive") == true)
@@ -4660,6 +4804,11 @@ local function expeditionScanPrehistoricEvent()
         if vent.Active then activeVents += 1 end
     end
     local golems = expeditionGetPrehistoricGolems()
+    local freeGolems = 0
+    local heldMemory = data.GolemMemory or {}
+    for _, golem in ipairs(golems) do
+        if not heldMemory[golem] then freeGolems += 1 end
+    end
     local egg = expeditionFindDragonEggPrompt(island)
     local bones = expeditionFindDinosaurBones()
     local activation = core and expeditionFind(core, {"ActivationPrompt"}, true)
@@ -4670,7 +4819,12 @@ local function expeditionScanPrehistoricEvent()
     local startPosition = startPart and startPart.Position or expeditionPosition(activation)
     local phase, reason
     if active then
-        if activeVents > 0 then
+        local pressing = activeVents > 0 and pressurePercent ~= nil
+            and pressurePercent >= Config.PrehistoricPressureMax
+            and (relicPercent == nil or relicPercent >= Config.PrehistoricRelicMin)
+        if freeGolems > 0 and not pressing then
+            phase, reason = "Defeat Lava Golems", tostring(freeGolems) .. " free golem(s) can reach the relic"
+        elseif activeVents > 0 then
             phase, reason = "Close Vents", tostring(activeVents) .. " active vent(s)"
         elseif #golems > 0 then
             phase, reason = "Defeat Lava Golems", tostring(#golems) .. " living golem(s)"
@@ -4689,9 +4843,14 @@ local function expeditionScanPrehistoricEvent()
     data.ActiveVents = activeVents
     data.TotalVents = #vents
     data.LivingGolems = #golems
+    data.FreeGolems = freeGolems
     data.Relic = relic
     data.RelicHealth = relicHealth
     data.RelicMaxHealth = relicMax
+    data.RelicPercent = relicPercent
+    data.PressurePercent = pressurePercent
+    data.RelicMeterSource = relicSource
+    data.PressureMeterSource = pressureSource
     data.StartPrompt = startPrompt
     data.Vents = vents
     data.Golems = golems
@@ -4739,6 +4898,11 @@ local function expeditionGetPrehistoricEventReport()
         "Active vents: " .. tostring(data.ActiveVents) .. " / " .. tostring(data.TotalVents),
         "Vents closed this session: " .. tostring(Expedition.Counters.VentsClosed or 0),
         "Living Lava Golems: " .. tostring(data.LivingGolems),
+        "Free Lava Golems: " .. tostring(data.FreeGolems or 0),
+        "Relic percent: " .. tostring(data.RelicPercent and (math.floor(data.RelicPercent) .. "%") or "Unknown"),
+        "Pressure percent: " .. tostring(data.PressurePercent and (math.floor(data.PressurePercent) .. "%") or "Unknown"),
+        "Relic meter source: " .. tostring(data.RelicMeterSource or "Unknown"),
+        "Pressure meter source: " .. tostring(data.PressureMeterSource or "Unknown"),
         "Contained Golems: " .. tostring(data.ContainedGolems or 0),
         "Golem cage position: " .. tostring(data.GolemCagePosition),
         "Relic health: " .. tostring(health or "Unknown") .. " / " .. tostring(maximum or "Unknown"),
@@ -10498,7 +10662,8 @@ local function seaEngineGetThreatTarget()
 end
 
 local function seaEngineGetPrehistoricVentTarget()
-    if not Config.PrehistoricAutoCloseVents or not Expedition.Prehistoric.Active then return nil end
+    if not Config.PrehistoricAutoCloseVents or not Expedition.Prehistoric.Active
+        or Expedition.Prehistoric.Phase ~= "Close Vents" then return nil end
     local playerPosition = seaEnginePlayerPosition()
     if not playerPosition then return nil end
     local selected
@@ -10633,7 +10798,8 @@ local function seaEngineUpdatePrehistoricGolemContainment()
 end
 
 local function seaEngineGetPrehistoricGolemTarget()
-    if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active then return nil end
+    if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active
+        or Expedition.Prehistoric.Phase ~= "Defeat Lava Golems" then return nil end
     local playerPosition = seaEnginePlayerPosition()
     if not playerPosition then return nil end
     local selected
@@ -13389,6 +13555,26 @@ local function expeditionBuildPrehistoricUI()
         Default = 12,
         Suffix = " studs",
         Callback = function(value) Config.PrehistoricPromptDistance = value end
+    })
+    section:AddSlider("Expedition Prehistoric PressureMax", {
+        Title = "Pressure priority threshold",
+        Description = "Close vents immediately when pressure reaches this percentage and the relic remains healthy.",
+        Icon = "gauge",
+        Min = 20,
+        Max = 100,
+        Default = 70,
+        Suffix = "%",
+        Callback = function(value) Config.PrehistoricPressureMax = value end
+    })
+    section:AddSlider("Expedition Prehistoric RelicMin", {
+        Title = "Relic minimum health",
+        Description = "Pressure threshold only takes priority while the relic is at or above this percentage.",
+        Icon = "heart",
+        Min = 20,
+        Max = 100,
+        Default = 90,
+        Suffix = "%",
+        Callback = function(value) Config.PrehistoricRelicMin = value end
     })
     section:AddToggle("Expedition Prehistoric VentCombat", {
         Title = "Auto close volcano vents",
