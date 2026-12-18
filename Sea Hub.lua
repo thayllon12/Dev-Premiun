@@ -6882,21 +6882,28 @@ function SeaNavigation:Step(boat, destination, stopDistance, memory, options, de
         return false, "Character unavailable"
     end
     if humanoid.SeatPart ~= seat then
+        self:RestoreCollisions(memory)
         self:TryReboard(boat, seat, humanoid, memory)
         return false, "Boarding boat"
     end
     if not self:CheckSeat(boat, seat, humanoid, memory) then
+        self:RestoreCollisions(memory)
         self:TryReboard(boat, seat, humanoid, memory)
         return false, "Seat weld missing"
     end
     local healthOk, healthReason = self:CheckBoatHealth(boat, memory)
-    if not healthOk then return false, healthReason end
+    if not healthOk then
+        self:RestoreCollisions(memory)
+        return false, healthReason
+    end
     local distance = self:Distance(seat.Position, destination)
     local arrival = math.max(self.Settings.RouteMinimumDistance, tonumber(stopDistance) or self.Settings.ArrivalDistance)
     if not options.Orbit and distance <= arrival then
         memory.ArrivalSamples = (memory.ArrivalSamples or 0) + 1
         if memory.ArrivalSamples >= self.Settings.RouteArrivalSamples then
             Core:StopBoat(boat)
+            self:RestoreCollisions(memory)
+            self:ResetLift(memory)
             self.Telemetry.TotalArrivals += 1
             self.Telemetry.LastArrival = self:Now()
             self:SetState("Arrived", "Within " .. tostring(math.floor(distance)) .. " studs")
@@ -6905,7 +6912,9 @@ function SeaNavigation:Step(boat, destination, stopDistance, memory, options, de
     else
         memory.ArrivalSamples = 0
     end
-    self:OptimizeCollisions(boat, character, memory)
+    if options.Smooth ~= false and self.Settings.Smooth then
+        self:OptimizeCollisions(boat, character, memory)
+    end
     local params = self:BuildRaycastParams(boat, character)
     local dt = self:Clamp(tonumber(deltaTime) or self.Settings.RouteHeartbeatInterval, 0.01, 0.2)
     local nextPosition, look, remaining, normalized, obstacle, throttle, steer =
@@ -6914,6 +6923,7 @@ function SeaNavigation:Step(boat, destination, stopDistance, memory, options, de
     if options.Smooth ~= false and self.Settings.Smooth then
         local applied = self:ApplySeatMotion(seat, nextPosition, look, memory, dt, options)
         if not applied then
+            self:RestoreCollisions(memory)
             Core:SetBoatControls(boat, throttle, steer)
             return false, "Smooth movement unavailable; fallback controls active"
         end
@@ -7026,8 +7036,12 @@ function SeaNavigation:Start(boat, destination, options)
         end
         task.wait(self.Settings.RouteWaitInterval)
     end
+    local finalState = self.Telemetry.State
     self:StopBoat(boat, "Route completed")
-    return self.Telemetry.State == "Arrived", self.Telemetry.State
+    if finalState == "Arrived" or finalState == "Timeout" then
+        self:SetState(finalState, "Route finished")
+    end
+    return finalState == "Arrived", finalState
 end
 
 function SeaNavigation:GetTelemetryReport()
@@ -8077,6 +8091,11 @@ local function seaEngineStopBoat(boat)
     if boat then
         pcall(function() Core:StopBoat(boat) end)
         pcall(function() Core:SetBoatControls(boat, 0, 0) end)
+        local memory = SeaNavigation.BoatMemory[boat]
+        if memory then
+            pcall(function() SeaNavigation:RestoreCollisions(memory) end)
+            pcall(function() SeaNavigation:ResetLift(memory) end)
+        end
     end
 end
 
