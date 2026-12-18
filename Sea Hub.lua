@@ -1848,6 +1848,1487 @@ KitsuneTab:AddButton("Find Kitsune", {
     end
 })
 
+
+local Intel = {
+    Enabled = true,
+    History = {},
+    HistoryOrder = {},
+    MaxHistory = 160,
+    LastUpdate = 0,
+    LastLeviathan = nil,
+    LastKitsune = nil,
+    LastFrozenHeart = nil,
+    LastResourceScan = 0,
+    ResourceCache = {},
+    SegmentCache = {},
+    TargetLocks = {},
+    EventCounters = {},
+    EventStartedAt = {},
+    LastKnownHealth = {},
+    HealthSamples = {},
+    HealthRate = {},
+    Phase = {},
+    Warnings = {},
+    Diagnostics = {},
+    DiagnosticsOrder = {},
+    MaxDiagnostics = 100,
+    LastNotification = {},
+    ResourceNames = {
+        "Azure Ember",
+        "EmberTemplate",
+        "FrozenHeart",
+        "Frozen Dimension",
+        "Leviathan",
+        "Kitsune Island",
+        "KitsuneIsland",
+        "Mirage Island"
+    }
+}
+
+Config.IntelEnabled = true
+Config.LeviathanTracking = true
+Config.LeviathanSegments = true
+Config.KitsuneTracking = true
+Config.KitsuneResourceESP = true
+Config.SeaEventHistory = true
+Config.SeaEventSmartLock = true
+Config.SeaEventHealthTracking = true
+Config.SeaEventDodge = true
+Config.SeaEventCombatAssist = true
+Config.SeaEventAutoTarget = true
+Config.KitsuneAlertCooldown = 20
+Config.LeviathanAlertCooldown = 20
+Config.IntelRefreshRate = 0.35
+Config.ResourceScanRate = 1.2
+Config.SegmentScanRate = 0.8
+Config.TargetLockDuration = 8
+Config.HealthSampleWindow = 6
+Config.ResourceMaxDistance = 6000
+Config.KitsuneEmberRadius = 2500
+Config.LeviathanSegmentRadius = 1800
+Config.SeaCombatPreferredDistance = 220
+Config.SeaCombatRetargetDelay = 1.5
+Config.SeaCombatDodgeDuration = 1.1
+Config.SeaCombatDodgeDistance = 180
+
+local function intelNow()
+    return os.clock()
+end
+
+local function intelSafeName(object)
+    if not object then return "Unknown" end
+    local ok, value = pcall(function() return object.Name end)
+    return ok and tostring(value) or "Unknown"
+end
+
+local function intelSafeFullName(object)
+    if not object then return "nil" end
+    local ok, value = pcall(function() return object:GetFullName() end)
+    return ok and tostring(value) or intelSafeName(object)
+end
+
+local function intelIsAlive(object)
+    if not object then return false end
+    local ok, parent = pcall(function() return object.Parent end)
+    return ok and parent ~= nil
+end
+
+local function intelGetAttribute(object, name)
+    if not object then return nil end
+    local ok, value = pcall(function() return object:GetAttribute(name) end)
+    if ok then return value end
+    return nil
+end
+
+local function intelGetPosition(object)
+    if not object then return nil end
+    local ok, position = pcall(function()
+        if object:IsA("BasePart") then return object.Position end
+        if object:IsA("Model") then
+            local root = rootOf(object)
+            return root and root.Position or nil
+        end
+        return nil
+    end)
+    return ok and position or nil
+end
+
+local function intelDistance(a, b)
+    if not a or not b then return math.huge end
+    local ok, distance = pcall(function() return (a - b).Magnitude end)
+    return ok and distance or math.huge
+end
+
+local function intelPlayerPosition()
+    local _, _, root = Core:GetCharacter()
+    return root and root.Position or nil
+end
+
+local function intelPushDiagnostic(category, message, data)
+    local item = {
+        Time = intelNow(),
+        Category = tostring(category),
+        Message = tostring(message),
+        Data = data
+    }
+    table.insert(Intel.Diagnostics, item)
+    table.insert(Intel.DiagnosticsOrder, item)
+    while #Intel.DiagnosticsOrder > Intel.MaxDiagnostics do
+        local removed = table.remove(Intel.DiagnosticsOrder, 1)
+        for index, current in ipairs(Intel.Diagnostics) do
+            if current == removed then
+                table.remove(Intel.Diagnostics, index)
+                break
+            end
+        end
+    end
+end
+
+local function intelNotify(key, title, message, cooldown)
+    local now = intelNow()
+    local previous = Intel.LastNotification[key] or 0
+    if now - previous < (cooldown or 10) then return false end
+    Intel.LastNotification[key] = now
+    pcall(function() GodLib:NotifyInfo(title, message, 5) end)
+    return true
+end
+
+local function intelCountEvent(kind)
+    Intel.EventCounters[kind] = (Intel.EventCounters[kind] or 0) + 1
+    return Intel.EventCounters[kind]
+end
+
+local function intelRecord(kind, subject, detail)
+    if not Config.SeaEventHistory then return end
+    local entry = {
+        Time = intelNow(),
+        Kind = tostring(kind),
+        Subject = tostring(subject or "Unknown"),
+        Detail = tostring(detail or "")
+    }
+    table.insert(Intel.History, entry)
+    while #Intel.History > Intel.MaxHistory do
+        table.remove(Intel.History, 1)
+    end
+    intelCountEvent(kind)
+    intelPushDiagnostic("History", entry.Kind .. ": " .. entry.Subject, entry.Detail)
+end
+
+local function intelGetHistory(limit)
+    local output = {}
+    local first = math.max(1, #Intel.History - (limit or 20) + 1)
+    for index = first, #Intel.History do
+        table.insert(output, Intel.History[index])
+    end
+    return output
+end
+
+local function intelFindAncestorModel(object)
+    local current = object
+    for _ = 1, 8 do
+        if not current then return nil end
+        if current:IsA("Model") then return current end
+        current = current.Parent
+    end
+    return nil
+end
+
+local function intelGetModelParts(model)
+    local parts = {}
+    if not model then return parts end
+    local ok, descendants = pcall(function() return model:GetDescendants() end)
+    if not ok then return parts end
+    for _, descendant in ipairs(descendants) do
+        if descendant:IsA("BasePart") then
+            table.insert(parts, descendant)
+        end
+    end
+    return parts
+end
+
+local function intelGetHealthValue(object)
+    if not object then return nil end
+    local health = healthOf(object)
+    if type(health) == "number" then return health end
+    local attributes = {"Health", "HP", "CurrentHealth", "HumanoidHealth"}
+    for _, attribute in ipairs(attributes) do
+        local value = intelGetAttribute(object, attribute)
+        if type(value) == "number" then return value end
+    end
+    return nil
+end
+
+local function intelGetMaxHealth(object)
+    if not object then return nil end
+    local humanoid = object:FindFirstChildOfClass("Humanoid")
+    if humanoid then return humanoid.MaxHealth end
+    local names = {"MaxHealth", "MaxHP", "MaximumHealth"}
+    for _, name in ipairs(names) do
+        local value = intelGetAttribute(object, name)
+        if type(value) == "number" then return value end
+        local child = object:FindFirstChild(name)
+        if child and (child:IsA("NumberValue") or child:IsA("IntValue")) then
+            return child.Value
+        end
+    end
+    return nil
+end
+
+local function intelHealthPercent(model)
+    local current = intelGetHealthValue(model)
+    local maximum = intelGetMaxHealth(model)
+    if not current or not maximum or maximum <= 0 then return nil end
+    return math.clamp(current / maximum, 0, 1) * 100
+end
+
+local function intelUpdateHealth(model)
+    if not model then return nil end
+    local current = intelGetHealthValue(model)
+    if not current then return nil end
+    local previous = Intel.LastKnownHealth[model]
+    local now = intelNow()
+    local samples = Intel.HealthSamples[model] or {}
+    table.insert(samples, {Time = now, Health = current})
+    while #samples > 24 or (#samples > 1 and now - samples[1].Time > Config.HealthSampleWindow) do
+        table.remove(samples, 1)
+    end
+    Intel.HealthSamples[model] = samples
+    if previous and now > previous.Time then
+        local delta = current - previous.Health
+        Intel.HealthRate[model] = delta / (now - previous.Time)
+        if delta < 0 then
+            intelPushDiagnostic("Damage", intelSafeName(model), string.format("%.1f HP lost", -delta))
+        elseif delta > 0 then
+            intelPushDiagnostic("Healing", intelSafeName(model), string.format("%.1f HP restored", delta))
+        end
+    end
+    Intel.LastKnownHealth[model] = {Time = now, Health = current}
+    return current
+end
+
+local function intelGetHealthTrend(model)
+    local samples = Intel.HealthSamples[model]
+    if not samples or #samples < 2 then return 0 end
+    local first = samples[1]
+    local last = samples[#samples]
+    local elapsed = last.Time - first.Time
+    if elapsed <= 0 then return 0 end
+    return (last.Health - first.Health) / elapsed
+end
+
+local function intelGetHealthETA(model)
+    local current = intelGetHealthValue(model)
+    local rate = intelGetHealthTrend(model)
+    if not current or rate >= -0.01 then return nil end
+    return current / -rate
+end
+
+local function intelSetPhase(model, phase, detail)
+    if not model then return end
+    local previous = Intel.Phase[model]
+    if previous and previous.Name == phase then
+        previous.Detail = detail or previous.Detail
+        previous.Updated = intelNow()
+        return
+    end
+    Intel.Phase[model] = {
+        Name = tostring(phase),
+        Detail = tostring(detail or ""),
+        Updated = intelNow(),
+        Previous = previous and previous.Name or nil
+    }
+    intelRecord("Phase", intelSafeName(model), tostring(phase) .. " " .. tostring(detail or ""))
+end
+
+local function intelGetPhase(model)
+    local phase = model and Intel.Phase[model]
+    return phase and phase.Name or "Unknown"
+end
+
+local function intelGetPhaseAge(model)
+    local phase = model and Intel.Phase[model]
+    return phase and intelNow() - phase.Updated or math.huge
+end
+
+local function intelFindNamed(root, names, recursive)
+    if not root then return nil end
+    for _, name in ipairs(names) do
+        local found = root:FindFirstChild(name, recursive == true)
+        if found then return found end
+    end
+    return nil
+end
+
+local function intelFindNamedContains(root, fragments)
+    if not root then return nil end
+    local ok, descendants = pcall(function() return root:GetDescendants() end)
+    if not ok then return nil end
+    for _, object in ipairs(descendants) do
+        local lowerName = string.lower(object.Name)
+        for _, fragment in ipairs(fragments) do
+            if lowerName:find(string.lower(fragment), 1, true) then
+                return object
+            end
+        end
+    end
+    return nil
+end
+
+local function intelGetWorldFolders()
+    local folders = {}
+    local candidates = {
+        Workspace:FindFirstChild("Enemies"),
+        Workspace:FindFirstChild("SeaBeasts"),
+        Workspace:FindFirstChild("Boats"),
+        Workspace:FindFirstChild("Map"),
+        Workspace:FindFirstChild("NPCs"),
+        Workspace:FindFirstChild("Characters")
+    }
+    for _, folder in ipairs(candidates) do
+        if folder then table.insert(folders, folder) end
+    end
+    return folders
+end
+
+local function intelGetMap()
+    return Workspace:FindFirstChild("Map")
+end
+
+local function intelGetFrozenHeart()
+    local map = intelGetMap()
+    return map and intelFindNamed(map, {"FrozenHeart", "Frozen Heart"}, true) or nil
+end
+
+local function intelGetKitsuneIsland()
+    local map = intelGetMap()
+    return map and intelFindNamed(map, {"KitsuneIsland", "Kitsune Island"}, true) or nil
+end
+
+local function intelIsKitsuneObject(object)
+    if not object then return false end
+    local name = string.lower(intelSafeName(object))
+    return name:find("ember", 1, true) ~= nil
+        or name:find("kitsune", 1, true) ~= nil
+        or name:find("fox", 1, true) ~= nil
+end
+
+local function intelGetAzureEmbers()
+    local output = {}
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        local name = string.lower(object.Name)
+        if name == "embertemplate" or name == "azureember" or name == "azure ember" then
+            local model = intelFindAncestorModel(object)
+            local part = object:IsA("BasePart") and object or (model and rootOf(model))
+            if part then
+                table.insert(output, {
+                    Object = model or object,
+                    Part = part,
+                    Position = part.Position,
+                    Name = object.Name
+                })
+            end
+        end
+    end
+    return output
+end
+
+local function intelGetKitsuneResources()
+    local resources = {}
+    local island = intelGetKitsuneIsland()
+    if island then
+        table.insert(resources, {Object = island, Name = "Kitsune Island", Position = intelGetPosition(island), Type = "Island"})
+    end
+    local embers = intelGetAzureEmbers()
+    for _, ember in ipairs(embers) do
+        table.insert(resources, {
+            Object = ember.Object,
+            Name = ember.Name,
+            Position = ember.Position,
+            Type = "Azure Ember"
+        })
+    end
+    return resources
+end
+
+local function intelGetNearestResource(resources, origin)
+    local best
+    local bestDistance = math.huge
+    for _, resource in ipairs(resources) do
+        if resource.Position then
+            local distance = intelDistance(resource.Position, origin)
+            if distance < bestDistance then
+                bestDistance = distance
+                best = resource
+                best.Distance = distance
+            end
+        end
+    end
+    return best
+end
+
+local function intelScanKitsune()
+    if not Config.KitsuneTracking then return end
+    local now = intelNow()
+    if now - Intel.LastResourceScan < Config.ResourceScanRate then return end
+    Intel.LastResourceScan = now
+    local island = intelGetKitsuneIsland()
+    local heart = intelGetFrozenHeart()
+    local resources = intelGetKitsuneResources()
+    local playerPosition = intelPlayerPosition()
+    local nearest = playerPosition and intelGetNearestResource(resources, playerPosition) or nil
+    Intel.ResourceCache = resources
+    Intel.LastKitsune = island
+    Intel.LastFrozenHeart = heart
+    if island and island ~= Intel.LastKitsuneRecorded then
+        Intel.LastKitsuneRecorded = island
+        intelRecord("Kitsune Island", intelSafeName(island), intelSafeFullName(island))
+        intelNotify("KitsuneIslandIntel", "Kitsune", "Kitsune Island apareceu no mapa.", Config.KitsuneAlertCooldown)
+    elseif not island then
+        Intel.LastKitsuneRecorded = nil
+    end
+    if heart and heart ~= Intel.LastFrozenRecorded then
+        Intel.LastFrozenRecorded = heart
+        intelRecord("Frozen Heart", intelSafeName(heart), intelSafeFullName(heart))
+        intelNotify("FrozenHeartIntel", "Leviathan", "Frozen Heart detectado.", Config.LeviathanAlertCooldown)
+    elseif not heart then
+        Intel.LastFrozenRecorded = nil
+    end
+    if nearest and nearest.Distance <= Config.KitsuneEmberRadius then
+        Intel.NearestKitsuneResource = nearest
+    else
+        Intel.NearestKitsuneResource = nil
+    end
+end
+
+local function intelIsLeviathanModel(model)
+    if not model or not model:IsA("Model") then return false end
+    return string.lower(model.Name):find("leviathan", 1, true) ~= nil
+end
+
+local function intelFindLeviathan()
+    local candidates = {}
+    local roots = {
+        Workspace:FindFirstChild("Enemies"),
+        Workspace:FindFirstChild("SeaBeasts"),
+        Workspace:FindFirstChild("Map"),
+        Workspace
+    }
+    local seen = {}
+    for _, root in ipairs(roots) do
+        if root then
+            local objects = root == Workspace and root:GetChildren() or root:GetDescendants()
+            for _, object in ipairs(objects) do
+                if object:IsA("Model") and not seen[object] and intelIsLeviathanModel(object) then
+                    seen[object] = true
+                    table.insert(candidates, object)
+                end
+            end
+        end
+    end
+    local playerPosition = intelPlayerPosition()
+    table.sort(candidates, function(a, b)
+        local pa = intelGetPosition(a)
+        local pb = intelGetPosition(b)
+        return intelDistance(pa, playerPosition) < intelDistance(pb, playerPosition)
+    end)
+    return candidates
+end
+
+local function intelIsLikelyLeviathanSegment(part)
+    if not part or not part:IsA("BasePart") then return false end
+    local name = string.lower(part.Name)
+    local fragments = {"segment", "body", "head", "tail", "fin", "spine", "neck", "leviathan"}
+    for _, fragment in ipairs(fragments) do
+        if name:find(fragment, 1, true) then return true end
+    end
+    return false
+end
+
+local function intelGetLeviathanSegments(model)
+    local segments = {}
+    if not model then return segments end
+    local parts = intelGetModelParts(model)
+    local seen = {}
+    for _, part in ipairs(parts) do
+        if intelIsLikelyLeviathanSegment(part) and not seen[part] then
+            seen[part] = true
+            local hp = intelGetHealthValue(part)
+            table.insert(segments, {
+                Part = part,
+                Name = part.Name,
+                Position = part.Position,
+                Health = hp,
+                Distance = intelDistance(part.Position, intelPlayerPosition())
+            })
+        end
+    end
+    table.sort(segments, function(a, b) return a.Distance < b.Distance end)
+    return segments
+end
+
+local function intelGetLeviathanSummary(model)
+    if not model then return nil end
+    local segments = intelGetLeviathanSegments(model)
+    local health = intelGetHealthValue(model)
+    local maximum = intelGetMaxHealth(model)
+    local aliveSegments = 0
+    local nearest
+    for _, segment in ipairs(segments) do
+        if not segment.Health or segment.Health > 0 then aliveSegments += 1 end
+        if not nearest or segment.Distance < nearest.Distance then nearest = segment end
+    end
+    return {
+        Model = model,
+        Name = model.Name,
+        Health = health,
+        MaxHealth = maximum,
+        Percent = intelHealthPercent(model),
+        SegmentCount = #segments,
+        AliveSegments = aliveSegments,
+        NearestSegment = nearest,
+        Segments = segments
+    }
+end
+
+local function intelUpdateLeviathan()
+    if not Config.LeviathanTracking then return end
+    local candidates = intelFindLeviathan()
+    local model = candidates[1]
+    if model ~= Intel.LastLeviathan then
+        Intel.LastLeviathan = model
+        if model then
+            intelRecord("Leviathan", model.Name, intelSafeFullName(model))
+            intelNotify("LeviathanFound", "Leviathan", "Modelo Leviathan detectado.", Config.LeviathanAlertCooldown)
+        end
+    end
+    if not model then
+        Intel.LeviathanSummary = nil
+        return
+    end
+    intelUpdateHealth(model)
+    local summary = intelGetLeviathanSummary(model)
+    Intel.LeviathanSummary = summary
+    if summary and summary.Health and summary.Health <= 0 then
+        intelSetPhase(model, "Defeated", "Health reached zero")
+    elseif summary and summary.Percent and summary.Percent <= 25 then
+        intelSetPhase(model, "Critical", "Below 25 percent health")
+    elseif summary and summary.Percent then
+        intelSetPhase(model, "Engaged", string.format("%.1f%% health", summary.Percent))
+    else
+        intelSetPhase(model, "Detected", "Health unavailable")
+    end
+    if Config.LeviathanSegments and summary and summary.NearestSegment then
+        Intel.SegmentCache[model] = summary.Segments
+    end
+end
+
+local function intelRefreshTargetLock()
+    if not Config.SeaEventSmartLock then return end
+    local current = State.Target
+    local now = intelNow()
+    if current and current.Model and intelIsAlive(current.Model) then
+        local lock = Intel.TargetLocks[current.Model]
+        if lock then lock.Expires = now + Config.TargetLockDuration end
+    end
+    for model, lock in pairs(Intel.TargetLocks) do
+        if not intelIsAlive(model) or now > lock.Expires then
+            Intel.TargetLocks[model] = nil
+        end
+    end
+end
+
+local function intelLockTarget(target, reason)
+    if not target or not target.Model then return false end
+    local now = intelNow()
+    Intel.TargetLocks[target.Model] = {
+        Expires = now + Config.TargetLockDuration,
+        Reason = tostring(reason or "manual"),
+        LockedAt = now
+    }
+    Intel.LockedTarget = target.Model
+    intelRecord("Target Lock", target.Kind, reason or "manual")
+    return true
+end
+
+local function intelGetLockedTarget()
+    local model = Intel.LockedTarget
+    local lock = model and Intel.TargetLocks[model]
+    if model and lock and intelIsAlive(model) and intelNow() <= lock.Expires then
+        for _, target in ipairs(State.Targets) do
+            if target.Model == model then return target end
+        end
+    end
+    Intel.LockedTarget = nil
+    return nil
+end
+
+local function intelChooseTarget()
+    local locked = intelGetLockedTarget()
+    if locked then return locked end
+    if not Config.SeaEventAutoTarget then return State.Targets[1] end
+    local best
+    local bestScore = math.huge
+    for _, target in ipairs(State.Targets) do
+        if target.Model and intelIsAlive(target.Model) then
+            local priority = Core.SeaEvent.Priority[target.Kind] or 99
+            local distance = target.Distance or math.huge
+            local health = target.Health or 0
+            local healthPenalty = health > 0 and math.min(health / 100000, 10) or 0
+            local score = priority * 1000 + distance + healthPenalty
+            if score < bestScore then
+                bestScore = score
+                best = target
+            end
+        end
+    end
+    return best
+end
+
+local function intelGetTargetAge(target)
+    if not target or not target.Model then return math.huge end
+    local started = Intel.EventStartedAt[target.Model]
+    return started and intelNow() - started or 0
+end
+
+local function intelTrackTargets()
+    for _, target in ipairs(State.Targets) do
+        local model = target.Model
+        if model then
+            if not Intel.EventStartedAt[model] then
+                Intel.EventStartedAt[model] = intelNow()
+                intelRecord("Event Detected", target.Kind, model.Name)
+            end
+            if Config.SeaEventHealthTracking then
+                intelUpdateHealth(model)
+            end
+            if not intelIsAlive(model) then
+                Intel.EventStartedAt[model] = nil
+                Intel.LastKnownHealth[model] = nil
+                Intel.HealthSamples[model] = nil
+                Intel.HealthRate[model] = nil
+                Intel.Phase[model] = nil
+            end
+        end
+    end
+end
+
+local function intelGetTargetReport(target)
+    if not target then return "No target" end
+    local model = target.Model
+    local health = model and intelGetHealthValue(model)
+    local percent = model and intelHealthPercent(model)
+    local trend = model and intelGetHealthTrend(model) or 0
+    local eta = model and intelGetHealthETA(model)
+    local phase = model and intelGetPhase(model) or "Unknown"
+    local lines = {
+        "Type: " .. tostring(target.Kind),
+        "Name: " .. tostring(model and model.Name or "Unknown"),
+        "Distance: " .. tostring(math.floor(target.Distance or 0)),
+        "Phase: " .. phase,
+        "Health: " .. tostring(health or "N/A"),
+        "Health %: " .. tostring(percent and math.floor(percent) or "N/A"),
+        "Health rate: " .. string.format("%.2f", trend) .. " HP/s",
+        "Estimated defeat: " .. tostring(eta and math.floor(eta) .. "s" or "N/A"),
+        "Tracked: " .. tostring(math.floor(intelGetTargetAge(target))) .. "s"
+    }
+    return table.concat(lines, "\n")
+end
+
+local function intelGetNearestThreat(position, maxDistance)
+    local nearest
+    local nearestDistance = maxDistance or math.huge
+    for _, target in ipairs(State.Targets) do
+        local distance = target.Root and intelDistance(target.Root.Position, position) or math.huge
+        if distance < nearestDistance then
+            nearestDistance = distance
+            nearest = target
+        end
+    end
+    return nearest, nearestDistance
+end
+
+local function intelGetBoatPosition()
+    local boat = Core:FindPlayerBoat()
+    local root = boat and Core:GetBoatRoot(boat)
+    return root and root.Position or nil
+end
+
+local function intelGetBoatThreat()
+    local position = intelGetBoatPosition()
+    if not position then return nil end
+    return intelGetNearestThreat(position, Config.ResourceMaxDistance)
+end
+
+local function intelGetSafeOrbitPoint(center, radius, index, height)
+    local angle = (index or 0) * 0.78539816339
+    local distance = radius or 200
+    return center + Vector3.new(math.cos(angle) * distance, height or 0, math.sin(angle) * distance)
+end
+
+local function intelGetCombatPosition(target, preferredDistance)
+    if not target or not target.Root then return nil end
+    local playerPosition = intelPlayerPosition()
+    if not playerPosition then return nil end
+    local direction = playerPosition - target.Root.Position
+    if direction.Magnitude < 0.01 then direction = Vector3.new(1, 0, 0) end
+    direction = direction.Unit
+    return target.Root.Position + direction * (preferredDistance or Config.SeaCombatPreferredDistance)
+end
+
+local function intelGetDodgeVector()
+    local state = Core:GetSeaEventDodgeState()
+    if not state then return nil end
+    local position = intelPlayerPosition()
+    if not position then return nil end
+    local target = State.Target
+    local targetPosition = target and target.Root and target.Root.Position
+    local direction
+    if targetPosition then
+        direction = position - targetPosition
+    else
+        direction = Vector3.new(1, 0, 0)
+    end
+    if direction.Magnitude < 0.01 then direction = Vector3.new(1, 0, 0) end
+    return direction.Unit
+end
+
+local function intelTryDodge()
+    if not Config.SeaEventDodge then return false end
+    if not Core:GetSeaEventDodgeState() then return false end
+    local direction = intelGetDodgeVector()
+    if not direction then return false end
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    local destination = root.Position + direction * Config.SeaCombatDodgeDistance
+    Core:MoveTo(destination, Config.SeaCombatDodgeDuration)
+    intelPushDiagnostic("Dodge", "Threat avoidance movement", destination)
+    return true
+end
+
+local function intelGetResourceReport()
+    local output = {}
+    local origin = intelPlayerPosition()
+    for _, resource in ipairs(Intel.ResourceCache) do
+        local distance = origin and resource.Position and intelDistance(origin, resource.Position) or math.huge
+        table.insert(output, string.format("%s | %s | %s studs",
+            resource.Type or "Resource",
+            resource.Name or "Unknown",
+            distance < math.huge and tostring(math.floor(distance)) or "N/A"))
+    end
+    if #output == 0 then return "No Kitsune resources detected" end
+    return table.concat(output, "\n")
+end
+
+local function intelGetLeviathanReport()
+    local summary = Intel.LeviathanSummary
+    if not summary then return "Leviathan not detected" end
+    local lines = {
+        "Name: " .. tostring(summary.Name),
+        "Phase: " .. intelGetPhase(summary.Model),
+        "Health: " .. tostring(summary.Health or "N/A"),
+        "Maximum: " .. tostring(summary.MaxHealth or "N/A"),
+        "Health: " .. tostring(summary.Percent and math.floor(summary.Percent) .. "%" or "N/A"),
+        "Segments found: " .. tostring(summary.SegmentCount),
+        "Segments alive/unknown: " .. tostring(summary.AliveSegments)
+    }
+    if summary.NearestSegment then
+        table.insert(lines, "Nearest part: " .. summary.NearestSegment.Name)
+        table.insert(lines, "Part distance: " .. tostring(math.floor(summary.NearestSegment.Distance)))
+    end
+    return table.concat(lines, "\n")
+end
+
+local function intelGetEventCountersReport()
+    local keys = {}
+    for kind in pairs(Intel.EventCounters) do table.insert(keys, kind) end
+    table.sort(keys)
+    local output = {}
+    for _, kind in ipairs(keys) do
+        table.insert(output, kind .. ": " .. tostring(Intel.EventCounters[kind]))
+    end
+    return #output > 0 and table.concat(output, "\n") or "No events recorded"
+end
+
+local function intelGetDiagnosticsReport()
+    local output = {}
+    local first = math.max(1, #Intel.DiagnosticsOrder - 14)
+    for index = first, #Intel.DiagnosticsOrder do
+        local item = Intel.DiagnosticsOrder[index]
+        table.insert(output, string.format("[%s] %s: %s",
+            item.Category,
+            item.Message,
+            tostring(item.Data or "")))
+    end
+    return #output > 0 and table.concat(output, "\n") or "No diagnostics"
+end
+
+local function intelCleanCaches()
+    for model in pairs(Intel.LastKnownHealth) do
+        if not intelIsAlive(model) then
+            Intel.LastKnownHealth[model] = nil
+            Intel.HealthSamples[model] = nil
+            Intel.HealthRate[model] = nil
+            Intel.Phase[model] = nil
+            Intel.EventStartedAt[model] = nil
+            Intel.SegmentCache[model] = nil
+            Intel.TargetLocks[model] = nil
+        end
+    end
+    for model in pairs(Intel.TargetLocks) do
+        local lock = Intel.TargetLocks[model]
+        if not intelIsAlive(model) or not lock or intelNow() > lock.Expires then
+            Intel.TargetLocks[model] = nil
+            if Intel.LockedTarget == model then Intel.LockedTarget = nil end
+        end
+    end
+end
+
+local function intelRunUpdate()
+    if not Intel.Enabled or not Config.IntelEnabled or not State.Running then return end
+    local now = intelNow()
+    if now - Intel.LastUpdate < Config.IntelRefreshRate then return end
+    Intel.LastUpdate = now
+    intelScanKitsune()
+    intelUpdateLeviathan()
+    intelTrackTargets()
+    intelRefreshTargetLock()
+    intelCleanCaches()
+    if Config.SeaEventSmartLock then
+        local selected = intelChooseTarget()
+        if selected and (not State.Target or State.Target.Model ~= selected.Model) then
+            State.Target = selected
+        end
+    end
+    if Config.SeaEventCombatAssist and Core:GetSeaEventDodgeState() then
+        intelTryDodge()
+    end
+end
+
+local function intelForceScan()
+    Intel.LastResourceScan = 0
+    Intel.LastUpdate = 0
+    pcall(intelScanKitsune)
+    pcall(intelUpdateLeviathan)
+    pcall(intelTrackTargets)
+    intelPushDiagnostic("Manual Scan", "Intel scan requested", "")
+    GodLib:NotifySuccess("Sea Intel", "Varredura de inteligência concluída.", 4)
+end
+
+local function intelSetEnabled(value)
+    Intel.Enabled = value
+    Config.IntelEnabled = value
+    if not value then
+        Intel.LockedTarget = nil
+        table.clear(Intel.TargetLocks)
+    end
+end
+
+local function intelSetTargetLock(value)
+    Config.SeaEventSmartLock = value
+    if not value then
+        Intel.LockedTarget = nil
+        table.clear(Intel.TargetLocks)
+    elseif State.Target then
+        intelLockTarget(State.Target, "auto-enable")
+    end
+end
+
+local function intelSetTracking(value)
+    Config.SeaEventHistory = value
+    if not value then table.clear(Intel.History) end
+end
+
+local function intelSetKitsuneTracking(value)
+    Config.KitsuneTracking = value
+    if not value then
+        Intel.ResourceCache = {}
+        Intel.NearestKitsuneResource = nil
+    end
+end
+
+local function intelSetLeviathanTracking(value)
+    Config.LeviathanTracking = value
+    if not value then
+        Intel.LastLeviathan = nil
+        Intel.LeviathanSummary = nil
+        table.clear(Intel.SegmentCache)
+    end
+end
+
+local function intelLockCurrentTarget()
+    local target = getCurrentTarget()
+    if not target then
+        GodLib:NotifyInfo("Target Lock", "Nenhum alvo válido para travar.", 4)
+        return
+    end
+    intelLockTarget(target, "manual")
+    GodLib:NotifySuccess("Target Lock", "Alvo travado: " .. tostring(target.Kind), 4)
+end
+
+local function intelClearTargetLock()
+    Intel.LockedTarget = nil
+    table.clear(Intel.TargetLocks)
+    GodLib:NotifyInfo("Target Lock", "Trava de alvo removida.", 4)
+end
+
+local function intelShowTargetReport()
+    local target = getCurrentTarget()
+    GodLib:NotifyInfo("Sea Event Report", intelGetTargetReport(target), 8)
+end
+
+local function intelShowLeviathanReport()
+    GodLib:NotifyInfo("Leviathan Intel", intelGetLeviathanReport(), 8)
+end
+
+local function intelShowKitsuneReport()
+    GodLib:NotifyInfo("Kitsune Intel", intelGetResourceReport(), 8)
+end
+
+local function intelShowHistoryReport()
+    GodLib:NotifyInfo("Sea Event History", intelGetEventCountersReport(), 8)
+end
+
+local function intelShowDiagnosticsReport()
+    GodLib:NotifyInfo("Sea Diagnostics", intelGetDiagnosticsReport(), 8)
+end
+
+local function intelGetCurrentSeaStatus()
+    local target = getCurrentTarget()
+    local boat = Core:FindPlayerBoat()
+    local boatHealth = Core:GetBoatHealth(boat)
+    local targetName = target and target.Model and target.Model.Name or "None"
+    local targetKind = target and target.Kind or "None"
+    local targetDistance = target and math.floor(target.Distance or 0) or 0
+    local lock = Intel.LockedTarget and intelSafeName(Intel.LockedTarget) or "None"
+    return string.format(
+        "Target: %s (%s)\nDistance: %d\nLock: %s\nBoat: %s\nBoat HP: %s\nLeviathan: %s\nKitsune: %s",
+        targetName,
+        targetKind,
+        targetDistance,
+        lock,
+        boat and boat.Name or "None",
+        boatHealth and tostring(math.floor(boatHealth)) or "N/A",
+        Intel.LastLeviathan and "Detected" or "Not detected",
+        intelGetKitsuneIsland() and "Island detected" or "Not detected"
+    )
+end
+
+local function intelShowStatus()
+    GodLib:NotifyInfo("Sea Hub Status", intelGetCurrentSeaStatus(), 8)
+end
+
+local function intelGetTargetPriority(target)
+    if not target then return math.huge end
+    local priority = Core.SeaEvent.Priority[target.Kind] or 99
+    local distance = target.Distance or math.huge
+    local kindBonus = target.Kind == "Leviathan" and -500 or 0
+    local threatBonus = target.Kind == "Terrorshark" and -100 or 0
+    return priority * 1000 + distance + kindBonus + threatBonus
+end
+
+local function intelSortTargets()
+    table.sort(State.Targets, function(a, b)
+        return intelGetTargetPriority(a) < intelGetTargetPriority(b)
+    end)
+    return State.Targets
+end
+
+local function intelRefreshTargetSnapshot()
+    local refreshed = {}
+    for _, target in ipairs(State.Targets) do
+        local snapshot = Core:GetSeaEventTargetSnapshot(target)
+        if snapshot and snapshot.Model and intelIsAlive(snapshot.Model) then
+            table.insert(refreshed, snapshot)
+        end
+    end
+    State.Targets = refreshed
+    intelSortTargets()
+    local locked = intelGetLockedTarget()
+    State.Target = locked or intelChooseTarget()
+    return State.Targets
+end
+
+local function intelFindTargetByKind(kind)
+    for _, target in ipairs(State.Targets) do
+        if target.Kind == kind then return target end
+    end
+    return nil
+end
+
+local function intelGetTargetByName(fragment)
+    local query = string.lower(tostring(fragment or ""))
+    if query == "" then return nil end
+    for _, target in ipairs(State.Targets) do
+        if string.lower(target.Model.Name):find(query, 1, true) then return target end
+    end
+    return nil
+end
+
+local function intelLockLeviathan()
+    local target = intelFindTargetByKind("Leviathan")
+    if not target and Intel.LastLeviathan then
+        local snapshot = Core:GetSeaEventTargetSnapshot({
+            Model = Intel.LastLeviathan,
+            Kind = "Leviathan",
+            Root = rootOf(Intel.LastLeviathan)
+        })
+        target = snapshot
+    end
+    if not target then
+        GodLib:NotifyInfo("Leviathan", "Nenhum Leviathan ativo foi localizado.", 5)
+        return
+    end
+    intelLockTarget(target, "leviathan-priority")
+    State.Target = target
+    GodLib:NotifySuccess("Leviathan", "Leviathan selecionado como alvo prioritário.", 5)
+end
+
+local function intelLockNearestSeaBeast()
+    local target = intelFindTargetByKind("Sea Beast")
+    if not target then
+        GodLib:NotifyInfo("Sea Beast", "Nenhum Sea Beast foi detectado.", 5)
+        return
+    end
+    intelLockTarget(target, "sea-beast-priority")
+    State.Target = target
+    GodLib:NotifySuccess("Sea Beast", "Sea Beast selecionado.", 5)
+end
+
+local function intelLockNearestTerrorshark()
+    local target = intelFindTargetByKind("Terrorshark")
+    if not target then
+        GodLib:NotifyInfo("Terrorshark", "Nenhum Terrorshark foi detectado.", 5)
+        return
+    end
+    intelLockTarget(target, "terrorshark-priority")
+    State.Target = target
+    GodLib:NotifySuccess("Terrorshark", "Terrorshark selecionado.", 5)
+end
+
+local function intelSetTargetKind(kind)
+    local target = intelFindTargetByKind(kind)
+    if not target then return false end
+    State.Target = target
+    intelLockTarget(target, "kind-selection")
+    return true
+end
+
+local function intelGetSegmentList()
+    local summary = Intel.LeviathanSummary
+    if not summary then return {} end
+    return summary.Segments or {}
+end
+
+local function intelGetNearestLeviathanSegment()
+    local summary = Intel.LeviathanSummary
+    return summary and summary.NearestSegment or nil
+end
+
+local function intelGetLeviathanSegmentCount()
+    local summary = Intel.LeviathanSummary
+    return summary and summary.SegmentCount or 0
+end
+
+local function intelGetLeviathanHealth()
+    local summary = Intel.LeviathanSummary
+    return summary and summary.Health or nil
+end
+
+local function intelGetLeviathanHealthPercent()
+    local summary = Intel.LeviathanSummary
+    return summary and summary.Percent or nil
+end
+
+local function intelIsLeviathanCritical()
+    local percent = intelGetLeviathanHealthPercent()
+    return percent ~= nil and percent <= 25
+end
+
+local function intelIsLeviathanDefeated()
+    local health = intelGetLeviathanHealth()
+    return health ~= nil and health <= 0
+end
+
+local function intelGetKitsuneEmberCount()
+    local count = 0
+    for _, resource in ipairs(Intel.ResourceCache) do
+        if resource.Type == "Azure Ember" then count += 1 end
+    end
+    return count
+end
+
+local function intelGetKitsuneIslandPosition()
+    local island = intelGetKitsuneIsland()
+    return intelGetPosition(island)
+end
+
+local function intelGetFrozenHeartPosition()
+    local heart = intelGetFrozenHeart()
+    return intelGetPosition(heart)
+end
+
+local function intelIsNearKitsuneResource()
+    local nearest = Intel.NearestKitsuneResource
+    return nearest ~= nil and nearest.Distance <= Config.KitsuneEmberRadius
+end
+
+local function intelGetNearestKitsuneDistance()
+    local nearest = Intel.NearestKitsuneResource
+    return nearest and nearest.Distance or math.huge
+end
+
+local function intelGetNearestKitsuneName()
+    local nearest = Intel.NearestKitsuneResource
+    return nearest and nearest.Name or "None"
+end
+
+local function intelGetTargetHealthPercent()
+    local target = getCurrentTarget()
+    if not target or not target.Model then return nil end
+    return intelHealthPercent(target.Model)
+end
+
+local function intelGetTargetHealthTrend()
+    local target = getCurrentTarget()
+    if not target or not target.Model then return 0 end
+    return intelGetHealthTrend(target.Model)
+end
+
+local function intelGetTargetPhase()
+    local target = getCurrentTarget()
+    return target and target.Model and intelGetPhase(target.Model) or "Unknown"
+end
+
+local function intelGetTargetLockRemaining()
+    local model = Intel.LockedTarget
+    local lock = model and Intel.TargetLocks[model]
+    return lock and math.max(0, lock.Expires - intelNow()) or 0
+end
+
+local function intelIsTargetLocked()
+    return intelGetTargetLockRemaining() > 0
+end
+
+local function intelGetTargetCount()
+    return #State.Targets
+end
+
+local function intelGetTargetCountByKind(kind)
+    local count = 0
+    for _, target in ipairs(State.Targets) do
+        if target.Kind == kind then count += 1 end
+    end
+    return count
+end
+
+local function intelGetThreatLevel()
+    local target = getCurrentTarget()
+    if not target then return "Clear" end
+    if target.Kind == "Terrorshark" or target.Kind == "Leviathan" then return "High" end
+    if target.Kind == "Sea Beast" or target.Kind == "Piranha" then return "Medium" end
+    return "Low"
+end
+
+local function intelGetBoatHealthPercent()
+    local boat = Core:FindPlayerBoat()
+    local health = Core:GetBoatHealth(boat)
+    if not health then return nil end
+    local maximum = intelGetMaxHealth(boat)
+    if not maximum or maximum <= 0 then return nil end
+    return math.clamp(health / maximum, 0, 1) * 100
+end
+
+local function intelIsBoatCritical()
+    local percent = intelGetBoatHealthPercent()
+    return percent ~= nil and percent <= 20
+end
+
+local function intelGetBoatStatus()
+    local boat = Core:FindPlayerBoat()
+    if not boat then return "No boat" end
+    local health = Core:GetBoatHealth(boat)
+    local percent = intelGetBoatHealthPercent()
+    if health and health <= 0 then return "Destroyed" end
+    if percent and percent <= 20 then return "Critical" end
+    if percent and percent <= 50 then return "Damaged" end
+    return "Operational"
+end
+
+local function intelShouldPauseCombat()
+    if Core:GetSeaEventDodgeState() then return true end
+    if intelIsBoatCritical() then return true end
+    local _, humanoid = Core:GetCharacter()
+    if humanoid and humanoid.Health <= 0 then return true end
+    return false
+end
+
+local function intelGetCombatRecommendation()
+    local target = getCurrentTarget()
+    if not target then return "Search for sea events" end
+    if intelShouldPauseCombat() then return "Defensive pause" end
+    if target.Kind == "Leviathan" then return "Prioritize Leviathan segments when exposed" end
+    if target.Kind == "Sea Beast" then return "Maintain distance and monitor attack animations" end
+    if target.Kind == "Terrorshark" then return "Watch warning effects and evade charges" end
+    if target.Kind == "Ghost Ship" or target.Kind == "Ship" then return "Keep boat aligned with the ship engine" end
+    return "Engage selected sea event"
+end
+
+local function intelApplyCombatAssist()
+    if not Config.SeaEventCombatAssist then return end
+    if intelShouldPauseCombat() then
+        Core:StopBoat(Core:FindPlayerBoat())
+        return
+    end
+    local target = getCurrentTarget()
+    if not target then return end
+    if target.Kind == "Leviathan" then
+        intelSetPhase(target.Model, intelIsLeviathanCritical() and "Critical" or "Engaged", "Leviathan combat assist")
+    elseif target.Kind == "Sea Beast" then
+        local dodge = Core:GetSeaEventDodgeState()
+        intelSetPhase(target.Model, dodge and "Evading" or "Engaged", "Sea Beast combat assist")
+    end
+end
+
+local function intelUpdate()
+    local ok, err = pcall(intelRunUpdate)
+    if not ok then
+        intelPushDiagnostic("Error", "Intel update failed", tostring(err))
+        warn("[Sea Hub] Intel update: " .. tostring(err))
+    end
+end
+
+local function intelCreateSection(tab, title)
+    return tab:AddSection(title)
+end
+
+local function intelBuildLeviathanUI()
+    local section = intelCreateSection(LeviathanTab, "Leviathan Intelligence")
+    section:AddToggle("Leviathan Intel Tracking", {
+        Title = "Leviathan tracking",
+        Description = "Monitora presença, fase, saúde e alterações do alvo.",
+        Icon = "radar",
+        Default = true,
+        Callback = intelSetLeviathanTracking
+    })
+    section:AddToggle("Leviathan Segment Tracking", {
+        Title = "Detectar segmentos",
+        Description = "Lista partes com nomes relacionados a cabeça, corpo, cauda e segmentos.",
+        Icon = "scan",
+        Default = true,
+        Callback = function(value) Config.LeviathanSegments = value end
+    })
+    section:AddButton("Leviathan Intel Report", {
+        Title = "Relatório do Leviathan",
+        Description = "Exibe saúde, fase e segmentos reconhecidos.",
+        Icon = "file-text",
+        ButtonTitle = "Relatório",
+        Callback = intelShowLeviathanReport
+    })
+    section:AddButton("Leviathan Priority Lock", {
+        Title = "Priorizar Leviathan",
+        Description = "Trava o alvo atual no Leviathan detectado.",
+        Icon = "target",
+        ButtonTitle = "Priorizar",
+        Callback = intelLockLeviathan
+    })
+    section:AddSlider("Leviathan Segment Radius", {
+        Title = "Raio de análise dos segmentos",
+        Description = "Distância máxima exibida no relatório de partes.",
+        Icon = "scan",
+        Min = 250,
+        Max = 6000,
+        Default = 1800,
+        Suffix = " studs",
+        Callback = function(value) Config.LeviathanSegmentRadius = value end
+    })
+end
+
+local function intelBuildKitsuneUI()
+    local section = intelCreateSection(KitsuneTab, "Kitsune Intelligence")
+    section:AddToggle("Kitsune Intel Tracking", {
+        Title = "Kitsune tracking",
+        Description = "Monitora ilha e objetos Azure Ember reconhecidos no Workspace.",
+        Icon = "moon",
+        Default = true,
+        Callback = intelSetKitsuneTracking
+    })
+    section:AddToggle("Kitsune Resource ESP", {
+        Title = "Resource ESP",
+        Description = "Mantém os recursos no cache para relatório e proximidade.",
+        Icon = "scan-eye",
+        Default = true,
+        Callback = function(value) Config.KitsuneResourceESP = value end
+    })
+    section:AddSlider("Kitsune Ember Radius", {
+        Title = "Raio de proximidade",
+        Description = "Distância usada para sinalizar Azure Ember próximo.",
+        Icon = "radius",
+        Min = 100,
+        Max = 6000,
+        Default = 2500,
+        Suffix = " studs",
+        Callback = function(value) Config.KitsuneEmberRadius = value end
+    })
+    section:AddButton("Kitsune Resource Report", {
+        Title = "Relatório Kitsune",
+        Description = "Lista os recursos detectados e as distâncias.",
+        Icon = "file-text",
+        ButtonTitle = "Relatório",
+        Callback = intelShowKitsuneReport
+    })
+end
+
+local function intelBuildTargetUI()
+    local section = intelCreateSection(SeaTab, "Target Intelligence")
+    section:AddToggle("Sea Intel Enabled", {
+        Title = "Sea Intel",
+        Description = "Ativa histórico, rastreamento de saúde, fases e relatórios.",
+        Icon = "activity",
+        Default = true,
+        Callback = intelSetEnabled
+    })
+    section:AddToggle("Sea Event Smart Lock", {
+        Title = "Smart target lock",
+        Description = "Mantém o alvo selecionado durante a janela de trava.",
+        Icon = "lock",
+        Default = true,
+        Callback = intelSetTargetLock
+    })
+    section:AddToggle("Sea Event History", {
+        Title = "Histórico de eventos",
+        Description = "Registra detecções, mudanças de fase e alterações de saúde.",
+        Icon = "history",
+        Default = true,
+        Callback = intelSetTracking
+    })
+    section:AddToggle("Sea Event Health Tracking", {
+        Title = "Monitorar saúde",
+        Description = "Calcula tendência de HP usando amostras recentes.",
+        Icon = "heart-pulse",
+        Default = true,
+        Callback = function(value) Config.SeaEventHealthTracking = value end
+    })
+    section:AddToggle("Sea Event Dodge Assist", {
+        Title = "Dodge assist",
+        Description = "Tenta afastar o personagem quando o monitor de ataques sinaliza perigo.",
+        Icon = "move",
+        Default = true,
+        Callback = function(value) Config.SeaEventDodge = value end
+    })
+    section:AddToggle("Sea Event Combat Assist", {
+        Title = "Combat safety assist",
+        Description = "Pausa o barco durante esquiva ou quando a embarcação está crítica.",
+        Icon = "shield",
+        Default = true,
+        Callback = function(value) Config.SeaEventCombatAssist = value end
+    })
+    section:AddToggle("Sea Event Auto Target", {
+        Title = "Auto target priority",
+        Description = "Seleciona o alvo de maior prioridade segundo a tabela do Sea Hub.",
+        Icon = "crosshair",
+        Default = true,
+        Callback = function(value) Config.SeaEventAutoTarget = value end
+    })
+    section:AddSlider("Sea Target Lock Duration", {
+        Title = "Duração da trava",
+        Description = "Tempo renovado enquanto o alvo travado continuar válido.",
+        Icon = "timer",
+        Min = 2,
+        Max = 30,
+        Default = 8,
+        Suffix = " s",
+        Callback = function(value) Config.TargetLockDuration = value end
+    })
+    section:AddSlider("Sea Intel Refresh Rate", {
+        Title = "Frequência do Intel",
+        Description = "Intervalo entre atualizações internas de análise.",
+        Icon = "gauge",
+        Min = 0.2,
+        Max = 2,
+        Default = 0.35,
+        Suffix = " s",
+        Callback = function(value) Config.IntelRefreshRate = value end
+    })
+    section:AddButton("Sea Lock Current Target", {
+        Title = "Travar alvo atual",
+        Description = "Mantém o alvo atual como prioridade.",
+        Icon = "lock",
+        ButtonTitle = "Travar",
+        Callback = intelLockCurrentTarget
+    })
+    section:AddButton("Sea Clear Target Lock", {
+        Title = "Limpar trava",
+        Description = "Remove todas as travas de alvo.",
+        Icon = "unlock",
+        ButtonTitle = "Limpar",
+        Callback = intelClearTargetLock
+    })
+    section:AddButton("Sea Target Report", {
+        Title = "Relatório do alvo",
+        Description = "Exibe saúde, tendência, fase e tempo de rastreamento.",
+        Icon = "file-text",
+        ButtonTitle = "Relatório",
+        Callback = intelShowTargetReport
+    })
+    section:AddButton("Sea Intel Status", {
+        Title = "Status geral",
+        Description = "Exibe barco, alvo, Leviathan e Kitsune.",
+        Icon = "activity",
+        ButtonTitle = "Status",
+        Callback = intelShowStatus
+    })
+    section:AddButton("Sea Intel Manual Scan", {
+        Title = "Varredura completa",
+        Description = "Atualiza imediatamente os módulos de inteligência.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Scan",
+        Callback = intelForceScan
+    })
+    section:AddButton("Sea Event Counters", {
+        Title = "Contadores de eventos",
+        Description = "Mostra quantos eventos foram registrados por categoria.",
+        Icon = "chart-no-axes-column",
+        ButtonTitle = "Contadores",
+        Callback = intelShowHistoryReport
+    })
+    section:AddButton("Sea Intel Diagnostics", {
+        Title = "Diagnósticos recentes",
+        Description = "Mostra alterações e avisos internos recentes.",
+        Icon = "clipboard-list",
+        ButtonTitle = "Diagnósticos",
+        Callback = intelShowDiagnosticsReport
+    })
+    section:AddButton("Sea Lock Sea Beast", {
+        Title = "Priorizar Sea Beast",
+        Description = "Seleciona o Sea Beast detectado mais próximo.",
+        Icon = "fish",
+        ButtonTitle = "Priorizar",
+        Callback = intelLockNearestSeaBeast
+    })
+    section:AddButton("Sea Lock Terrorshark", {
+        Title = "Priorizar Terrorshark",
+        Description = "Seleciona o Terrorshark detectado mais próximo.",
+        Icon = "target",
+        ButtonTitle = "Priorizar",
+        Callback = intelLockNearestTerrorshark
+    })
+end
+
+intelBuildLeviathanUI()
+intelBuildKitsuneUI()
+intelBuildTargetUI()
+
+table.insert(State.Connections, RunService.Heartbeat:Connect(function()
+    if not State.Running then return end
+    intelUpdate()
+    if Config.SeaEventCombatAssist then
+        local ok, err = pcall(intelApplyCombatAssist)
+        if not ok then warn("[Sea Hub] Combat assist: " .. tostring(err)) end
+    end
+end))
+
+
 SettingsTab:AddSection("Sea Hub")
 SettingsTab:AddParagraph({
     Title = "Sea Hub independente",
