@@ -11714,6 +11714,15 @@ local function seaEngineUpdateBoat(job)
     if activeTarget and activeTarget.Model and activeTarget.Model.Parent and Config.SeaEventEngineAutoCombat then
         return true
     end
+    for _, expeditionJob in ipairs({
+        "ExpeditionCollectEmber",
+        "ExpeditionKitsuneShrine",
+        "ExpeditionDragonEgg",
+        "ExpeditionDinosaurBone",
+        "ExpeditionPrehistoricRelic"
+    }) do
+        if Core.Jobs[expeditionJob] then return true end
+    end
     if Config.SeaEventEngineAutoBoard and humanoid and status.Seat and humanoid.SeatPart ~= status.Seat then
         seaEngineSetState("Boarding Boat", status.Name)
         seaEngineBoardBoat(status.Model, job)
@@ -13816,7 +13825,7 @@ local function expeditionBuildPrehistoricUI()
     })
     section:AddToggle("Expedition Prehistoric VentCombat", {
         Title = "Auto close volcano vents",
-        Description = "Moves to live vents, aims the selected weapon and cycles configured skills or supported gun M1 until the vent closes.",
+        Description = "Requires Sea Event Engine autopilot. Moves to live vents, aims the selected weapon and cycles configured skills or supported gun M1 until the vent closes.",
         Icon = "flame",
         Default = false,
         Callback = function(value) Config.PrehistoricAutoCloseVents = value end
@@ -13838,7 +13847,7 @@ local function expeditionBuildPrehistoricUI()
     })
     section:AddToggle("Expedition Prehistoric GolemContainment", {
         Title = "Keep Golems away from relic",
-        Description = "Holds non-target Lava Golems in a safe ring away from the relic while the event is active. Restores their movement when disabled.",
+        Description = "Requires Sea Event Engine autopilot. Holds non-target Lava Golems in a safe ring away from the relic while the event is active. Restores their movement when disabled.",
         Icon = "shield",
         Default = false,
         Callback = function(value) Config.PrehistoricGolemContainment = value end
