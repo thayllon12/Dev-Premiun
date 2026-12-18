@@ -11692,6 +11692,14 @@ local function seaEngineUpdateBoat(job)
         end
         return false
     end
+    if prehistoricMode then
+        local _, humanoid = seaEnginePlayer()
+        if humanoid and humanoid.SeatPart then
+            pcall(function() humanoid.Sit = false end)
+            task.wait(0.12)
+        end
+        return true
+    end
     if seaEngineHandleBoatHealth(status) then
         if seaEngineShouldReplaceBoat(status) then
             seaEngineStopBoat(status.Model)
@@ -11702,13 +11710,6 @@ local function seaEngineUpdateBoat(job)
     end
     if seaEngineHandleBoatStuck(status) then return false end
     local _, humanoid = seaEnginePlayer()
-    if prehistoricMode then
-        if humanoid and humanoid.SeatPart then
-            pcall(function() humanoid.Sit = false end)
-            task.wait(0.12)
-        end
-        return true
-    end
     local activeTarget = SeaEventRuntime.CurrentTarget
     if activeTarget and activeTarget.Model and activeTarget.Model.Parent and Config.SeaEventEngineAutoCombat then
         return true
