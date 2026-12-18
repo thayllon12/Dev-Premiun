@@ -50,7 +50,7 @@ function SapaoLib:CreateWindow(options)
 
     local root = Instance.new("Frame")
     root.Name = options.Name or "SapaoWindow"
-    root.Size = options.Size or UDim2.fromOffset(490, 330)
+    root.Size = options.Size or UDim2.fromOffset(460, 310)
     root.Position = options.Position or UDim2.new(0.5, -245, 0.5, -165)
     root.BackgroundColor3 = colors.Black
     root.BackgroundTransparency = options.BackgroundTransparency or 0.12
@@ -73,8 +73,8 @@ function SapaoLib:CreateWindow(options)
     local title = Instance.new("TextLabel")
     title.Name = "Title"
     title.BackgroundTransparency = 1
-    title.Position = UDim2.fromOffset(14, 0)
-    title.Size = UDim2.new(1, -60, 1, 0)
+    title.Position = UDim2.fromOffset(42, 0)
+    title.Size = UDim2.new(1, -110, 0, 23)
     title.Font = Enum.Font.GothamBold
     title.Text = tostring(options.Title or options.Name or "Sapão")
     title.TextColor3 = colors.White
@@ -82,10 +82,36 @@ function SapaoLib:CreateWindow(options)
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Parent = header
 
+    local version = Instance.new("TextLabel")
+    version.Name = "Version"
+    version.BackgroundTransparency = 1
+    version.Position = UDim2.fromOffset(42, 20)
+    version.Size = UDim2.new(1, -110, 0, 13)
+    version.Font = Enum.Font.GothamMedium
+    version.Text = tostring(options.Version or "")
+    version.TextColor3 = colors.Green
+    version.TextSize = 8
+    version.TextXAlignment = Enum.TextXAlignment.Left
+    version.Parent = header
+
+    if options.Icon then
+        local logo = Instance.new("ImageLabel")
+        logo.Name = "Logo"
+        logo.Size = UDim2.fromOffset(26, 26)
+        logo.Position = UDim2.fromOffset(8, 8)
+        logo.BackgroundColor3 = colors.Black
+        logo.BackgroundTransparency = 0.1
+        logo.BorderSizePixel = 0
+        logo.Image = options.Icon
+        logo.Parent = header
+        corner(logo, 6)
+        stroke(logo, colors.Green, 0.3, 1)
+    end
+
     local sidebar = Instance.new("Frame")
     sidebar.Name = "Tabs"
     sidebar.Position = UDim2.fromOffset(9, 50)
-    sidebar.Size = UDim2.new(0, 112, 1, -59)
+    sidebar.Size = UDim2.new(0, 120, 1, -59)
     sidebar.BackgroundColor3 = colors.Black
     sidebar.BackgroundTransparency = 0.24
     sidebar.BorderSizePixel = 0
@@ -106,8 +132,8 @@ function SapaoLib:CreateWindow(options)
 
     local pagesHolder = Instance.new("Frame")
     pagesHolder.Name = "Pages"
-    pagesHolder.Position = UDim2.new(0, 130, 0, 50)
-    pagesHolder.Size = UDim2.new(1, -139, 1, -59)
+    pagesHolder.Position = UDim2.new(0, 138, 0, 50)
+    pagesHolder.Size = UDim2.new(1, -147, 1, -59)
     pagesHolder.BackgroundTransparency = 1
     pagesHolder.Parent = root
 
@@ -121,6 +147,26 @@ function SapaoLib:CreateWindow(options)
         CurrentTab = nil,
         Stroke = rootStroke
     }, self)
+
+    local closeButton = Instance.new("TextButton")
+    closeButton.Name = "CloseButton"
+    closeButton.Size = UDim2.fromOffset(25, 25)
+    closeButton.Position = UDim2.new(1, -33, 0, 8)
+    closeButton.BackgroundColor3 = colors.DarkGray
+    closeButton.BackgroundTransparency = 0.1
+    closeButton.BorderSizePixel = 0
+    closeButton.AutoButtonColor = false
+    closeButton.Text = "×"
+    closeButton.TextColor3 = colors.White
+    closeButton.Font = Enum.Font.GothamBold
+    closeButton.TextSize = 18
+    closeButton.Parent = header
+    corner(closeButton, 6)
+    stroke(closeButton, colors.Green, 0.75, 1)
+    closeButton.Activated:Connect(function()
+        root.Visible = false
+    end)
+    window.CloseButton = closeButton
 
     function window:SetVisible(value)
         self.Root.Visible = value == true
@@ -158,11 +204,23 @@ function SapaoLib:CreateWindow(options)
         tabButton.Parent = sidebar
         corner(tabButton, 6)
 
+        local tabIcon
+        if iconId then
+            tabIcon = Instance.new("ImageLabel")
+            tabIcon.Name = "Icon"
+            tabIcon.Size = UDim2.fromOffset(16, 16)
+            tabIcon.Position = UDim2.fromOffset(7, 7)
+            tabIcon.BackgroundTransparency = 1
+            tabIcon.Image = iconId
+            tabIcon.ImageColor3 = colors.White
+            tabIcon.Parent = tabButton
+        end
+
         local tabLabel = Instance.new("TextLabel")
         tabLabel.Name = "TabLabel"
         tabLabel.BackgroundTransparency = 1
-        tabLabel.Position = UDim2.fromOffset(9, 0)
-        tabLabel.Size = UDim2.new(1, -15, 1, 0)
+        tabLabel.Position = UDim2.fromOffset(iconId and 29 or 9, 0)
+        tabLabel.Size = UDim2.new(1, iconId and -34 or -15, 1, 0)
         tabLabel.Font = Enum.Font.GothamMedium
         tabLabel.Text = name
         tabLabel.TextColor3 = colors.Gray
