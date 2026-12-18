@@ -4327,13 +4327,22 @@ local function expeditionGetLeviathanReport()
     return table.concat(output, "\n")
 end
 
-local function expeditionGetLeviathanPriorityPart()
-    local models = expeditionGetLeviathanModels()
+local LeviathanHunt
+
+local function expeditionGetLeviathanPriorityPart(modelFilter)
+    local tracked = LeviathanHunt and LeviathanHunt.BestSegment
+    if tracked and tracked.Root and tracked.Root.Parent
+        and tracked.HealthEnabled and tracked.Alive ~= false
+        and (not modelFilter or tracked.Root:IsDescendantOf(modelFilter)) then
+        return tracked
+    end
+    local models = modelFilter and {modelFilter} or expeditionGetLeviathanModels()
     local selected
     local selectedDistance = math.huge
     for _, model in ipairs(models) do
         for _, part in ipairs(expeditionGetLeviathanParts(model)) do
-            if part.HealthEnabled and part.Health and part.Health > 0 and part.Distance < selectedDistance then
+            if part.HealthEnabled and part.Health and part.Health > 0
+                and part.Root and part.Root.Parent and part.Distance < selectedDistance then
                 selected = part
                 selectedDistance = part.Distance
             end
@@ -4377,20 +4386,32 @@ local function expeditionRunLeviathanSegmentAssist()
     if not Config.LeviathanSegmentAssist then return false end
     local now = expeditionNow()
     if now - Expedition.LastSegmentPick < Config.LeviathanSegmentPickInterval then return false end
+    local current = State.Target
+    local preferredModel = current and current.Kind == "Leviathan" and current.Model or nil
+    local segment = expeditionGetLeviathanPriorityPart(preferredModel)
+    if not segment or not segment.Root or not segment.Root.Parent then return false end
+    local leviathanModel
+    for _, candidate in ipairs(expeditionGetLeviathanModels()) do
+        if segment.Root:IsDescendantOf(candidate) then
+            leviathanModel = candidate
+            break
+        end
+    end
+    if not leviathanModel or not expeditionIsAlive(leviathanModel) then return false end
     Expedition.LastSegmentPick = now
-    local segment = expeditionGetLeviathanPriorityPart()
-    if not segment or not segment.Model or not expeditionIsAlive(segment.Model) then return false end
+    local position = segment.Root.Position
     local target = {
-        Model = segment.Model,
+        Model = leviathanModel,
         Kind = "Leviathan",
         Root = segment.Root,
-        Position = segment.Root.Position,
-        Distance = expeditionDistance(segment.Root.Position, expeditionPlayerPosition()),
-        Health = segment.Health
+        Position = position,
+        Distance = expeditionDistance(position, expeditionPlayerPosition()),
+        Health = healthOf(leviathanModel),
+        Segment = segment
     }
     State.Target = target
     intelLockTarget(target, "leviathan-segment-assist")
-    expeditionRecord("Leviathan Segment", segment.Name, "Selected active health-enabled segment")
+    expeditionRecord("Leviathan Segment", segment.Name, "Shared hunt/combat focus selected")
     return true
 end
 
@@ -4518,7 +4539,7 @@ local function expeditionSetEnabled(value)
 end
 
 
-local LeviathanHunt = {
+LeviathanHunt = {
     Version = "1.0.0",
     Enabled = true,
     State = "Searching",
@@ -5964,7 +5985,7 @@ local function seaOpGetTargetFocus(target)
     if not target or not target.Model then return nil end
     local kind = seaOpNormalizeKind(target.Kind)
     if kind == "Leviathan" and Config.SeaCombatLeviathanSegments then
-        local segment = expeditionGetLeviathanPriorityPart()
+        local segment = expeditionGetLeviathanPriorityPart(target.Model)
         if segment and segment.Root and seaOpIsAlive(segment.Root) then
             return segment.Root, segment.Model
         end
@@ -9082,7 +9103,7 @@ end
 
 local function seaEngineGetLeviathanStand(target, playerPosition)
     if not target or not target.Model then return nil end
-    local segment = expeditionGetLeviathanPriorityPart()
+    local segment = expeditionGetLeviathanPriorityPart(target.Model)
     local root = segment and segment.Root or seaEngineGetTargetRoot(target.Model, "Leviathan")
     if not root then return nil end
     local direction = Vector3.new(playerPosition.X - root.Position.X, 0, playerPosition.Z - root.Position.Z)
@@ -9859,7 +9880,7 @@ end
 function SeaEventPhaseDirector:GetLeviathanFocus(target, playerPosition)
     if not target or not target.Model then return nil end
     local memory = self:GetMemory(target.Model)
-    local segmentInfo = expeditionGetLeviathanPriorityPart()
+    local segmentInfo = expeditionGetLeviathanPriorityPart(target.Model)
     local segment = segmentInfo and segmentInfo.Root or nil
     if not segment or not segment:IsDescendantOf(target.Model) then
         local parts = expeditionGetLeviathanParts(target.Model)
@@ -9980,7 +10001,7 @@ function SeaEventPhaseDirector:Update(target)
     if target.Kind == "Sea Beast" then
         phase = self:IsSubmerged(target) and "Waiting Surface" or "Surface Attack"
     elseif target.Kind == "Leviathan" then
-        local active = expeditionGetLeviathanPriorityPart()
+        local active = expeditionGetLeviathanPriorityPart(target.Model)
         phase = active and "Active Segment" or "Searching Segment"
     elseif target.Kind == "Ship" or target.Kind == "Ghost Ship" then
         phase = "Component Attack"
