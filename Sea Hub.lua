@@ -1121,6 +1121,7 @@ local Window = GodLib:CreateWindow({
 local SeaTab = Window:AddTab({Title = "Sea Events", Icon = "waves"})
 local LeviathanTab = Window:AddTab({Title = "Leviathan", Icon = "fish"})
 local KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
+local ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
 local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
 
 local Config = {
@@ -3329,6 +3330,1533 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
         local ok, err = pcall(intelApplyCombatAssist)
         if not ok then warn("[Sea Hub] Combat assist: " .. tostring(err)) end
     end
+end))
+
+
+
+local Expedition = {
+    Enabled = true,
+    LastTick = 0,
+    LastSpyQuery = 0,
+    LastSpyPurchase = 0,
+    LastGateAttempt = 0,
+    LastPrayer = 0,
+    LastEmberScan = 0,
+    LastPrehistoricScan = 0,
+    LastIslandScan = 0,
+    LastNotification = {},
+    SpyCode = nil,
+    SpyText = "Not queried",
+    Frozen = false,
+    FrozenGate = nil,
+    FrozenLocation = nil,
+    KitsuneIsland = nil,
+    KitsuneShrine = nil,
+    EmberParts = {},
+    NearestEmber = nil,
+    PrehistoricIsland = nil,
+    DragonEggPrompts = {},
+    BoneParts = {},
+    IslandRecords = {},
+    IslandSeenAt = {},
+    EventRecords = {},
+    EventOrder = {},
+    MaxEventRecords = 180,
+    LastStatus = {},
+    Jobs = {},
+    PromptCooldowns = setmetatable({}, {__mode = "k"}),
+    ObjectCooldowns = setmetatable({}, {__mode = "k"}),
+    LastInventory = {},
+    InventoryAt = 0,
+    Materials = {},
+    LastMaterialQuery = 0,
+    LastMaterialError = nil,
+    LastAction = "Idle",
+    LastError = nil,
+    Counters = {
+        SpyQueries = 0,
+        GateAttempts = 0,
+        EmbersVisited = 0,
+        ShrinePrayers = 0,
+        EggsCollected = 0,
+        BonesVisited = 0,
+        IslandDiscoveries = 0,
+        PromptAttempts = 0,
+        RemoteFailures = 0
+    }
+}
+
+Config.ExpeditionEnabled = true
+Config.FrozenDimensionMonitor = true
+Config.FrozenAutoApproach = false
+Config.FrozenAutoOpenGate = false
+Config.FrozenGateDistance = 18
+Config.FrozenGateCooldown = 15
+Config.FrozenSpyMonitor = true
+Config.FrozenSpyInterval = 60
+Config.FrozenAutoBuySpy = false
+Config.KitsuneAutoCollect = false
+Config.KitsuneAutoShrine = false
+Config.KitsuneAutoTrade = false
+Config.KitsuneEmberGoal = 20
+Config.KitsunePrayerCooldown = 12
+Config.KitsuneMoveHeight = 8
+Config.KitsuneCollectRadius = 18
+Config.PrehistoricMonitor = true
+Config.PrehistoricAutoEgg = false
+Config.PrehistoricAutoBones = false
+Config.PrehistoricPromptDistance = 12
+Config.PrehistoricLootCooldown = 1.5
+Config.ExpeditionRefresh = 0.75
+Config.ExpeditionIslandAlerts = true
+Config.ExpeditionEventLog = true
+Config.ExpeditionPromptActions = true
+Config.ExpeditionMoveTimeout = 45
+Config.ExpeditionUseSafeMovement = true
+Config.ExpeditionAutoStopOnDeath = true
+Config.ExpeditionAutoStopOnSeaChange = false
+Config.ExpeditionMaterialRefresh = 8
+Config.ExpeditionShowWorldMarkers = true
+Config.ExpeditionMarkerDistance = 6000
+Config.ExpeditionMaxActionsPerMinute = 18
+Config.ExpeditionRequireThirdSea = true
+Config.ExpeditionDebug = false
+
+local function expeditionNow()
+    return os.clock()
+end
+
+local function expeditionLog(message)
+    Expedition.LastAction = tostring(message)
+    if Config.ExpeditionDebug then
+        print("[Sea Hub/Expedition] " .. tostring(message))
+    end
+end
+
+local function expeditionError(where, err)
+    Expedition.LastError = tostring(where) .. ": " .. tostring(err)
+    Expedition.Counters.RemoteFailures += 1
+    warn("[Sea Hub/Expedition] " .. Expedition.LastError)
+end
+
+local function expeditionSafe(callback, ...)
+    if type(callback) ~= "function" then return false, "callback missing" end
+    local args = table.pack(...)
+    local result = table.pack(pcall(function()
+        return callback(table.unpack(args, 1, args.n))
+    end))
+    if not result[1] then
+        expeditionError("protected operation", result[2])
+        return false, result[2]
+    end
+    return true, table.unpack(result, 2, result.n)
+end
+
+local function expeditionFind(root, names, recursive)
+    if not root then return nil end
+    for _, name in ipairs(names) do
+        local ok, object = pcall(function()
+            return root:FindFirstChild(name, recursive == true)
+        end)
+        if ok and object then return object end
+    end
+    return nil
+end
+
+local function expeditionDescendants(root)
+    if not root then return {} end
+    local ok, result = pcall(function() return root:GetDescendants() end)
+    return ok and result or {}
+end
+
+local function expeditionIsAlive(object)
+    if not object then return false end
+    local ok, parent = pcall(function() return object.Parent end)
+    return ok and parent ~= nil
+end
+
+local function expeditionPosition(object)
+    if not object then return nil end
+    local ok, position = pcall(function()
+        if object:IsA("BasePart") then return object.Position end
+        if object:IsA("Model") then return object:GetPivot().Position end
+        if object:IsA("Attachment") then return object.WorldPosition end
+        return nil
+    end)
+    return ok and position or nil
+end
+
+local function expeditionDistance(a, b)
+    if not a or not b then return math.huge end
+    local ok, result = pcall(function() return (a - b).Magnitude end)
+    return ok and result or math.huge
+end
+
+local function expeditionPlayerRoot()
+    local _, _, root = Core:GetCharacter()
+    return root
+end
+
+local function expeditionPlayerPosition()
+    local root = expeditionPlayerRoot()
+    return root and root.Position or nil
+end
+
+local function expeditionWorldOrigin()
+    return Workspace:FindFirstChild("_WorldOrigin")
+end
+
+local function expeditionLocations()
+    local origin = expeditionWorldOrigin()
+    return origin and origin:FindFirstChild("Locations") or nil
+end
+
+local function expeditionLocation(name)
+    local locations = expeditionLocations()
+    return locations and locations:FindFirstChild(name) or nil
+end
+
+local function expeditionMap()
+    return Workspace:FindFirstChild("Map")
+end
+
+local function expeditionFindMapObject(names)
+    local map = expeditionMap()
+    return expeditionFind(map, names, true)
+end
+
+local function expeditionSeaNumber()
+    local ok, sea = pcall(function() return Core:GetSea() end)
+    if not ok then return nil end
+    if type(sea) == "number" then return sea end
+    if type(sea) == "string" then
+        local number = sea:match("%d+")
+        return number and tonumber(number) or nil
+    end
+    return nil
+end
+
+local function expeditionIsThirdSea()
+    local sea = expeditionSeaNumber()
+    if sea then return sea == 3 end
+    local place = game.PlaceId
+    return place == 7449423635 or place == 100117331123089
+end
+
+local function expeditionAllowedForSea()
+    if not Config.ExpeditionRequireThirdSea then return true end
+    return expeditionIsThirdSea()
+end
+
+local function expeditionNotify(key, title, message, cooldown)
+    local now = expeditionNow()
+    local last = Expedition.LastNotification[key] or 0
+    if now - last < (cooldown or 12) then return false end
+    Expedition.LastNotification[key] = now
+    pcall(function() GodLib:NotifyInfo(title, message, 5) end)
+    return true
+end
+
+local function expeditionRecord(category, name, detail)
+    if not Config.ExpeditionEventLog then return end
+    local record = {
+        Time = os.time(),
+        Clock = expeditionNow(),
+        Category = tostring(category),
+        Name = tostring(name or "Unknown"),
+        Detail = tostring(detail or "")
+    }
+    table.insert(Expedition.EventRecords, record)
+    table.insert(Expedition.EventOrder, record)
+    while #Expedition.EventOrder > Expedition.MaxEventRecords do
+        local removed = table.remove(Expedition.EventOrder, 1)
+        for index, item in ipairs(Expedition.EventRecords) do
+            if item == removed then
+                table.remove(Expedition.EventRecords, index)
+                break
+            end
+        end
+    end
+end
+
+local function expeditionGetRecentEvents(limit)
+    local result = {}
+    local first = math.max(1, #Expedition.EventOrder - (limit or 20) + 1)
+    for index = first, #Expedition.EventOrder do
+        table.insert(result, Expedition.EventOrder[index])
+    end
+    return result
+end
+
+local function expeditionSetIsland(key, object, title, detail)
+    local previous = Expedition.IslandRecords[key]
+    local isUp = object ~= nil and expeditionIsAlive(object)
+    if isUp and (not previous or not previous.Up or previous.Object ~= object) then
+        Expedition.Counters.IslandDiscoveries += 1
+        Expedition.IslandSeenAt[key] = expeditionNow()
+        expeditionRecord("Island", title, detail or "Island marker detected")
+        if Config.ExpeditionIslandAlerts then
+            expeditionNotify("Island_" .. key, title, detail or "Detected", 15)
+        end
+    elseif not isUp and previous and previous.Up then
+        expeditionRecord("Island Lost", title, "Marker is no longer present")
+    end
+    Expedition.IslandRecords[key] = {
+        Up = isUp,
+        Object = isUp and object or nil,
+        Position = isUp and expeditionPosition(object) or nil,
+        Updated = expeditionNow(),
+        SeenAt = Expedition.IslandSeenAt[key]
+    }
+    return isUp
+end
+
+local function expeditionGetIslandAge(key)
+    local seen = Expedition.IslandSeenAt[key]
+    return seen and expeditionNow() - seen or nil
+end
+
+local function expeditionGetIslandRecord(key)
+    return Expedition.IslandRecords[key] or {Up = false}
+end
+
+local function expeditionFindFrozenLocation()
+    return expeditionLocation("Frozen Dimension")
+        or expeditionFindMapObject({"FrozenDimension", "Frozen Dimension"})
+end
+
+local function expeditionFindFrozenGate()
+    return expeditionFindMapObject({"LeviathanGate", "Leviathan Gate"})
+end
+
+local function expeditionFindFrozenHeartObject()
+    return expeditionFindMapObject({"FrozenHeart", "Frozen Heart"})
+end
+
+local function expeditionFindKitsuneIsland()
+    return expeditionFindMapObject({"KitsuneIsland", "Kitsune Island"})
+        or expeditionLocation("Kitsune Island")
+end
+
+local function expeditionFindKitsuneShrine(island)
+    if not island then return nil end
+    local active = expeditionFind(island, {"ShrineActive", "Shrine"}, true)
+    if not active then return nil end
+    return expeditionFind(active, {"NeonShrinePart", "ShrinePart", "Part"}, true)
+        or (active:IsA("BasePart") and active or nil)
+end
+
+local function expeditionFindPrehistoricIsland()
+    return expeditionFindMapObject({"PrehistoricIsland", "Prehistoric Island"})
+        or expeditionLocation("Prehistoric Island")
+end
+
+local function expeditionFindMirageIsland()
+    return expeditionFindMapObject({"MysticIsland", "MirageIsland", "Mirage Island"})
+        or expeditionLocation("Mirage Island")
+end
+
+local function expeditionFindIslandMarker(key)
+    local definitions = {
+        frozen = {"Frozen Dimension", "FrozenDimension", "Frozen Dimension"},
+        kitsune = {"Kitsune Island", "KitsuneIsland", "Kitsune Island"},
+        prehistoric = {"Prehistoric Island", "PrehistoricIsland", "Prehistoric Island"},
+        mirage = {"Mirage Island", "MysticIsland", "Mirage Island"}
+    }
+    local definition = definitions[key]
+    if not definition then return nil end
+    return expeditionFindMapObject({definition[2], definition[1]})
+        or expeditionLocation(definition[3])
+end
+
+local function expeditionScanIslands()
+    if not Config.ExpeditionEnabled then return end
+    local frozen = expeditionFindFrozenLocation()
+    local kitsune = expeditionFindKitsuneIsland()
+    local prehistoric = expeditionFindPrehistoricIsland()
+    local mirage = expeditionFindMirageIsland()
+    Expedition.FrozenLocation = frozen
+    Expedition.KitsuneIsland = kitsune
+    Expedition.PrehistoricIsland = prehistoric
+    Expedition.Frozen = frozen ~= nil
+    expeditionSetIsland("frozen", frozen, "Frozen Dimension", "Leviathan event location detected")
+    expeditionSetIsland("kitsune", kitsune, "Kitsune Island", "Azure Ember and shrine area detected")
+    expeditionSetIsland("prehistoric", prehistoric, "Prehistoric Island", "Volcano event area detected")
+    expeditionSetIsland("mirage", mirage, "Mirage Island", "Mirage Island detected")
+    Expedition.FrozenGate = expeditionFindFrozenGate()
+    Expedition.KitsuneShrine = expeditionFindKitsuneShrine(kitsune)
+end
+
+local function expeditionFindSpyRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if commF and commF:IsA("RemoteFunction") then return commF end
+    return nil
+end
+
+local function expeditionSpyText(code)
+    if code == 1 then return "On cooldown - spy has no new information" end
+    if code == 2 then return "Cooldown passed - fragment stage 1" end
+    if code == 3 then return "Cooldown passed - fragment stage 2" end
+    if code == 4 then return "Cooldown passed - fragment stage 3" end
+    if code == 5 then return "The Leviathan is out there" end
+    return "Unknown response: " .. tostring(code)
+end
+
+local function expeditionQuerySpy(force)
+    if not Config.FrozenSpyMonitor then return false end
+    local now = expeditionNow()
+    if not force and now - Expedition.LastSpyQuery < Config.FrozenSpyInterval then
+        return false
+    end
+    Expedition.LastSpyQuery = now
+    local remote = expeditionFindSpyRemote()
+    if not remote then
+        Expedition.SpyText = "CommF_ unavailable"
+        return false
+    end
+    local ok, response = pcall(function()
+        return remote:InvokeServer("InfoLeviathan", "1")
+    end)
+    Expedition.Counters.SpyQueries += 1
+    if not ok then
+        Expedition.SpyText = "Spy query failed"
+        expeditionError("InfoLeviathan", response)
+        return false
+    end
+    local code = tonumber(response)
+    if not code and type(response) == "string" then
+        code = tonumber(response:match("%d+"))
+    end
+    Expedition.SpyCode = code
+    Expedition.SpyText = expeditionSpyText(code)
+    expeditionRecord("Leviathan Spy", "InfoLeviathan", Expedition.SpyText)
+    return true
+end
+
+local function expeditionBuySpy()
+    local now = expeditionNow()
+    if now - Expedition.LastSpyPurchase < 3 then
+        GodLib:NotifyInfo("Leviathan Spy", "Wait before trying again.", 4)
+        return
+    end
+    Expedition.LastSpyPurchase = now
+    local result = Core:Invoke("InfoLeviathan", "2")
+    if result == nil then
+        GodLib:NotifyInfo("Leviathan Spy", "The request did not return a confirmation.", 5)
+        return
+    end
+    expeditionRecord("Spy Purchase", "InfoLeviathan", tostring(result))
+    GodLib:NotifyInfo("Leviathan Spy", "Request sent: " .. tostring(result), 5)
+    expeditionQuerySpy(true)
+end
+
+local function expeditionGetGatePart(gate)
+    if not gate then return nil end
+    if gate:IsA("BasePart") then return gate end
+    return expeditionFind(gate, {"Gate", "Main", "Door", "Part"}, true)
+        or gate:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function expeditionMoveToObject(object, job, height)
+    local position = expeditionPosition(object)
+    if not position then return false end
+    local target = position + Vector3.new(0, height or 5, 0)
+    return Core:MoveTo(target, job, "Expedition navigation", 8)
+end
+
+local function expeditionCanMove()
+    local character, humanoid, root = Core:GetCharacter()
+    if not character or not humanoid or not root then return false end
+    if humanoid.Health <= 0 then return false end
+    if humanoid.SeatPart then return false end
+    return true
+end
+
+local function expeditionStartMove(name, targetGetter, height, onArrival)
+    if Core.Jobs[name] then return false end
+    Core:StartJob(name, function(job)
+        local started = expeditionNow()
+        while Core:IsActive(job) and expeditionNow() - started < Config.ExpeditionMoveTimeout do
+            if not Config.ExpeditionEnabled then break end
+            if Config.ExpeditionAutoStopOnDeath then
+                local _, humanoid = Core:GetCharacter()
+                if not humanoid or humanoid.Health <= 0 then break end
+            end
+            local object = targetGetter()
+            if not object or not expeditionIsAlive(object) then break end
+            if not expeditionCanMove() then
+                task.wait(0.5)
+            else
+                local position = expeditionPosition(object)
+                local root = expeditionPlayerRoot()
+                if not position or not root then break end
+                if expeditionDistance(position, root.Position) <= 10 then
+                    if type(onArrival) == "function" then
+                        pcall(onArrival, object)
+                    end
+                    break
+                end
+                local reached = Core:MoveTo(position + Vector3.new(0, height or 6, 0), job, name, 8)
+                if reached then
+                    if type(onArrival) == "function" then
+                        pcall(onArrival, object)
+                    end
+                    break
+                end
+            end
+            task.wait(0.2)
+        end
+    end)
+    Expedition.Jobs[name] = true
+    return true
+end
+
+local function expeditionStopJob(name)
+    Core:StopJob(name)
+    Expedition.Jobs[name] = nil
+end
+
+local function expeditionStopAllJobs()
+    local names = {}
+    for name in pairs(Expedition.Jobs) do table.insert(names, name) end
+    for _, name in ipairs(names) do expeditionStopJob(name) end
+    for name in pairs(Core.Jobs) do
+        if tostring(name):find("^Expedition") then Core:StopJob(name) end
+    end
+    Core:StopMovement()
+end
+
+local function expeditionOpenFrozenGate()
+    if not Config.FrozenAutoOpenGate then return false end
+    local now = expeditionNow()
+    if now - Expedition.LastGateAttempt < Config.FrozenGateCooldown then return false end
+    local gate = expeditionFindFrozenGate()
+    local part = expeditionGetGatePart(gate)
+    if not part then return false end
+    local root = expeditionPlayerRoot()
+    if not root then return false end
+    local distance = expeditionDistance(root.Position, part.Position)
+    if distance > Config.FrozenGateDistance then
+        if not Core.Jobs["ExpeditionFrozenGate"] then
+            expeditionStartMove("ExpeditionFrozenGate", expeditionFindFrozenGate, 6, function()
+                Expedition.LastGateAttempt = 0
+            end)
+        end
+        return false
+    end
+    Expedition.LastGateAttempt = now
+    Expedition.Counters.GateAttempts += 1
+    local result = Core:Invoke("OpenLeviathanGate")
+    expeditionRecord("Frozen Gate", "OpenLeviathanGate", tostring(result))
+    expeditionLog("Frozen gate open request sent")
+    return result ~= nil
+end
+
+local function expeditionFrozenApproach()
+    if not Config.FrozenAutoApproach then return false end
+    if not Expedition.Frozen then return false end
+    local gate = expeditionFindFrozenGate()
+    if not gate then return false end
+    if not Core.Jobs["ExpeditionFrozenGate"] then
+        expeditionStartMove("ExpeditionFrozenGate", expeditionFindFrozenGate, 6, function()
+            expeditionLog("Reached Leviathan gate")
+            if Config.FrozenAutoOpenGate then
+                Expedition.LastGateAttempt = 0
+                expeditionOpenFrozenGate()
+            end
+        end)
+    end
+    return true
+end
+
+local function expeditionGetMaterialCount(materialName)
+    local now = expeditionNow()
+    if now - Expedition.LastMaterialQuery < Config.ExpeditionMaterialRefresh then
+        return Expedition.Materials[materialName] or 0
+    end
+    Expedition.LastMaterialQuery = now
+    local inventory = Core:Invoke("getInventory")
+    if type(inventory) ~= "table" then
+        Expedition.LastMaterialError = "getInventory did not return a table"
+        return Expedition.Materials[materialName] or 0
+    end
+    local materials = {}
+    for _, item in pairs(inventory) do
+        if type(item) == "table" and item.Name then
+            materials[tostring(item.Name)] = tonumber(item.Count) or 0
+        end
+    end
+    Expedition.Materials = materials
+    Expedition.LastInventory = inventory
+    Expedition.InventoryAt = now
+    Expedition.LastMaterialError = nil
+    return materials[materialName] or 0
+end
+
+local function expeditionFindEmberTemplate()
+    return Workspace:FindFirstChild("EmberTemplate")
+end
+
+local function expeditionGetEmberPart(template)
+    if not template then return nil end
+    local part = template:IsA("BasePart") and template or expeditionFind(template, {"Part", "Handle"}, true)
+    if part and part:IsA("BasePart") then return part end
+    if template:IsA("Model") then return template.PrimaryPart or template:FindFirstChildWhichIsA("BasePart", true) end
+    return nil
+end
+
+local function expeditionFindAttachedEmber()
+    local attached = Workspace:FindFirstChild("AttachedAzureEmber")
+    if not attached then return nil end
+    if attached:IsA("BasePart") then return attached end
+    local model = attached:IsA("Model") and attached or nil
+    if model then return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true) end
+    return expeditionFind(attached, {"Part", "Handle"}, true)
+end
+
+local function expeditionFindAllEmbers()
+    local result = {}
+    local seen = {}
+    local attached = expeditionFindAttachedEmber()
+    if attached and not seen[attached] then
+        seen[attached] = true
+        table.insert(result, attached)
+    end
+    local template = expeditionGetEmberTemplate()
+    local templatePart = expeditionGetEmberPart(template)
+    if templatePart and not seen[templatePart] then
+        seen[templatePart] = true
+        table.insert(result, templatePart)
+    end
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        local name = string.lower(object.Name)
+        if object:IsA("BasePart") and (name == "azureember" or name == "azure ember" or name == "ember") then
+            if not seen[object] then
+                seen[object] = true
+                table.insert(result, object)
+            end
+        end
+    end
+    return result
+end
+
+local function expeditionScanEmbers()
+    local now = expeditionNow()
+    if now - Expedition.LastEmberScan < 1 then return Expedition.EmberParts end
+    Expedition.LastEmberScan = now
+    local parts = expeditionFindAllEmbers()
+    local playerPosition = expeditionPlayerPosition()
+    local nearest
+    local nearestDistance = math.huge
+    for _, part in ipairs(parts) do
+        local distance = playerPosition and expeditionDistance(part.Position, playerPosition) or math.huge
+        if distance < nearestDistance then
+            nearestDistance = distance
+            nearest = part
+        end
+    end
+    Expedition.EmberParts = parts
+    Expedition.NearestEmber = nearest and {Part = nearest, Distance = nearestDistance} or nil
+    return parts
+end
+
+local function expeditionCollectEmber()
+    if not Config.KitsuneAutoCollect then return false end
+    if not expeditionAllowedForSea() then return false end
+    if not Expedition.KitsuneIsland then return false end
+    local parts = expeditionScanEmbers()
+    local root = expeditionPlayerRoot()
+    if not root then return false end
+    local best
+    local bestDistance = math.huge
+    for _, part in ipairs(parts) do
+        if expeditionIsAlive(part) then
+            local distance = expeditionDistance(root.Position, part.Position)
+            if distance < bestDistance then
+                best = part
+                bestDistance = distance
+            end
+        end
+    end
+    if not best then return false end
+    if bestDistance <= Config.KitsuneCollectRadius then
+        Expedition.Counters.EmbersVisited += 1
+        expeditionRecord("Azure Ember", best.Name, "Player reached an ember")
+        expeditionLog("Azure Ember in collection range")
+        return true
+    end
+    if not Core.Jobs["ExpeditionCollectEmber"] then
+        expeditionStartMove("ExpeditionCollectEmber", function() return best end, Config.KitsuneMoveHeight)
+    end
+    return true
+end
+
+local function expeditionFindShrinePrompt(shrine)
+    if not shrine then return nil end
+    for _, object in ipairs(shrine:GetDescendants()) do
+        if object:IsA("ProximityPrompt") and object.Enabled then return object end
+    end
+    return nil
+end
+
+local function expeditionActivatePrompt(prompt, cooldownKey)
+    if not Config.ExpeditionPromptActions then return false end
+    if not prompt or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then return false end
+    local now = expeditionNow()
+    local last = Expedition.PromptCooldowns[prompt] or 0
+    if now - last < 1 then return false end
+    Expedition.PromptCooldowns[prompt] = now
+    Expedition.Counters.PromptAttempts += 1
+    local ok, err = pcall(function()
+        prompt:InputHoldBegin()
+        task.wait(math.max(0.1, prompt.HoldDuration))
+        prompt:InputHoldEnd()
+    end)
+    if not ok then
+        expeditionError("ProximityPrompt " .. tostring(cooldownKey), err)
+        return false
+    end
+    expeditionRecord("Prompt", cooldownKey or prompt.Name, "InputHoldBegin/End")
+    return true
+end
+
+local function expeditionShrinePrayer()
+    if not Config.KitsuneAutoShrine then return false end
+    if not expeditionAllowedForSea() then return false end
+    if not Expedition.KitsuneIsland then return false end
+    local now = expeditionNow()
+    if now - Expedition.LastPrayer < Config.KitsunePrayerCooldown then return false end
+    local shrine = Expedition.KitsuneShrine
+    if not shrine then return false end
+    local root = expeditionPlayerRoot()
+    if not root then return false end
+    local distance = expeditionDistance(root.Position, shrine.Position)
+    if distance > 18 then
+        if not Core.Jobs["ExpeditionKitsuneShrine"] then
+            expeditionStartMove("ExpeditionKitsuneShrine", function()
+                return expeditionFindKitsuneShrine(expeditionFindKitsuneIsland())
+            end, 8)
+        end
+        return false
+    end
+    Expedition.LastPrayer = now
+    local remote = Core:FindRemote("RF/KitsuneStatuePray")
+    if remote and remote:IsA("RemoteFunction") then
+        local ok, response = pcall(function() return remote:InvokeServer() end)
+        if not ok then
+            expeditionError("KitsuneStatuePray", response)
+            return false
+        end
+        Expedition.Counters.ShrinePrayers += 1
+        expeditionRecord("Kitsune Shrine", "RF/KitsuneStatuePray", tostring(response))
+        return true
+    end
+    local ok, response = pcall(function() return Core:Invoke("KitsuneStatuePray") end)
+    if not ok then
+        expeditionError("KitsuneStatuePray", response)
+        return false
+    end
+    Expedition.Counters.ShrinePrayers += 1
+    expeditionRecord("Kitsune Shrine", "KitsuneStatuePray", tostring(response))
+    return true
+end
+
+local function expeditionTradeEmbers()
+    if not Config.KitsuneAutoTrade then return false end
+    if not Expedition.KitsuneIsland then return false end
+    local count = expeditionGetMaterialCount("Azure Ember")
+    if count < Config.KitsuneEmberGoal then return false end
+    local now = expeditionNow()
+    if now - Expedition.LastPrayer < Config.KitsunePrayerCooldown then return false end
+    Expedition.LastPrayer = now
+    local remote = Core:FindRemote("RF/KitsuneStatuePray")
+    if not remote or not remote:IsA("RemoteFunction") then
+        expeditionError("Kitsune trade", "RF/KitsuneStatuePray missing")
+        return false
+    end
+    local ok, response = pcall(function() return remote:InvokeServer() end)
+    if not ok then
+        expeditionError("Kitsune trade", response)
+        return false
+    end
+    Expedition.Counters.ShrinePrayers += 1
+    expeditionRecord("Kitsune Trade", "Azure Ember", tostring(response))
+    expeditionNotify("KitsuneTrade", "Kitsune Shrine", "Trade request sent with " .. tostring(count) .. " Azure Ember.", 10)
+    return true
+end
+
+local function expeditionFindDragonEggPrompt(island)
+    if not island then return nil end
+    local core = island:FindFirstChild("Core", true)
+    local eggs = core and core:FindFirstChild("SpawnedDragonEggs", true)
+    if not eggs then return nil end
+    for _, object in ipairs(eggs:GetDescendants()) do
+        if object:IsA("ProximityPrompt") and object.Enabled then
+            return object
+        end
+    end
+    return nil
+end
+
+local function expeditionFindDinosaurBones()
+    local result = {}
+    for _, object in ipairs(Workspace:GetChildren()) do
+        if object.Name == "DinoBone" then
+            if object:IsA("BasePart") then
+                table.insert(result, object)
+            elseif object:IsA("Model") then
+                local part = object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart", true)
+                if part then table.insert(result, part) end
+            end
+        end
+    end
+    local island = Expedition.PrehistoricIsland
+    if island then
+        for _, object in ipairs(island:GetDescendants()) do
+            if object.Name == "DinoBone" then
+                if object:IsA("BasePart") then
+                    table.insert(result, object)
+                elseif object:IsA("Model") then
+                    local part = object.PrimaryPart or object:FindFirstChildWhichIsA("BasePart", true)
+                    if part then table.insert(result, part) end
+                end
+            end
+        end
+    end
+    return result
+end
+
+local function expeditionCollectDragonEgg()
+    if not Config.PrehistoricAutoEgg then return false end
+    if not Expedition.PrehistoricIsland then return false end
+    local prompt = expeditionFindDragonEggPrompt(Expedition.PrehistoricIsland)
+    if not prompt then return false end
+    local part = prompt.Parent
+    while part and not part:IsA("BasePart") do part = part.Parent end
+    if not part then return false end
+    local root = expeditionPlayerRoot()
+    if not root then return false end
+    local distance = expeditionDistance(root.Position, part.Position)
+    if distance > Config.PrehistoricPromptDistance then
+        if not Core.Jobs["ExpeditionDragonEgg"] then
+            expeditionStartMove("ExpeditionDragonEgg", function()
+                local island = expeditionFindPrehistoricIsland()
+                local eggPrompt = expeditionFindDragonEggPrompt(island)
+                if not eggPrompt then return nil end
+                local parent = eggPrompt.Parent
+                while parent and not parent:IsA("BasePart") do parent = parent.Parent end
+                return parent
+            end, 5)
+        end
+        return false
+    end
+    local activated = expeditionActivatePrompt(prompt, "Dragon Egg")
+    if activated then
+        Expedition.Counters.EggsCollected += 1
+        expeditionRecord("Prehistoric Loot", "Dragon Egg", "Prompt activated")
+    end
+    return activated
+end
+
+local function expeditionCollectBone()
+    if not Config.PrehistoricAutoBones then return false end
+    if not Expedition.PrehistoricIsland then return false end
+    local bones = expeditionFindDinosaurBones()
+    local root = expeditionPlayerRoot()
+    if not root or #bones == 0 then return false end
+    local best
+    local bestDistance = math.huge
+    for _, bone in ipairs(bones) do
+        if expeditionIsAlive(bone) then
+            local distance = expeditionDistance(root.Position, bone.Position)
+            if distance < bestDistance then
+                best = bone
+                bestDistance = distance
+            end
+        end
+    end
+    if not best then return false end
+    if bestDistance > Config.PrehistoricPromptDistance then
+        if not Core.Jobs["ExpeditionDinosaurBone"] then
+            expeditionStartMove("ExpeditionDinosaurBone", function()
+                local candidates = expeditionFindDinosaurBones()
+                local playerPosition = expeditionPlayerPosition()
+                local nearest
+                local distance = math.huge
+                for _, candidate in ipairs(candidates) do
+                    local d = playerPosition and expeditionDistance(playerPosition, candidate.Position) or math.huge
+                    if d < distance then nearest, distance = candidate, d end
+                end
+                return nearest
+            end, 5)
+        end
+        return false
+    end
+    Expedition.Counters.BonesVisited += 1
+    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Player reached bone object")
+    return true
+end
+
+local function expeditionScanPrehistoric()
+    if not Config.PrehistoricMonitor then return end
+    local now = expeditionNow()
+    if now - Expedition.LastPrehistoricScan < 1 then return end
+    Expedition.LastPrehistoricScan = now
+    Expedition.PrehistoricIsland = expeditionFindPrehistoricIsland()
+    local island = Expedition.PrehistoricIsland
+    if island then
+        local core = island:FindFirstChild("Core", true)
+        local eggFolder = core and core:FindFirstChild("SpawnedDragonEggs", true)
+        local prompt = expeditionFindDragonEggPrompt(island)
+        Expedition.DragonEggPrompts = {}
+        if eggFolder then
+            for _, object in ipairs(eggFolder:GetDescendants()) do
+                if object:IsA("ProximityPrompt") then
+                    table.insert(Expedition.DragonEggPrompts, object)
+                end
+            end
+        end
+        Expedition.BoneParts = expeditionFindDinosaurBones()
+        if prompt then
+            expeditionNotify("DragonEggAvailable", "Prehistoric Island", "Dragon Egg prompt detected.", 20)
+        end
+    else
+        Expedition.DragonEggPrompts = {}
+        Expedition.BoneParts = {}
+    end
+end
+
+local function expeditionGetLeviathanModels()
+    local folder = Workspace:FindFirstChild("SeaBeasts")
+    local result = {}
+    if not folder then return result end
+    for _, model in ipairs(folder:GetChildren()) do
+        if model:IsA("Model") and string.lower(model.Name):find("leviathan", 1, true) then
+            table.insert(result, model)
+        end
+    end
+    return result
+end
+
+local function expeditionPartHealth(part)
+    if not part then return nil end
+    local health = part:FindFirstChild("Health")
+    if health and (health:IsA("NumberValue") or health:IsA("IntValue")) then
+        return health.Value
+    end
+    local attribute = part:GetAttribute("Health")
+    if type(attribute) == "number" then return attribute end
+    return nil
+end
+
+local function expeditionHealthEnabled(part)
+    if not part then return false end
+    local value = part:GetAttribute("HealthEnabled")
+    if value == nil then
+        local child = part:FindFirstChild("HealthEnabled")
+        if child and child:IsA("BoolValue") then value = child.Value end
+    end
+    return value == true
+end
+
+local function expeditionGetLeviathanParts(model)
+    local result = {}
+    if not model then return result end
+    for _, object in ipairs(model:GetDescendants()) do
+        if object:IsA("Model") then
+            local name = string.lower(object.Name)
+            local relevant = name:find("segment", 1, true)
+                or name:find("tail", 1, true)
+                or name == "leviathan"
+            if relevant then
+                local root = object:FindFirstChild("HumanoidRootPart")
+                    or object:FindFirstChild("Head")
+                    or object.PrimaryPart
+                    or object:FindFirstChildWhichIsA("BasePart", true)
+                if root then
+                    table.insert(result, {
+                        Model = object,
+                        Root = root,
+                        Name = object.Name,
+                        Health = healthOf(object),
+                        HealthEnabled = expeditionHealthEnabled(object),
+                        Distance = expeditionDistance(root.Position, expeditionPlayerPosition())
+                    })
+                end
+            end
+        end
+    end
+    table.sort(result, function(a, b)
+        local aEnabled = a.HealthEnabled and 0 or 1
+        local bEnabled = b.HealthEnabled and 0 or 1
+        if aEnabled ~= bEnabled then return aEnabled < bEnabled end
+        local aHealth = a.Health or math.huge
+        local bHealth = b.Health or math.huge
+        if aHealth ~= bHealth then return aHealth < bHealth end
+        return a.Distance < b.Distance
+    end)
+    return result
+end
+
+local function expeditionGetLeviathanReport()
+    local models = expeditionGetLeviathanModels()
+    if #models == 0 then return "No Leviathan model in Workspace.SeaBeasts" end
+    local output = {}
+    for _, model in ipairs(models) do
+        local parts = expeditionGetLeviathanParts(model)
+        table.insert(output, model.Name .. " | HP: " .. tostring(healthOf(model) or "N/A"))
+        for _, part in ipairs(parts) do
+            table.insert(output, string.format("  %s | HP %s | Enabled %s | %d studs",
+                part.Name,
+                tostring(part.Health or "N/A"),
+                tostring(part.HealthEnabled),
+                math.floor(part.Distance)))
+        end
+    end
+    return table.concat(output, "\n")
+end
+
+local function expeditionGetLeviathanPriorityPart()
+    local models = expeditionGetLeviathanModels()
+    local selected
+    local selectedDistance = math.huge
+    for _, model in ipairs(models) do
+        for _, part in ipairs(expeditionGetLeviathanParts(model)) do
+            if part.HealthEnabled and part.Health and part.Health > 0 and part.Distance < selectedDistance then
+                selected = part
+                selectedDistance = part.Distance
+            end
+        end
+    end
+    return selected
+end
+
+local function expeditionLockLeviathan()
+    local target
+    for _, candidate in ipairs(State.Targets) do
+        if candidate.Kind == "Leviathan" then target = candidate break end
+    end
+    if not target then
+        local model = expeditionGetLeviathanModels()[1]
+        if model then
+            local position = Core:GetSeaEventSpot(model)
+            if position then
+                target = {
+                    Model = model,
+                    Kind = "Leviathan",
+                    Position = position,
+                    Root = Core:GetSeaEventRoot(model),
+                    Distance = expeditionDistance(position, expeditionPlayerPosition()),
+                    Health = healthOf(model)
+                }
+            end
+        end
+    end
+    if not target then
+        GodLib:NotifyInfo("Leviathan", "No active Leviathan target found.", 5)
+        return false
+    end
+    State.Target = target
+    intelLockTarget(target, "expedition-leviathan")
+    GodLib:NotifySuccess("Leviathan", "Leviathan locked as current target.", 5)
+    return true
+end
+
+local function expeditionGetFrozenReport()
+    local frozen = expeditionGetIslandRecord("frozen")
+    local gate = expeditionFindFrozenGate()
+    local heart = expeditionFindFrozenHeartObject()
+    local models = expeditionGetLeviathanModels()
+    local lines = {
+        "Frozen Dimension: " .. tostring(frozen.Up),
+        "Gate: " .. tostring(gate ~= nil),
+        "Frozen Heart: " .. tostring(heart ~= nil),
+        "Leviathan models: " .. tostring(#models),
+        "Spy: " .. tostring(Expedition.SpyText),
+        "Spy code: " .. tostring(Expedition.SpyCode or "N/A")
+    }
+    local age = expeditionGetIslandAge("frozen")
+    if age then table.insert(lines, "Seen for: " .. tostring(math.floor(age)) .. "s") end
+    return table.concat(lines, "\n")
+end
+
+local function expeditionGetKitsuneReport()
+    expeditionScanEmbers()
+    local root = expeditionPlayerRoot()
+    local nearest = Expedition.NearestEmber
+    local count = expeditionGetMaterialCount("Azure Ember")
+    local lines = {
+        "Kitsune Island: " .. tostring(Expedition.KitsuneIsland ~= nil),
+        "Shrine: " .. tostring(Expedition.KitsuneShrine ~= nil),
+        "Ember objects: " .. tostring(#Expedition.EmberParts),
+        "Azure Ember inventory: " .. tostring(count),
+        "Nearest Ember: " .. tostring(nearest and nearest.Part.Name or "None"),
+        "Nearest distance: " .. tostring(nearest and math.floor(nearest.Distance) or "N/A"),
+        "Auto collect: " .. tostring(Config.KitsuneAutoCollect),
+        "Auto shrine: " .. tostring(Config.KitsuneAutoShrine),
+        "Auto trade: " .. tostring(Config.KitsuneAutoTrade)
+    }
+    return table.concat(lines, "\n")
+end
+
+local function expeditionGetPrehistoricReport()
+    local island = Expedition.PrehistoricIsland
+    local egg = island and expeditionFindDragonEggPrompt(island)
+    local bones = island and expeditionFindDinosaurBones() or {}
+    local participant = player:GetAttribute("PrehistoricIslandParticipant")
+    return table.concat({
+        "Prehistoric Island: " .. tostring(island ~= nil),
+        "Participant: " .. tostring(participant),
+        "Dragon Egg prompt: " .. tostring(egg ~= nil),
+        "Dinosaur Bones visible: " .. tostring(#bones),
+        "Auto Egg: " .. tostring(Config.PrehistoricAutoEgg),
+        "Auto Bones: " .. tostring(Config.PrehistoricAutoBones)
+    }, "\n")
+end
+
+local function expeditionGetEventLogReport()
+    local output = {}
+    for _, item in ipairs(expeditionGetRecentEvents(18)) do
+        table.insert(output, string.format("[%s] %s: %s",
+            os.date("%H:%M:%S", item.Time),
+            item.Category,
+            item.Name .. " - " .. item.Detail))
+    end
+    return #output > 0 and table.concat(output, "\n") or "No expedition events recorded"
+end
+
+local function expeditionGetCountersReport()
+    local output = {}
+    for key, value in pairs(Expedition.Counters) do
+        table.insert(output, tostring(key) .. ": " .. tostring(value))
+    end
+    table.sort(output)
+    return table.concat(output, "\n")
+end
+
+local function expeditionGetStatusReport()
+    local root = expeditionPlayerRoot()
+    local boat = Core:FindPlayerBoat()
+    local target = getCurrentTarget()
+    local lines = {
+        "Sea: " .. tostring(expeditionSeaNumber() or "Unknown"),
+        "Third Sea: " .. tostring(expeditionIsThirdSea()),
+        "Player position: " .. tostring(root and tostring(root.Position) or "Unavailable"),
+        "Boat: " .. tostring(boat and boat.Name or "None"),
+        "Target: " .. tostring(target and target.Model and target.Model.Name or "None"),
+        "Target kind: " .. tostring(target and target.Kind or "None"),
+        "Frozen Dimension: " .. tostring(Expedition.Frozen),
+        "Kitsune Island: " .. tostring(Expedition.KitsuneIsland ~= nil),
+        "Prehistoric Island: " .. tostring(Expedition.PrehistoricIsland ~= nil),
+        "Last action: " .. tostring(Expedition.LastAction),
+        "Last error: " .. tostring(Expedition.LastError or "None")
+    }
+    return table.concat(lines, "\n")
+end
+
+local function expeditionForceRefresh()
+    Expedition.LastIslandScan = 0
+    Expedition.LastEmberScan = 0
+    Expedition.LastPrehistoricScan = 0
+    Expedition.LastMaterialQuery = 0
+    expeditionScanIslands()
+    expeditionScanPrehistoric()
+    expeditionScanEmbers()
+    expeditionQuerySpy(true)
+    expeditionRecord("Manual Refresh", "Expedition", "Manual refresh requested")
+    GodLib:NotifySuccess("Expedition", "World scan refreshed.", 4)
+end
+
+local function expeditionStopAll()
+    expeditionStopAllJobs()
+    Config.FrozenAutoApproach = false
+    Config.FrozenAutoOpenGate = false
+    Config.KitsuneAutoCollect = false
+    Config.KitsuneAutoShrine = false
+    Config.KitsuneAutoTrade = false
+    Config.PrehistoricAutoEgg = false
+    Config.PrehistoricAutoBones = false
+    GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
+end
+
+local function expeditionSetEnabled(value)
+    Config.ExpeditionEnabled = value
+    Expedition.Enabled = value
+    if not value then expeditionStopAllJobs() end
+end
+
+local function expeditionRunFrozen()
+    if not Config.ExpeditionEnabled or not Config.FrozenDimensionMonitor then return end
+    if not expeditionAllowedForSea() then return end
+    if Config.FrozenAutoApproach then expeditionFrozenApproach() end
+    if Config.FrozenAutoOpenGate then expeditionOpenFrozenGate() end
+end
+
+local function expeditionRunKitsune()
+    if not Config.ExpeditionEnabled then return end
+    if not Expedition.KitsuneIsland then return end
+    if Config.KitsuneAutoCollect then expeditionCollectEmber() end
+    if Config.KitsuneAutoShrine then expeditionShrinePrayer() end
+    if Config.KitsuneAutoTrade then expeditionTradeEmbers() end
+end
+
+local function expeditionRunPrehistoric()
+    if not Config.ExpeditionEnabled or not Expedition.PrehistoricIsland then return end
+    if Config.PrehistoricAutoEgg then expeditionCollectDragonEgg() end
+    if Config.PrehistoricAutoBones then expeditionCollectBone() end
+end
+
+local function expeditionUpdate()
+    if not State.Running or not Config.ExpeditionEnabled then return end
+    local now = expeditionNow()
+    if now - Expedition.LastTick < Config.ExpeditionRefresh then return end
+    Expedition.LastTick = now
+    if not expeditionAllowedForSea() then
+        if Config.ExpeditionAutoStopOnSeaChange then expeditionStopAllJobs() end
+        return
+    end
+    local ok, err = pcall(expeditionScanIslands)
+    if not ok then expeditionError("Island scan", err) end
+    ok, err = pcall(expeditionScanPrehistoric)
+    if not ok then expeditionError("Prehistoric scan", err) end
+    if Config.FrozenSpyMonitor and now - Expedition.LastSpyQuery >= Config.FrozenSpyInterval then
+        task.spawn(function() pcall(expeditionQuerySpy, false) end)
+    end
+    ok, err = pcall(expeditionRunFrozen)
+    if not ok then expeditionError("Frozen Dimension", err) end
+    ok, err = pcall(expeditionRunKitsune)
+    if not ok then expeditionError("Kitsune", err) end
+    ok, err = pcall(expeditionRunPrehistoric)
+    if not ok then expeditionError("Prehistoric automation", err) end
+end
+
+local function expeditionBuildFrozenUI()
+    local section = ExpeditionTab:AddSection("Frozen Dimension")
+    section:AddToggle("Expedition Frozen Monitor", {
+        Title = "Monitor Frozen Dimension",
+        Description = "Detects the world location, Leviathan Gate, Frozen Heart and nearby Leviathan models.",
+        Icon = "scan",
+        Default = true,
+        Callback = function(value) Config.FrozenDimensionMonitor = value end
+    })
+    section:AddToggle("Expedition Frozen Approach", {
+        Title = "Approach Leviathan Gate",
+        Description = "Moves your character to the detected gate using the existing movement controller.",
+        Icon = "navigation",
+        Default = false,
+        Callback = function(value)
+            Config.FrozenAutoApproach = value
+            if not value then expeditionStopJob("ExpeditionFrozenGate") end
+        end
+    })
+    section:AddToggle("Expedition Frozen Open", {
+        Title = "Auto open gate",
+        Description = "Sends OpenLeviathanGate only after reaching the gate range.",
+        Icon = "door-open",
+        Default = false,
+        Callback = function(value) Config.FrozenAutoOpenGate = value end
+    })
+    section:AddToggle("Expedition Spy Monitor", {
+        Title = "Monitor Leviathan Spy",
+        Description = "Reads InfoLeviathan status at a limited interval.",
+        Icon = "eye",
+        Default = true,
+        Callback = function(value) Config.FrozenSpyMonitor = value end
+    })
+    section:AddSlider("Expedition Spy Interval", {
+        Title = "Spy refresh interval",
+        Description = "Cooldown between read-only spy status queries.",
+        Icon = "timer",
+        Min = 15,
+        Max = 300,
+        Default = 60,
+        Suffix = " s",
+        Callback = function(value) Config.FrozenSpyInterval = value end
+    })
+    section:AddSlider("Expedition Gate Distance", {
+        Title = "Gate interaction distance",
+        Description = "Maximum range before sending the gate request.",
+        Icon = "radius",
+        Min = 5,
+        Max = 40,
+        Default = 18,
+        Suffix = " studs",
+        Callback = function(value) Config.FrozenGateDistance = value end
+    })
+    section:AddButton("Expedition Buy Spy", {
+        Title = "Buy / query Spy",
+        Description = "Sends the documented InfoLeviathan stage 2 request once.",
+        Icon = "user-search",
+        ButtonTitle = "Request",
+        Callback = expeditionBuySpy
+    })
+    section:AddButton("Expedition Leviathan Lock", {
+        Title = "Lock Leviathan target",
+        Description = "Selects the detected Leviathan as the current Sea Hub target.",
+        Icon = "target",
+        ButtonTitle = "Lock",
+        Callback = expeditionLockLeviathan
+    })
+    section:AddButton("Expedition Frozen Report", {
+        Title = "Frozen Dimension report",
+        Description = "Shows gate, heart, spy and Leviathan detection.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Frozen Dimension", expeditionGetFrozenReport(), 8)
+        end
+    })
+    section:AddButton("Expedition Leviathan Parts", {
+        Title = "Leviathan parts report",
+        Description = "Lists recognized segments, health and HealthEnabled state.",
+        Icon = "list",
+        ButtonTitle = "Parts",
+        Callback = function()
+            GodLib:NotifyInfo("Leviathan Parts", expeditionGetLeviathanReport(), 10)
+        end
+    })
+end
+
+local function expeditionBuildKitsuneUI()
+    local section = ExpeditionTab:AddSection("Kitsune Island")
+    section:AddToggle("Expedition Kitsune Collect", {
+        Title = "Auto collect Azure Ember",
+        Description = "Navigates to detected Azure Ember objects while Kitsune Island is present.",
+        Icon = "flame",
+        Default = false,
+        Callback = function(value)
+            Config.KitsuneAutoCollect = value
+            if not value then expeditionStopJob("ExpeditionCollectEmber") end
+        end
+    })
+    section:AddToggle("Expedition Kitsune Shrine", {
+        Title = "Auto approach and pray",
+        Description = "Approaches the active shrine and invokes the Kitsune statue interaction on cooldown.",
+        Icon = "moon",
+        Default = false,
+        Callback = function(value)
+            Config.KitsuneAutoShrine = value
+            if not value then expeditionStopJob("ExpeditionKitsuneShrine") end
+        end
+    })
+    section:AddToggle("Expedition Kitsune Trade", {
+        Title = "Auto trade Azure Ember",
+        Description = "Invokes KitsuneStatuePray only after the configured material threshold is reached.",
+        Icon = "gem",
+        Default = false,
+        Callback = function(value) Config.KitsuneAutoTrade = value end
+    })
+    section:AddSlider("Expedition Ember Goal", {
+        Title = "Azure Ember trade threshold",
+        Description = "Minimum inventory count before the statue trade request.",
+        Icon = "layers",
+        Min = 1,
+        Max = 25,
+        Default = 20,
+        Suffix = " embers",
+        Callback = function(value) Config.KitsuneEmberGoal = value end
+    })
+    section:AddSlider("Expedition Shrine Cooldown", {
+        Title = "Shrine action cooldown",
+        Description = "Minimum delay between statue requests.",
+        Icon = "timer",
+        Min = 5,
+        Max = 60,
+        Default = 12,
+        Suffix = " s",
+        Callback = function(value) Config.KitsunePrayerCooldown = value end
+    })
+    section:AddButton("Expedition Kitsune Report", {
+        Title = "Kitsune status report",
+        Description = "Shows island, shrine, ember objects and inventory count.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Kitsune Expedition", expeditionGetKitsuneReport(), 9)
+        end
+    })
+    section:AddButton("Expedition Kitsune Shrine Move", {
+        Title = "Move to active shrine",
+        Description = "Starts a one-time navigation job to the shrine part.",
+        Icon = "navigation",
+        ButtonTitle = "Go",
+        Callback = function()
+            if not Expedition.KitsuneShrine then
+                GodLib:NotifyInfo("Kitsune", "Active shrine part not found.", 4)
+                return
+            end
+            expeditionStartMove("ExpeditionKitsuneShrine", function()
+                return expeditionFindKitsuneShrine(expeditionFindKitsuneIsland())
+            end, 8)
+        end
+    })
+end
+
+local function expeditionBuildPrehistoricUI()
+    local section = ExpeditionTab:AddSection("Prehistoric Island")
+    section:AddToggle("Expedition Prehistoric Monitor", {
+        Title = "Monitor Prehistoric Island",
+        Description = "Detects the island, Dragon Egg prompt and Dinosaur Bones.",
+        Icon = "volcano",
+        Default = true,
+        Callback = function(value) Config.PrehistoricMonitor = value end
+    })
+    section:AddToggle("Expedition Prehistoric Egg", {
+        Title = "Auto collect Dragon Egg",
+        Description = "Navigates to the visible Dragon Egg and activates its enabled proximity prompt.",
+        Icon = "egg",
+        Default = false,
+        Callback = function(value)
+            Config.PrehistoricAutoEgg = value
+            if not value then expeditionStopJob("ExpeditionDragonEgg") end
+        end
+    })
+    section:AddToggle("Expedition Prehistoric Bones", {
+        Title = "Auto collect Dinosaur Bones",
+        Description = "Navigates to visible DinoBone objects on the Prehistoric Island.",
+        Icon = "bone",
+        Default = false,
+        Callback = function(value)
+            Config.PrehistoricAutoBones = value
+            if not value then expeditionStopJob("ExpeditionDinosaurBone") end
+        end
+    })
+    section:AddSlider("Expedition Prompt Distance", {
+        Title = "Prompt interaction distance",
+        Description = "Range used before activating a Dragon Egg prompt.",
+        Icon = "radius",
+        Min = 5,
+        Max = 30,
+        Default = 12,
+        Suffix = " studs",
+        Callback = function(value) Config.PrehistoricPromptDistance = value end
+    })
+    section:AddButton("Expedition Prehistoric Report", {
+        Title = "Prehistoric status report",
+        Description = "Shows island, participant attribute, egg prompt and bones.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            GodLib:NotifyInfo("Prehistoric Island", expeditionGetPrehistoricReport(), 8)
+        end
+    })
+    section:AddButton("Expedition Prehistoric Egg Move", {
+        Title = "Navigate to Dragon Egg",
+        Description = "Starts a one-time navigation job to the current egg prompt.",
+        Icon = "navigation",
+        ButtonTitle = "Go",
+        Callback = function()
+            expeditionStartMove("ExpeditionDragonEgg", function()
+                local prompt = expeditionFindDragonEggPrompt(expeditionFindPrehistoricIsland())
+                if not prompt then return nil end
+                local parent = prompt.Parent
+                while parent and not parent:IsA("BasePart") do parent = parent.Parent end
+                return parent
+            end, 5)
+        end
+    })
+end
+
+local function expeditionBuildWorldUI()
+    local section = ExpeditionTab:AddSection("World Monitor")
+    section:AddToggle("Expedition Global Enable", {
+        Title = "Expedition systems",
+        Description = "Master switch for world scanning and expedition automation.",
+        Icon = "power",
+        Default = true,
+        Callback = expeditionSetEnabled
+    })
+    section:AddToggle("Expedition Island Alerts", {
+        Title = "Island discovery alerts",
+        Description = "Notifies when Frozen, Kitsune, Prehistoric or Mirage islands appear.",
+        Icon = "bell",
+        Default = true,
+        Callback = function(value) Config.ExpeditionIslandAlerts = value end
+    })
+    section:AddToggle("Expedition Event History", {
+        Title = "Expedition event history",
+        Description = "Stores recent island, spy, prompt and resource events in memory.",
+        Icon = "history",
+        Default = true,
+        Callback = function(value) Config.ExpeditionEventLog = value end
+    })
+    section:AddSlider("Expedition Refresh", {
+        Title = "World scan interval",
+        Description = "Controls how often the expedition monitor updates.",
+        Icon = "refresh-cw",
+        Min = 0.25,
+        Max = 3,
+        Default = 0.75,
+        Suffix = " s",
+        Callback = function(value) Config.ExpeditionRefresh = value end
+    })
+    section:AddToggle("Expedition Third Sea Guard", {
+        Title = "Require Third Sea",
+        Description = "Prevents sea-event automation from running outside the Third Sea.",
+        Icon = "shield-check",
+        Default = true,
+        Callback = function(value) Config.ExpeditionRequireThirdSea = value end
+    })
+    section:AddToggle("Expedition Prompt Actions", {
+        Title = "Allow proximity prompt actions",
+        Description = "Enables client-side InputHoldBegin/InputHoldEnd for detected prompts.",
+        Icon = "mouse-pointer-click",
+        Default = true,
+        Callback = function(value) Config.ExpeditionPromptActions = value end
+    })
+    section:AddButton("Expedition Manual Refresh", {
+        Title = "Refresh world data",
+        Description = "Scans island markers, resources, prehistoric loot and Spy status.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Refresh",
+        Callback = expeditionForceRefresh
+    })
+    section:AddButton("Expedition World Status", {
+        Title = "World status",
+        Description = "Shows sea, boat, target and island detection.",
+        Icon = "activity",
+        ButtonTitle = "Status",
+        Callback = function()
+            GodLib:NotifyInfo("Expedition Status", expeditionGetStatusReport(), 9)
+        end
+    })
+    section:AddButton("Expedition Event History Report", {
+        Title = "Recent expedition events",
+        Description = "Displays the latest island and expedition activity.",
+        Icon = "clipboard-list",
+        ButtonTitle = "History",
+        Callback = function()
+            GodLib:NotifyInfo("Expedition History", expeditionGetEventLogReport(), 10)
+        end
+    })
+    section:AddButton("Expedition Counters", {
+        Title = "Expedition counters",
+        Description = "Shows the number of scans, prompts and successful actions.",
+        Icon = "chart-no-axes-column",
+        ButtonTitle = "Counters",
+        Callback = function()
+            GodLib:NotifyInfo("Expedition Counters", expeditionGetCountersReport(), 10)
+        end
+    })
+    section:AddButton("Expedition Stop All", {
+        Title = "Stop all expedition automation",
+        Description = "Stops movement jobs and disables expedition action toggles.",
+        Icon = "square",
+        ButtonTitle = "Stop",
+        Callback = expeditionStopAll
+    })
+end
+
+expeditionBuildFrozenUI()
+expeditionBuildKitsuneUI()
+expeditionBuildPrehistoricUI()
+expeditionBuildWorldUI()
+
+table.insert(State.Connections, RunService.Heartbeat:Connect(function()
+    if not State.Running then return end
+    local ok, err = pcall(expeditionUpdate)
+    if not ok then expeditionError("Heartbeat update", err) end
 end))
 
 
