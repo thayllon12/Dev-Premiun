@@ -12587,26 +12587,12 @@ local function seaEngineBuildUI()
     })
 
     local safety = OperationsTab:AddSection("Sea Combat Safety / Event Profiles")
-    safety:AddToggle("SeaEngine PauseSubmerged", {
-        Title = "Pause attacks while Sea Beast is submerged",
-        Description = "Prevents skill and M1 attempts during the submerged phase.",
-        Icon = "waves",
-        Default = true,
-        Callback = function(value) Config.SeaEventEnginePauseWhenSubmerged = value end
-    })
     safety:AddToggle("SeaEngine PauseDodging", {
         Title = "Pause attacks during dodge windows",
         Description = "Stops combat input while an incoming attack warning is active.",
         Icon = "shield",
         Default = true,
         Callback = function(value) Config.SeaEventEnginePauseWhenDodging = value end
-    })
-    safety:AddToggle("SeaEngine AutoDodge", {
-        Title = "Automatic threat dodge",
-        Description = "Enables the event engine's warning and attack-animation dodge handling.",
-        Icon = "move",
-        Default = true,
-        Callback = function(value) Config.SeaEventEngineAutoDodge = value end
     })
     safety:AddToggle("SeaEngine AvoidLowHealth", {
         Title = "Avoid combat at critical player health",
@@ -12642,13 +12628,6 @@ local function seaEngineBuildUI()
         Icon = "rotate-ccw",
         Default = false,
         Callback = function(value) Config.SeaEventEngineResetStuckBoat = value end
-    })
-    safety:AddToggle("SeaEngine BeastPositioning", {
-        Title = "Sea Beast combat positioning",
-        Description = "Uses the specialized side and height position around surfaced Sea Beasts.",
-        Icon = "crosshair",
-        Default = true,
-        Callback = function(value) Config.SeaEventEngineSeaBeastPositioning = value end
     })
     safety:AddSlider("SeaEngine BeastHeight", {
         Title = "Sea Beast combat height",
