@@ -1666,7 +1666,7 @@ function Tab:AddSection(name)
 		Text = string.upper(tostring(name)),
 		Parent = section,
 	})
-	return section
+	return self
 end
 
 function Tab:AddDivider()
