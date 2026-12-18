@@ -861,6 +861,35 @@ local function attackTarget()
     end
 end
 
+SeaTab:AddSection("Sea Event Configuration")
+SeaTab:AddDropdown("Sea Event Zone", {
+    Title = "Zona marítima",
+    Description = "Zona usada como destino do sistema de eventos.",
+    Icon = "map-pin",
+    Values = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"},
+    Default = "Level 6",
+    Callback = function(value) Core.SeaEvent.CurrentZone = value end
+})
+SeaTab:AddSlider("Sea Event Scan Distance", {
+    Title = "Distância de detecção",
+    Description = "Raio máximo para localizar eventos marítimos.",
+    Icon = "radar",
+    Min = 500,
+    Max = 5000,
+    Default = 2000,
+    Suffix = " studs",
+    Callback = function(value) Core.SeaEvent.MaxScanDistance = value end
+})
+for _, eventName in ipairs({"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha"}) do
+    SeaTab:AddToggle("Sea Event " .. eventName, {
+        Title = "Detectar " .. eventName,
+        Description = "Inclui este tipo na seleção de alvos marítimos.",
+        Icon = "waves",
+        Default = true,
+        Callback = function(value) Core.SeaEvent.Selected[eventName] = value end
+    })
+end
+
 SeaTab:AddSection("Sea Event Scanner")
 local status = SeaTab:AddLabel("Scanner inicializando...")
 SeaTab:AddToggle("Sea Event ESP", {
@@ -976,6 +1005,12 @@ SettingsTab:AddButton("Unload Sea Hub", {
     ButtonTitle = "Descarregar",
     Callback = function()
         State.Running = false
+        Core.Alive = false
+        Core:StopMovement()
+        for name in pairs(Core.Jobs) do Core:StopJob(name) end
+        for _, connection in ipairs(Core.Connections) do
+            pcall(function() connection:Disconnect() end)
+        end
         for _, connection in ipairs(State.Connections) do
             pcall(function() connection:Disconnect() end)
         end
