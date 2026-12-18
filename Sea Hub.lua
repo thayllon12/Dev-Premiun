@@ -3,6 +3,365 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+local Core = {
+    Version = "0.2.0-part1",
+    Cache = {},
+    Tasks = {},
+    Jobs = {},
+    Queue = {},
+    Connections = {},
+    InventoryCache = {At = 0, Items = {}},
+    Movement = {Tween = nil, Token = 0, Speed = 250},
+    Combat = nil,
+    Alive = true
+}
+
+local function traceback(err)
+    return debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)
+end
+
+function Core:Log(message)
+    warn("[SeaHub/Core] " .. tostring(message))
+end
+
+function Core:Notify(title, message)
+    if GodLib then
+        pcall(function()
+            if GodLib.NotifyInfo then
+                GodLib:NotifyInfo(tostring(title), tostring(message))
+            end
+        end)
+    end
+end
+
+function Core:Cached(key, duration, callback)
+    local entry = self.Cache[key]
+    if entry and os.clock() - entry.At < duration then
+        return entry.Value
+    end
+    local ok, value = pcall(callback)
+    if not ok then
+        self:Log("Cache " .. tostring(key) .. ": " .. tostring(value))
+        return entry and entry.Value or nil
+    end
+    self.Cache[key] = {At = os.clock(), Value = value}
+    return value
+end
+
+function Core:Every(interval, callback, condition)
+    assert(type(interval) == "number" and interval > 0, "interval inválido")
+    assert(type(callback) == "function", "callback inválido")
+    local taskData = {Every = interval, Run = callback, When = condition, At = os.clock(), Busy = false, Enabled = true}
+    table.insert(self.Tasks, taskData)
+    return taskData
+end
+
+function Core:StopTask(taskData)
+    if taskData then taskData.Enabled = false end
+end
+
+function Core:Defer(callback)
+    if type(callback) == "function" then
+        table.insert(self.Queue, callback)
+    end
+end
+
+function Core:_heartbeat()
+    local callback = table.remove(self.Queue, 1)
+    if callback then
+        local ok, err = xpcall(callback, traceback)
+        if not ok then self:Log(err) end
+    end
+    local now = os.clock()
+    for _, entry in ipairs(self.Tasks) do
+        if entry.Enabled and not entry.Busy and now >= entry.At then
+            local allowed = true
+            if entry.When then
+                local ok, result = pcall(entry.When)
+                allowed = ok and result == true
+            end
+            if allowed then
+                entry.At = now + entry.Every
+                entry.Busy = true
+                task.spawn(function()
+                    local ok, err = xpcall(entry.Run, traceback)
+                    if not ok then self:Log(err) end
+                    entry.Busy = false
+                end)
+            end
+        end
+    end
+end
+
+function Core:GetCharacter()
+    local character = player.Character
+    if not character then return nil end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not root or humanoid.Health <= 0 then return nil end
+    return character, humanoid, root
+end
+
+function Core:GetBody()
+    return self:GetCharacter()
+end
+
+function Core:GetData(name)
+    local data = player:FindFirstChild("Data")
+    local value = data and data:FindFirstChild(name)
+    return value and value.Value or nil
+end
+
+function Core:GetSea()
+    return self:Cached("CurrentSea", 8, function()
+        local util = ReplicatedStorage:FindFirstChild("Util")
+        local realm = util and util:FindFirstChild("Realm")
+        if not realm then return nil end
+        local ok, module = pcall(require, realm)
+        if not ok or type(module) ~= "table" or type(module.getCurrentSeaAsync) ~= "function" then return nil end
+        local success, sea = pcall(module.getCurrentSeaAsync)
+        return success and sea or nil
+    end)
+end
+
+function Core:GetTool(name)
+    local character = player.Character
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    return (character and character:FindFirstChild(name)) or (backpack and backpack:FindFirstChild(name))
+end
+
+function Core:GetInventory()
+    if os.clock() - self.InventoryCache.At < 5 then
+        return self.InventoryCache.Items
+    end
+    local items = {}
+    local backpack = player:FindFirstChildOfClass("Backpack")
+    if backpack then
+        for _, item in ipairs(backpack:GetChildren()) do
+            if item:IsA("Tool") then items[item.Name] = {Name = item.Name, Tool = item} end
+        end
+    end
+    if player.Character then
+        for _, item in ipairs(player.Character:GetChildren()) do
+            if item:IsA("Tool") then items[item.Name] = {Name = item.Name, Tool = item, Equipped = true} end
+        end
+    end
+    self.InventoryCache = {At = os.clock(), Items = items}
+    return items
+end
+
+function Core:HasItem(name)
+    return self:GetTool(name) ~= nil or self:GetInventory()[name] ~= nil
+end
+
+function Core:FindRemote(name)
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    return (net and net:FindFirstChild(name)) or nil
+end
+
+function Core:Net(name, ...)
+    local remote = self:FindRemote(name)
+    if not remote then
+        self:Log("Remote não encontrado: " .. tostring(name))
+        return false
+    end
+    local args = table.pack(...)
+    local ok, result = pcall(function()
+        if remote:IsA("RemoteEvent") then
+            remote:FireServer(table.unpack(args, 1, args.n))
+            return true
+        elseif remote:IsA("RemoteFunction") then
+            return remote:InvokeServer(table.unpack(args, 1, args.n))
+        end
+        error("Classe de Remote não suportada: " .. remote.ClassName)
+    end)
+    if not ok then self:Log("Net " .. tostring(name) .. ": " .. tostring(result)) end
+    return ok, result
+end
+
+function Core:Invoke(...)
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF or not commF:IsA("RemoteFunction") then
+        self:Log("CommF_ indisponível")
+        return nil
+    end
+    local args = table.pack(...)
+    local finished, success, result = false, false, nil
+    task.spawn(function()
+        success, result = pcall(function()
+            return commF:InvokeServer(table.unpack(args, 1, args.n))
+        end)
+        finished = true
+    end)
+    local started = os.clock()
+    while not finished and os.clock() - started < 10 do task.wait(0.05) end
+    if not finished then
+        self:Log("Invoke timeout: " .. tostring(args[1]))
+        return nil
+    end
+    if not success then
+        self:Log("Invoke failed: " .. tostring(result))
+        return nil
+    end
+    return result
+end
+
+function Core:StartJob(name, callback, onDone)
+    self:StopJob(name)
+    local job = {Name = name, Token = {}, Active = true, Step = "", Done = onDone}
+    self.Jobs[name] = job
+    task.spawn(function()
+        local ok, err = xpcall(function() callback(job) end, traceback)
+        job.Active = false
+        if self.Jobs[name] == job then self.Jobs[name] = nil end
+        if not ok then self:Log(name .. ": " .. tostring(err)) end
+        if type(job.Done) == "function" then task.spawn(job.Done, ok, err) end
+    end)
+    return job
+end
+
+function Core:StopJob(name)
+    local job = self.Jobs[name]
+    if job then
+        job.Active = false
+        self.Jobs[name] = nil
+    end
+end
+
+function Core:IsActive(job)
+    return self.Alive and job ~= nil and job.Active == true and self.Jobs[job.Name] == job
+end
+
+function Core:Wait(job, duration)
+    local finishAt = os.clock() + duration
+    while os.clock() < finishAt do
+        if not self:IsActive(job) then return false end
+        task.wait(0.1)
+    end
+    return self:IsActive(job)
+end
+
+function Core:MoveTo(target, job, label, tolerance)
+    local destination
+    if typeof(target) == "Vector3" then
+        destination = target
+    elseif typeof(target) == "CFrame" then
+        destination = target.Position
+    elseif typeof(target) == "Instance" then
+        local root = target:IsA("BasePart") and target or target:FindFirstChild("HumanoidRootPart")
+        if not root then return false end
+        destination = root.Position
+    else
+        return false
+    end
+
+    local _, humanoid, root = self:GetCharacter()
+    if not root then return false end
+    tolerance = tolerance or 8
+    local started = os.clock()
+    while (root.Position - destination).Magnitude > tolerance do
+        if job and not self:IsActive(job) then return false end
+        if os.clock() - started > 600 then
+            self:StopMovement()
+            return false
+        end
+        local distance = (root.Position - destination).Magnitude
+        local speed = math.max(80, math.min(self.Movement.Speed, distance >= 200 and 250 or 320))
+        local duration = math.max(0.08, distance / speed)
+        self:StopMovement()
+        local token = self.Movement.Token
+        local goal = {CFrame = CFrame.new(destination)}
+        local tween = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), goal)
+        self.Movement.Tween = tween
+        tween:Play()
+        local completed = false
+        local connection
+        connection = tween.Completed:Connect(function()
+            completed = true
+            if connection then connection:Disconnect() end
+        end)
+        while not completed and tween.PlaybackState == Enum.PlaybackState.Playing do
+            if job and not self:IsActive(job) then
+                tween:Cancel()
+                if connection then connection:Disconnect() end
+                return false
+            end
+            task.wait(0.05)
+        end
+        if token ~= self.Movement.Token then return false end
+        if (root.Position - destination).Magnitude > tolerance then task.wait(0.1) end
+    end
+    self:StopMovement()
+    return true
+end
+
+function Core:StopMovement()
+    self.Movement.Token += 1
+    local tween = self.Movement.Tween
+    self.Movement.Tween = nil
+    if tween then pcall(function() tween:Cancel() end) end
+end
+
+function Core:GetCombat()
+    if self.Combat and self.Combat.CombatUtil and self.Combat.Global and self.Combat.RegisterAttack then
+        return self.Combat
+    end
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local combatModule = modules and modules:FindFirstChild("CombatUtil")
+    local globalModule = ReplicatedStorage:FindFirstChild("Global")
+    local net = modules and modules:FindFirstChild("Net")
+    local register = net and net:FindFirstChild("RegisterAttack")
+    if not combatModule or not globalModule or not register then
+        self:Log("Dependências de combate indisponíveis (CombatUtil/Global/RegisterAttack)")
+        return nil
+    end
+    local okCombat, combatUtil = pcall(require, combatModule)
+    local okGlobal, globalModuleValue = pcall(require, globalModule)
+    if not okCombat or not okGlobal then
+        self:Log("Falha ao carregar módulos de combate")
+        return nil
+    end
+    self.Combat = {
+        CombatUtil = combatUtil,
+        Global = globalModuleValue,
+        RegisterAttack = register,
+        ComboIndex = 0
+    }
+    return self.Combat
+end
+
+function Core:Equip(toolName)
+    local tool = self:GetTool(toolName)
+    if not tool then return false end
+    local character, humanoid = self:GetCharacter()
+    if not character or not humanoid then return false end
+    if tool.Parent ~= character then
+        pcall(function() humanoid:EquipTool(tool) end)
+    end
+    return tool.Parent == character
+end
+
+function Core:UseEquippedTool()
+    local character = player.Character
+    if not character then return false end
+    local tool = character:FindFirstChildOfClass("Tool")
+    if not tool then return false end
+    local ok = pcall(function() tool:Activate() end)
+    return ok
+end
+
+Core.Heartbeat = RunService.Heartbeat:Connect(function()
+    if Core.Alive then Core:_heartbeat() end
+end)
+table.insert(State and State.Connections or Core.Connections, Core.Heartbeat)
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local env = (getgenv and getgenv()) or _G
