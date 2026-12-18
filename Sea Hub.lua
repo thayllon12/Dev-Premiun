@@ -3410,6 +3410,7 @@ local Expedition = {
         BonesVisited = 0,
         BonesConfirmed = 0,
         EmbersConfirmed = 0,
+        VentsClosed = 0,
         IslandDiscoveries = 0,
         PromptAttempts = 0,
         RemoteFailures = 0
@@ -4697,6 +4698,7 @@ local function expeditionGetPrehistoricEventReport()
         "Reason: " .. tostring(data.LastReason),
         "Event active: " .. tostring(data.Active),
         "Active vents: " .. tostring(data.ActiveVents) .. " / " .. tostring(data.TotalVents),
+        "Vents closed this session: " .. tostring(Expedition.Counters.VentsClosed or 0),
         "Living Lava Golems: " .. tostring(data.LivingGolems),
         "Relic health: " .. tostring(health or "Unknown") .. " / " .. tostring(maximum or "Unknown"),
         "Relic health percent: " .. tostring(percent and (percent .. "%") or "Unknown"),
@@ -11409,24 +11411,40 @@ local function seaEngineRunPrehistoricVent(target, job)
         RunService.Heartbeat:Wait()
     end
     local fired = false
+    local action = "None"
     local gunM1 = Config.PrehistoricVentM1Fallback
         and (tool.Name == "Skull Guitar" or tool.Name == "Bazooka" or tool.Name == "Cannon")
     if gunM1 then
         if tool.Name == "Skull Guitar" then
             local remote = tool:FindFirstChild("RemoteEvent")
+            local character = player.Character
+            local energyValue = character and character:FindFirstChild("Energy")
+            local beforeEnergy = energyValue and tonumber(energyValue.Value)
             if remote and remote:IsA("RemoteEvent") then
-                fired = pcall(function() remote:FireServer("TAP", position) end)
+                local remoteOk = pcall(function() remote:FireServer("TAP", position) end)
+                task.wait(0.15)
+                local afterEnergy = energyValue and tonumber(energyValue.Value)
+                if remoteOk and beforeEnergy and afterEnergy and afterEnergy < beforeEnergy - 1 then
+                    fired = true
+                    action = "Skull Guitar TAP"
+                end
             end
         end
-        if not fired then fired = pcall(function() tool:Activate() end) end
+        if not fired then
+            fired = pcall(function() tool:Activate() end)
+            if fired then action = tool.Name .. " M1" end
+        end
     end
-    if not fired and key then fired = Core:ActivateSeaEventSkill(key) end
+    if not fired and key then
+        fired = Core:ActivateSeaEventSkill(key)
+        if fired then action = category .. " " .. key end
+    end
     task.wait(0.65)
     if camera and originalCamera and Workspace.CurrentCamera == camera then
         pcall(function() camera.CFrame = originalCamera end)
     end
     local stillActive = expeditionPrehistoricVentIsActive(vent)
-    state.LastKey = key or (gunM1 and (tool.Name .. " M1") or "None")
+    state.LastKey = action
     state.LastResult = stillActive and (fired and "Cast sent; vent still active" or "No cast sent")
         or "Vent closed"
     if not stillActive then
@@ -12129,7 +12147,7 @@ local function seaEngineBuildUI()
         Callback = function(value) Config.SeaEventEngineSkillInterval = value end
     })
     local section = OperationsTab:AddSection("Sea Combat Skill Profiles")
-    for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha", "Lava Golem"}) do
+    for _, kind in ipairs({"Leviathan", "Sea Beast", "Terrorshark", "Ship", "Ghost Ship", "Shark", "Piranha", "Lava Golem", "Volcano Vent"}) do
         section:AddToggle("SeaEngine Skill Target " .. kind, {
             Title = "Use skills against " .. kind,
             Description = "Allows or blocks the configured skill keys for this event type.",
