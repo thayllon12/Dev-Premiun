@@ -1,6 +1,6 @@
-local _SEA_HUB_FALLBACK = _G
-local _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _SEA_HUB_FALLBACK
-local _SEA_HUB_ENV = setmetatable({}, {__index = function(_, key)
+ _SEA_HUB_FALLBACK = _G
+ _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _SEA_HUB_FALLBACK
+ _SEA_HUB_ENV = setmetatable({}, {__index = function(_, key)
     local value = _SEA_HUB_BACKING[key]
     if value ~= nil then return value end
     return _SEA_HUB_FALLBACK[key]
@@ -50,11 +50,11 @@ end
 end
 
 do
-    local ok, scriptContext = pcall(function()
+     ok, scriptContext = pcall(function()
         return game:GetService("ScriptContext")
     end)
     if ok and scriptContext then
-        local connected, connection = pcall(function()
+         connected, connection = pcall(function()
             return scriptContext.Error:Connect(function(message, stackTrace, scriptObject)
                 warn("[SeaHub SCRIPT ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
                 if stackTrace and stackTrace ~= "" then
@@ -74,11 +74,11 @@ do
         warn("[SeaHub DEBUG] ScriptContext indisponível neste executor.")
     end
 
-    local logOk, logService = pcall(function()
+     logOk, logService = pcall(function()
         return game:GetService("LogService")
     end)
     if logOk and logService then
-        local connected, connection = pcall(function()
+         connected, connection = pcall(function()
             return logService.MessageOut:Connect(function(message, messageType)
                 if messageType == Enum.MessageType.MessageError then
                     warn("[SeaHub OUTPUT ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
