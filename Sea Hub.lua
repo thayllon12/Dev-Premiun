@@ -12000,6 +12000,7 @@ local function seaEngineRunAutomation(job)
             seaEngineCircleTarget(boatStatus, job, target)
         elseif boatStatus.Seat then
             seaEngineStopBoat(boatStatus.Model)
+            seaEngineReleaseSeatForCombat()
         end
         seaEngineCombatStep(target)
         return
