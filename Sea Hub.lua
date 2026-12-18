@@ -11608,15 +11608,32 @@ local function seaEngineBuildUI()
         Default = true,
         Callback = function(value) Config.SeaEventEngineAutoBoard = value end
     })
+    local availableSeaBoats = Core:GetAvailableBoatNames()
+    if #availableSeaBoats == 0 then
+        availableSeaBoats = {"Dinghy", "Sloop", "Brigade", "Grand Brigade", "Miracle", "The Sentinel", "Guardian", "Lantern", "Sleigh", "Beast Hunter"}
+    end
+    local defaultSeaBoat = table.find(availableSeaBoats, Config.SeaEventEngineBoatName or "Brigade") and (Config.SeaEventEngineBoatName or "Brigade") or availableSeaBoats[1]
+    Config.SeaEventEngineBoatName = defaultSeaBoat
+    Config.BoatDisplayName = defaultSeaBoat
     main:AddDropdown("SeaEngine Boat", {
         Title = "Sea Events boat",
-        Description = "Boat selected by the purchase controller.",
+        Description = "Uses the boat names currently exposed by the game's BoatInfo module.",
         Icon = "ship-wheel",
-        Values = {"Dinghy", "Sloop", "Brigade", "Grand Brigade", "Miracle", "The Sentinel", "Guardian", "Lantern", "Sleigh", "Beast Hunter"},
-        Default = "Brigade",
+        Values = availableSeaBoats,
+        Default = defaultSeaBoat,
         Callback = function(value)
             Config.SeaEventEngineBoatName = value
             Config.BoatDisplayName = value
+        end
+    })
+    main:AddButton("SeaEngine Refresh Boats", {
+        Title = "Refresh boat catalogue",
+        Description = "Reads the current game's boat dealer catalogue again.",
+        Icon = "refresh-cw",
+        ButtonTitle = "Refresh",
+        Callback = function()
+            local refreshed = Core:GetAvailableBoatNames()
+            GodLib:NotifyInfo("Boat Catalogue", #refreshed > 0 and table.concat(refreshed, ", ") or "BoatInfo catalogue unavailable.", 8)
         end
     })
     main:AddDropdown("SeaEngine Zone", {
