@@ -459,6 +459,184 @@ function Core:UseEquippedTool()
     return ok
 end
 
+
+Core.SeaEvent = {
+    Zones = {
+        ["Level 1"] = Vector3.new(-21767.48, 0, 5815.41),
+        ["Level 2"] = Vector3.new(-26017.93, 0, 5657.88),
+        ["Level 3"] = Vector3.new(-29545.7, 0, 6377.99),
+        ["Level 4"] = Vector3.new(-33609.76, 0, 7422.89),
+        ["Level 5"] = Vector3.new(-38480.43, 0, 10350.94),
+        ["Level 6"] = Vector3.new(-32975.99, 0, 25963.71)
+    },
+    MobKinds = {
+        Terrorshark = "Terrorshark",
+        Shark = "Shark",
+        ["Fish Crew Member"] = "Shark",
+        Piranha = "Piranha"
+    },
+    Priority = {"Threat", "Piranha", "Sea Beast", "Terrorshark", "Ship", "Shark"},
+    Selected = {
+        ["Sea Beast"] = true,
+        Ship = true,
+        Shark = true,
+        Terrorshark = true,
+        Piranha = true
+    },
+    MaxScanDistance = 2000,
+    ThreatDistance = 300,
+    ShipDistance = 2000,
+    Seen = setmetatable({}, {__mode = "k"}),
+    CurrentZone = "Level 6",
+    CircleWhileWaiting = false,
+    CircleRadius = 800
+}
+
+function Core:GetSeaEventHealth(model)
+    if not model then return nil end
+    local health = model:FindFirstChild("Health")
+    if health and (health:IsA("NumberValue") or health:IsA("IntValue")) then
+        return health.Value
+    end
+    local board = model:FindFirstChild("HealthBBG")
+    local label = board and board:FindFirstChildWhichIsA("TextLabel", true)
+    local text = label and label.Text
+    local current = text and text:match("^([%d,]+)/")
+    return current and tonumber((current:gsub(",", ""))) or nil
+end
+
+function Core:GetSeaEventRoot(model)
+    if not model then return nil end
+    local root = model:FindFirstChild("HumanoidRootPart")
+    if root and root:IsA("BasePart") then return root end
+    local engine = model:FindFirstChild("Engine")
+    if engine and engine:IsA("BasePart") then return engine end
+    if model.PrimaryPart then return model.PrimaryPart end
+    return nil
+end
+
+function Core:SeaEventKind(model, isSeaBeast)
+    if not model or not model:IsA("Model") then return nil end
+    if isSeaBeast then return "Sea Beast" end
+    if model.Name:find("Ship") then return "Ship" end
+    if model.Name:find("Leviathan") then return "Leviathan" end
+    return self.SeaEvent.MobKinds[model.Name]
+end
+
+function Core:SeaThreatNear(position)
+    local folders = {"SeaBeasts", "Enemies"}
+    for _, folderName in ipairs(folders) do
+        local folder = Workspace:FindFirstChild(folderName)
+        if folder then
+            for _, model in ipairs(folder:GetChildren()) do
+                local isBeast = folderName == "SeaBeasts"
+                local kind = self:SeaEventKind(model, isBeast)
+                if isBeast or kind == "Ship" or kind == "Terrorshark" or kind == "Leviathan" then
+                    local pivotOk, pivot = pcall(function() return model:GetPivot() end)
+                    if pivotOk and (pivot.Position - position).Magnitude < 3000 then
+                        return true, model, kind
+                    end
+                end
+            end
+        end
+    end
+    local map = Workspace:FindFirstChild("Map")
+    local frozenHeart = map and map:FindFirstChild("FrozenHeart")
+    if frozenHeart then
+        local ok, pivot = pcall(function() return frozenHeart:GetPivot() end)
+        if ok and (pivot.Position - position).Magnitude < 3000 then
+            return true, frozenHeart, "FrozenHeart"
+        end
+    end
+    return false
+end
+
+function Core:ScanSeaEvents(origin)
+    local buckets = {}
+    local function consider(model, folderName)
+        local isBeast = folderName == "SeaBeasts"
+        local kind = self:SeaEventKind(model, isBeast)
+        if not kind then return end
+        if kind ~= "Leviathan" and not self.SeaEvent.Selected[kind] then return end
+        local root = self:GetSeaEventRoot(model)
+        if not root then return end
+        local health = self:GetSeaEventHealth(model)
+        if health ~= nil and health <= 0 then return end
+        local distance = (root.Position - origin).Magnitude
+        local limit = kind == "Threat" and self.SeaEvent.ThreatDistance or self.SeaEvent.MaxScanDistance
+        if distance > limit then return end
+        local entry = {
+            Model = model,
+            Root = root,
+            Kind = kind,
+            Health = health,
+            Distance = distance,
+            Folder = folderName
+        }
+        local current = buckets[kind]
+        if not current or distance < current.Distance then
+            buckets[kind] = entry
+        end
+        if not self.SeaEvent.Seen[model] then
+            self.SeaEvent.Seen[model] = true
+            self:Log(("[SeaEvent] Detected %s at %.0f studs"):format(model.Name, distance))
+        end
+    end
+
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if enemies then
+        for _, model in ipairs(enemies:GetChildren()) do
+            consider(model, "Enemies")
+        end
+    end
+    local beasts = Workspace:FindFirstChild("SeaBeasts")
+    if beasts then
+        for _, model in ipairs(beasts:GetChildren()) do
+            consider(model, "SeaBeasts")
+        end
+    end
+
+    local threat
+    for _, name in ipairs({"Enemies", "SeaBeasts"}) do
+        local folder = Workspace:FindFirstChild(name)
+        if folder then
+            for _, model in ipairs(folder:GetChildren()) do
+                local root = self:GetSeaEventRoot(model)
+                if root then
+                    local kind = self:SeaEventKind(model, name == "SeaBeasts")
+                    if kind and (root.Position - origin).Magnitude <= self.SeaEvent.ThreatDistance then
+                        threat = {Model = model, Root = root, Kind = "Threat", ThreatKind = kind,
+                            Health = self:GetSeaEventHealth(model), Distance = (root.Position - origin).Magnitude,
+                            Folder = name}
+                        break
+                    end
+                end
+            end
+        end
+        if threat then break end
+    end
+    if threat then buckets.Threat = threat end
+
+    local ordered = {}
+    for _, kind in ipairs(self.SeaEvent.Priority) do
+        if buckets[kind] then table.insert(ordered, buckets[kind]) end
+    end
+    for kind, entry in pairs(buckets) do
+        if kind == "Leviathan" then table.insert(ordered, entry) end
+    end
+    table.sort(ordered, function(a, b)
+        local pa, pb = table.find(self.SeaEvent.Priority, a.Kind) or 99, table.find(self.SeaEvent.Priority, b.Kind) or 99
+        if pa == pb then return a.Distance < b.Distance end
+        return pa < pb
+    end)
+    return ordered, buckets
+end
+
+function Core:GetSeaZonePosition(zoneName)
+    return self.SeaEvent.Zones[zoneName or self.SeaEvent.CurrentZone]
+end
+
+
 Core.Heartbeat = RunService.Heartbeat:Connect(function()
     if Core.Alive then Core:_heartbeat() end
 end)
@@ -561,31 +739,10 @@ local function kindOf(model)
 end
 
 local function scanTargets()
-    local result, seen = {}, {}
-    local characterRoot = rootOf(player.Character)
-    local origin = characterRoot and characterRoot.Position
-    for _, folderName in ipairs({"Enemies", "SeaBeasts"}) do
-        local folder = Workspace:FindFirstChild(folderName)
-        if folder then
-            for _, model in ipairs(folder:GetChildren()) do
-                local kind = kindOf(model)
-                local root = rootOf(model)
-                local hp = healthOf(model)
-                if kind and root and not seen[model] and (hp == nil or hp > 0) then
-                    seen[model] = true
-                    table.insert(result, {
-                        Model = model,
-                        Root = root,
-                        Kind = kind,
-                        Health = hp,
-                        Distance = origin and (root.Position - origin).Magnitude or 0
-                    })
-                end
-            end
-        end
-    end
-    table.sort(result, function(a, b) return a.Distance < b.Distance end)
-    return result
+    local _, _, characterRoot = Core:GetCharacter()
+    if not characterRoot then return {} end
+    local targets = Core:ScanSeaEvents(characterRoot.Position)
+    return targets
 end
 
 local function removeESP(model)
