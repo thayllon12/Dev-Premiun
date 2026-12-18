@@ -1024,6 +1024,12 @@ local function scanTargets()
     local _, _, characterRoot = Core:GetCharacter()
     if not characterRoot then return {} end
     local targets = Core:ScanSeaEvents(characterRoot.Position)
+    if #targets == 0 then
+        local farTarget = Core:FindFarSeaEvent(characterRoot.Position, 6000)
+        if farTarget then
+            table.insert(targets, farTarget)
+        end
+    end
     return targets
 end
 
