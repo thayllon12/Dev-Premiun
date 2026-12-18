@@ -25,6 +25,65 @@ local function traceback(err)
     return debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)
 end
 
+local SEA_HUB_DEBUG_STAGE = "Inicialização"
+local SEA_HUB_DEBUG_CONNECTIONS = {}
+
+local function seaHubDebug(message)
+    print("[SeaHub DEBUG][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
+end
+
+local function seaHubTraceback(err)
+    local trace = traceback(err)
+    warn("[SeaHub ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(trace))
+    return trace
+end
+
+do
+    local ok, scriptContext = pcall(function()
+        return game:GetService("ScriptContext")
+    end)
+    if ok and scriptContext then
+        local connected, connection = pcall(function()
+            return scriptContext.Error:Connect(function(message, stackTrace, scriptObject)
+                warn("[SeaHub SCRIPT ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
+                if stackTrace and stackTrace ~= "" then
+                    warn("[SeaHub SCRIPT TRACE]\n" .. tostring(stackTrace))
+                end
+                if scriptObject then
+                    warn("[SeaHub SCRIPT OBJECT] " .. tostring(scriptObject:GetFullName()))
+                end
+            end)
+        end)
+        if connected and connection then
+            table.insert(SEA_HUB_DEBUG_CONNECTIONS, connection)
+        else
+            warn("[SeaHub DEBUG] Não foi possível conectar ScriptContext.Error: " .. tostring(connection))
+        end
+    else
+        warn("[SeaHub DEBUG] ScriptContext indisponível neste executor.")
+    end
+
+    local logOk, logService = pcall(function()
+        return game:GetService("LogService")
+    end)
+    if logOk and logService then
+        local connected, connection = pcall(function()
+            return logService.MessageOut:Connect(function(message, messageType)
+                if messageType == Enum.MessageType.MessageError then
+                    warn("[SeaHub OUTPUT ERROR][" .. tostring(SEA_HUB_DEBUG_STAGE) .. "] " .. tostring(message))
+                end
+            end)
+        end)
+        if connected and connection then
+            table.insert(SEA_HUB_DEBUG_CONNECTIONS, connection)
+        else
+            warn("[SeaHub DEBUG] Não foi possível conectar LogService.MessageOut: " .. tostring(connection))
+        end
+    end
+end
+
+seaHubDebug("Diagnóstico de erros ativado.")
+
 function Core:Log(message)
     warn("[SeaHub/Core] " .. tostring(message))
 end
@@ -1105,20 +1164,27 @@ local env = (type(getgenv) == "function" and getgenv()) or _G
 if env.SeaHubLoaded == "SeaHub-2026-12-18" then return end
 
 local function loadGodLib()
+    SEA_HUB_DEBUG_STAGE = "Carregando GodLib"
+    seaHubDebug("Iniciando download da biblioteca.")
     local ok, source = pcall(function() return game:HttpGet(GODLIB_URL) end)
     if not ok or type(source) ~= "string" then error("Falha ao baixar GodLib: " .. tostring(source)) end
     local chunk, compileError = loadstring(source)
     if not chunk then error("Falha ao compilar GodLib: " .. tostring(compileError)) end
     local success, library = pcall(chunk)
     if not success or type(library) ~= "table" then error("GodLib inválida: " .. tostring(library)) end
+    seaHubDebug("GodLib executada; tipo=" .. typeof(library))
     return library
 end
 
+SEA_HUB_DEBUG_STAGE = "Executando loadGodLib"
 local GodLib = loadGodLib()
+seaHubDebug("GodLib carregada; versão=" .. tostring(GodLib.GetVersion and GodLib:GetVersion() or "indisponível"))
 Core:StartTerrorsharkWarningMonitor()
 Core.NotifyCallback = function(title, message)
     if GodLib.NotifyInfo then GodLib:NotifyInfo(title, message) end
 end
+SEA_HUB_DEBUG_STAGE = "Criando janela"
+seaHubDebug("Criando janela principal.")
 local Window = GodLib:CreateWindow({
     Title = "SEA",
     SubTitle = "HUB",
@@ -1133,9 +1199,13 @@ local KitsuneTab = Window:AddTab({Title = "Kitsune", Icon = "moon"})
 local ExpeditionTab = Window:AddTab({Title = "Expedition", Icon = "compass"})
 local OperationsTab = Window:AddTab({Title = "Sea Operations", Icon = "ship"})
 
+SEA_HUB_DEBUG_STAGE = "Criando abas"
 local SettingsTab = Window:AddTab({Title = "Settings", Icon = "settings"})
+seaHubDebug("Abas criadas.")
 
-local function validateGodLibAPI()
+local function SEA_HUB_DEBUG_STAGE = "Validando GodLib API"
+validateGodLibAPI()
+seaHubDebug("API validada; iniciando montagem dos recursos.")
     local requiredLibraryMethods = {"NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
     for _, methodName in ipairs(requiredLibraryMethods) do
         assert(type(GodLib[methodName]) == "function", "GodLib incompatível: método " .. methodName .. " ausente")
@@ -14544,5 +14614,7 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     end
 end))
 
+SEA_HUB_DEBUG_STAGE = "Finalizando inicialização"
+seaHubDebug("Montagem concluída; marcando SeaHubLoaded.")
 env.SeaHubLoaded = "SeaHub-2026-12-18"
 GodLib:NotifySuccess("Sea Hub", "Carregado com GodLib " .. tostring(GodLib:GetVersion()), 5)
