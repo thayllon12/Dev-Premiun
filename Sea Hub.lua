@@ -3684,8 +3684,9 @@ local function expeditionFindKitsuneShrine(island)
 end
 
 local function expeditionFindPrehistoricIsland()
-    return expeditionFindMapObject({"PrehistoricIsland", "Prehistoric Island"})
+    return expeditionFindMapObject({"PrehistoricIsland", "Prehistoric Island", "HistoricIsland", "Historic Island"})
         or expeditionLocation("Prehistoric Island")
+        or expeditionLocation("Historic Island")
 end
 
 local function expeditionFindMirageIsland()
@@ -3715,10 +3716,11 @@ local function expeditionScanIslands()
     Expedition.FrozenLocation = frozen
     Expedition.KitsuneIsland = kitsune
     Expedition.PrehistoricIsland = prehistoric
+    Expedition.HistoricIsland = prehistoric
     Expedition.Frozen = frozen ~= nil
     expeditionSetIsland("frozen", frozen, "Frozen Dimension", "Leviathan event location detected")
     expeditionSetIsland("kitsune", kitsune, "Kitsune Island", "Azure Ember and shrine area detected")
-    expeditionSetIsland("prehistoric", prehistoric, "Prehistoric Island", "Volcano event area detected")
+    expeditionSetIsland("prehistoric", prehistoric, "Prehistoric / Historic Island", "Volcano event area detected")
     expeditionSetIsland("mirage", mirage, "Mirage Island", "Mirage Island detected")
     Expedition.FrozenGate = expeditionFindFrozenGate()
     Expedition.KitsuneShrine = expeditionFindKitsuneShrine(kitsune)
@@ -4889,7 +4891,7 @@ local function expeditionGetPrehistoricReport()
     local bones = island and expeditionFindDinosaurBones() or {}
     local participant = player:GetAttribute("PrehistoricIslandParticipant")
     return table.concat({
-        "Prehistoric Island: " .. tostring(island ~= nil),
+        "Prehistoric / Historic Island: " .. tostring(island ~= nil),
         "Participant: " .. tostring(participant),
         "Event phase: " .. tostring(Expedition.Prehistoric.Phase),
         "Event active: " .. tostring(Expedition.Prehistoric.Active),
@@ -5837,6 +5839,279 @@ local function expeditionRunPrehistoric()
     if Config.PrehistoricAutoBones then expeditionCollectBone() end
 end
 
+
+local CIAEventEngine = {
+    Version = "1.0.0",
+    Enabled = true,
+    LastScan = 0,
+    ScanInterval = 1.25,
+    CurrentEvent = "Searching",
+    CurrentPhase = "Idle",
+    CurrentFocus = nil,
+    LastReason = "Waiting for world scan",
+    LastBoat = nil,
+    BoatHealth = nil,
+    BoatHealthPercent = nil,
+    Crew = {},
+    CrewCount = 0,
+    NearbyCrewCount = 0,
+    EventCounts = {},
+    History = {},
+    Counters = {Scans = 0, EventChanges = 0, CrewChanges = 0, BoatChanges = 0, SkillChecks = 0},
+    LastCrewKey = "",
+    LastEventKey = "",
+    LastBoatKey = ""
+}
+
+Config.CIAEventEngineEnabled = true
+Config.CIAEventEngineInterval = 1.25
+Config.CIAEventEngineCrewRadius = 3500
+Config.CIAEventEngineMinCrew = 1
+Config.CIAEventEngineBoatWarning = 35
+Config.CIAEventEngineAutoProfile = true
+
+function CIAEventEngine:Record(kind, detail)
+    table.insert(self.History, {
+        Time = os.time(),
+        Kind = tostring(kind or "Info"),
+        Detail = tostring(detail or "")
+    })
+    while #self.History > 100 do table.remove(self.History, 1) end
+end
+
+function CIAEventEngine:GetRoot()
+    local character = player.Character
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+function CIAEventEngine:GetCrewSnapshot()
+    local root = self:GetRoot()
+    local crew = {}
+    local nearby = 0
+    local team = player.Team
+    for _, member in ipairs(Players:GetPlayers()) do
+        if member ~= player then
+            local character = member.Character
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            local memberRoot = character and character:FindFirstChild("HumanoidRootPart")
+            if humanoid and humanoid.Health > 0 and memberRoot then
+                local sameTeam = team and member.Team == team
+                local distance = root and (memberRoot.Position - root.Position).Magnitude or math.huge
+                local record = {
+                    Name = member.Name,
+                    DisplayName = member.DisplayName,
+                    UserId = member.UserId,
+                    Health = humanoid.Health,
+                    MaxHealth = humanoid.MaxHealth,
+                    Distance = distance,
+                    SameTeam = sameTeam == true,
+                    InRange = distance <= Config.CIAEventEngineCrewRadius
+                }
+                table.insert(crew, record)
+                if record.InRange then nearby += 1 end
+            end
+        end
+    end
+    table.sort(crew, function(a, b) return a.Distance < b.Distance end)
+    return crew, nearby
+end
+
+function CIAEventEngine:GetEventSnapshot()
+    local results = {}
+    local folders = {
+        {Folder = Workspace:FindFirstChild("SeaBeasts"), SeaBeast = true},
+        {Folder = Workspace:FindFirstChild("Enemies"), SeaBeast = false}
+    }
+    local origin = self:GetRoot()
+    for _, entry in ipairs(folders) do
+        local folder = entry.Folder
+        if folder then
+            for _, model in ipairs(folder:GetChildren()) do
+                if model:IsA("Model") then
+                    local kind = Core:SeaEventKind(model, entry.SeaBeast)
+                    local root = Core:GetSeaEventRoot(model)
+                    local health = Core:GetSeaEventHealth(model)
+                    if kind and root then
+                        local distance = origin and (root.Position - origin.Position).Magnitude or math.huge
+                        table.insert(results, {
+                            Model = model,
+                            Name = model.Name,
+                            Kind = kind,
+                            Root = root,
+                            Health = health,
+                            Distance = distance,
+                            Alive = health == nil or health > 0
+                        })
+                    end
+                end
+            end
+        end
+    end
+    table.sort(results, function(a, b)
+        if a.Kind == "Leviathan" and b.Kind ~= "Leviathan" then return true end
+        if b.Kind == "Leviathan" and a.Kind ~= "Leviathan" then return false end
+        return a.Distance < b.Distance
+    end)
+    return results
+end
+
+function CIAEventEngine:SelectFocus(events)
+    for _, event in ipairs(events) do
+        if event.Alive and event.Distance <= (Config.SeaEventEngineScanRadius or 6000) then
+            local selected = Config.SeaEventEngineSelectedKinds
+            if not selected or selected[event.Kind] ~= false then
+                return event
+            end
+        end
+    end
+    return nil
+end
+
+function CIAEventEngine:GetPhase(event)
+    if not event then return "Searching" end
+    if event.Kind == "Leviathan" then
+        return LeviathanHunt and LeviathanHunt.State or "Leviathan detected"
+    end
+    if event.Kind == "Sea Beast" and SeaEventPhaseDirector then
+        local memory = SeaEventPhaseDirector:GetMemory(event.Model)
+        return memory and memory.Phase or "Sea Beast detected"
+    end
+    if event.Health and event.Health <= 0 then return "Defeated" end
+    return "Engagement"
+end
+
+function CIAEventEngine:GetBoatSnapshot()
+    local boat = Core:FindPlayerBoat()
+    if not boat then return nil end
+    local health, maxHealth = Core:GetBoatHealth(boat)
+    local percent = maxHealth and maxHealth > 0 and health and (health / maxHealth) * 100 or nil
+    local seat = Core:GetBoatSeat(boat)
+    return {
+        Model = boat,
+        Name = boat.Name,
+        Health = health,
+        MaxHealth = maxHealth,
+        Percent = percent,
+        Seat = seat,
+        Occupant = seat and seat.Occupant or nil,
+        Position = Core:GetSeaEventRoot(boat) and Core:GetSeaEventRoot(boat).Position or boat:GetPivot().Position
+    }
+end
+
+function CIAEventEngine:Scan(force)
+    if not self.Enabled or not Config.CIAEventEngineEnabled then return false end
+    local now = os.clock()
+    if not force and now - self.LastScan < Config.CIAEventEngineInterval then return false end
+    self.LastScan = now
+    self.Counters.Scans += 1
+
+    local crew, nearby = self:GetCrewSnapshot()
+    local crewNames = {}
+    for _, member in ipairs(crew) do
+        table.insert(crewNames, tostring(member.UserId))
+    end
+    local crewKey = table.concat(crewNames, ":")
+    if crewKey ~= self.LastCrewKey then
+        self.Counters.CrewChanges += 1
+        self:Record("Crew", "Crew roster changed: " .. tostring(#crew) .. " active players")
+        self.LastCrewKey = crewKey
+    end
+    self.Crew = crew
+    self.CrewCount = #crew
+    self.NearbyCrewCount = nearby
+
+    local boat = self:GetBoatSnapshot()
+    local boatKey = boat and (boat.Name .. ":" .. tostring(boat.Model)) or "none"
+    if boatKey ~= self.LastBoatKey then
+        self.Counters.BoatChanges += 1
+        self:Record("Boat", boat and ("Active boat: " .. boat.Name) or "No owned boat detected")
+        self.LastBoatKey = boatKey
+    end
+    self.LastBoat = boat and boat.Model or nil
+    self.BoatHealth = boat and boat.Health or nil
+    self.BoatHealthPercent = boat and boat.Percent or nil
+
+    local events = self:GetEventSnapshot()
+    self.EventCounts = {}
+    for _, event in ipairs(events) do
+        self.EventCounts[event.Kind] = (self.EventCounts[event.Kind] or 0) + 1
+    end
+    local focus = self:SelectFocus(events)
+    local eventKey = focus and (focus.Kind .. ":" .. focus.Name) or "searching"
+    if eventKey ~= self.LastEventKey then
+        self.Counters.EventChanges += 1
+        self:Record("Event", focus and ("Focus changed to " .. focus.Kind .. " / " .. focus.Name) or "No active sea event in scan range")
+        self.LastEventKey = eventKey
+    end
+    self.CurrentFocus = focus
+    self.CurrentEvent = focus and focus.Kind or "Searching"
+    self.CurrentPhase = self:GetPhase(focus)
+    self.LastReason = focus and (focus.Name .. " at " .. tostring(math.floor(focus.Distance)) .. " studs") or "No selected event detected"
+
+    if Config.CIAEventEngineAutoProfile and focus then
+        local profiles = SeaEventRuntime and SeaEventRuntime.Profiles
+        local profile = profiles and profiles[focus.Kind]
+        if profile then
+            self.RecommendedWeapon = profile.Weapon
+            self.RecommendedSkill = profile.Skill
+        end
+    end
+    self.Counters.SkillChecks += 1
+    return true
+end
+
+function CIAEventEngine:GetReport()
+    local focus = self.CurrentFocus
+    local boat = self.LastBoat
+    local lines = {
+        "CIA Event Engine v" .. self.Version,
+        "Enabled: " .. tostring(self.Enabled and Config.CIAEventEngineEnabled),
+        "Event: " .. tostring(self.CurrentEvent),
+        "Phase: " .. tostring(self.CurrentPhase),
+        "Focus: " .. tostring(focus and focus.Name or "None"),
+        "Distance: " .. tostring(focus and math.floor(focus.Distance) or "N/A"),
+        "Reason: " .. tostring(self.LastReason),
+        "Boat: " .. tostring(boat and boat.Name or "None"),
+        "Boat HP: " .. tostring(self.BoatHealthPercent and string.format("%.1f%%", self.BoatHealthPercent) or "N/A"),
+        "Crew active: " .. tostring(self.CrewCount),
+        "Crew nearby: " .. tostring(self.NearbyCrewCount),
+        "Crew requirement: " .. tostring(Config.CIAEventEngineMinCrew),
+        "Recommended weapon: " .. tostring(self.RecommendedWeapon or "Auto profile unavailable"),
+        "Recommended skill: " .. tostring(self.RecommendedSkill or "Profile default"),
+        "Scans: " .. tostring(self.Counters.Scans),
+        "Event changes: " .. tostring(self.Counters.EventChanges),
+        "Crew changes: " .. tostring(self.Counters.CrewChanges),
+        "Boat changes: " .. tostring(self.Counters.BoatChanges)
+    }
+    for kind, count in pairs(self.EventCounts) do
+        table.insert(lines, kind .. ": " .. tostring(count))
+    end
+    return table.concat(lines, "\n")
+end
+
+function CIAEventEngine:GetCrewReport()
+    local lines = {
+        "Crew readiness",
+        "Active players: " .. tostring(self.CrewCount),
+        "Nearby players: " .. tostring(self.NearbyCrewCount),
+        "Required nearby: " .. tostring(Config.CIAEventEngineMinCrew)
+    }
+    for index, member in ipairs(self.Crew) do
+        if index > 12 then break end
+        table.insert(lines, string.format("%s | %d studs | HP %.0f/%.0f | %s",
+            member.DisplayName, math.floor(member.Distance), member.Health, member.MaxHealth,
+            member.InRange and "Nearby" or "Far"))
+    end
+    return table.concat(lines, "\n")
+end
+
+function CIAEventEngine:SetEnabled(value)
+    self.Enabled = value == true
+    Config.CIAEventEngineEnabled = self.Enabled
+    self:Record("Engine", self.Enabled and "CIA Event Engine enabled" or "CIA Event Engine disabled")
+    return self.Enabled
+end
+
 local function expeditionUpdate()
     if not State.Running or not Config.ExpeditionEnabled then return end
     local now = expeditionNow()
@@ -5854,6 +6129,8 @@ local function expeditionUpdate()
     if not ok then expeditionError("Leviathan hunt intelligence", err) end
     ok, err = pcall(function() LeviathanReadiness:Scan(false) end)
     if not ok then expeditionError("Leviathan readiness", err) end
+    ok, err = pcall(function() CIAEventEngine:Scan(false) end)
+    if not ok then expeditionError("CIA Event Engine", err) end
     if Config.FrozenSpyMonitor and now - Expedition.LastSpyQuery >= Config.FrozenSpyInterval then
         task.spawn(function() pcall(expeditionQuerySpy, false) end)
     end
@@ -11213,6 +11490,7 @@ local function seaEngineGetZoneReport()
         table.insert(lines, name .. ": " .. tostring(position))
     end
     table.insert(lines, "Selected: " .. tostring(Config.SeaEventEngineZone))
+    table.insert(lines, "Historic Island alias: " .. tostring(Expedition.HistoricIsland ~= nil))
     table.insert(lines, "Danger level: " .. tostring(seaEngineGetDangerLevel()))
     table.insert(lines, "Endless Sea point: " .. tostring(seaEngineGetEndlessPoint()))
     return table.concat(lines, "\n")
@@ -12775,6 +13053,100 @@ local function expeditionBuildPrehistoricUI()
     })
 end
 
+
+local function expeditionBuildCIAEventUI()
+    local section = OperationsTab:AddSection("CIA Event Engine / Crew Command")
+    section:AddToggle("CIA Event Engine Master", {
+        Title = "CIA Event Engine",
+        Description = "Unifies event focus, phase, boat telemetry, crew roster and combat profile diagnostics.",
+        Icon = "cpu",
+        Default = true,
+        Callback = function(value)
+            CIAEventEngine:SetEnabled(value)
+        end
+    })
+    section:AddToggle("CIA Event Auto Profile", {
+        Title = "Recommend event combat profile",
+        Description = "Reads the existing event profile and displays its preferred weapon and skill set.",
+        Icon = "crosshair",
+        Default = true,
+        Callback = function(value) Config.CIAEventEngineAutoProfile = value end
+    })
+    section:AddSlider("CIA Event Scan Interval", {
+        Title = "Command scan interval",
+        Description = "Controls the unified event and crew monitor refresh rate.",
+        Icon = "timer",
+        Min = 0.5,
+        Max = 5,
+        Default = 1.25,
+        Suffix = " s",
+        Callback = function(value) Config.CIAEventEngineInterval = value end
+    })
+    section:AddSlider("CIA Event Crew Radius", {
+        Title = "Crew proximity radius",
+        Description = "Range used to count nearby active crew members.",
+        Icon = "users",
+        Min = 500,
+        Max = 10000,
+        Default = 3500,
+        Suffix = " studs",
+        Callback = function(value) Config.CIAEventEngineCrewRadius = value end
+    })
+    section:AddSlider("CIA Event Minimum Crew", {
+        Title = "Minimum nearby crew",
+        Description = "Readiness threshold only; it does not control or teleport other players.",
+        Icon = "user-check",
+        Min = 1,
+        Max = 10,
+        Default = 1,
+        Callback = function(value) Config.CIAEventEngineMinCrew = value end
+    })
+    section:AddSlider("CIA Event Boat Warning", {
+        Title = "Boat health warning threshold",
+        Description = "Percentage used by the command report to flag a damaged boat.",
+        Icon = "shield-alert",
+        Min = 10,
+        Max = 90,
+        Default = 35,
+        Suffix = "%",
+        Callback = function(value) Config.CIAEventEngineBoatWarning = value end
+    })
+    section:AddButton("CIA Event Full Report", {
+        Title = "Unified event and boat report",
+        Description = "Shows event focus, phase, boat condition, crew count and recommended combat profile.",
+        Icon = "file-text",
+        ButtonTitle = "Report",
+        Callback = function()
+            CIAEventEngine:Scan(true)
+            GodLib:NotifyInfo("CIA Event Engine", CIAEventEngine:GetReport(), 12)
+        end
+    })
+    section:AddButton("CIA Event Crew Report", {
+        Title = "Crew roster report",
+        Description = "Lists active nearby players and their current health.",
+        Icon = "users",
+        ButtonTitle = "Crew",
+        Callback = function()
+            CIAEventEngine:Scan(true)
+            GodLib:NotifyInfo("Crew Command", CIAEventEngine:GetCrewReport(), 12)
+        end
+    })
+    section:AddButton("CIA Event History", {
+        Title = "Engine event history",
+        Description = "Shows recent event, boat and crew state changes.",
+        Icon = "history",
+        ButtonTitle = "History",
+        Callback = function()
+            local lines = {}
+            for i = math.max(1, #CIAEventEngine.History - 14), #CIAEventEngine.History do
+                local item = CIAEventEngine.History[i]
+                table.insert(lines, os.date("%H:%M:%S", item.Time) .. " | " .. item.Kind .. " | " .. item.Detail)
+            end
+            GodLib:NotifyInfo("CIA Event History", #lines > 0 and table.concat(lines, "\n") or "No events recorded.", 12)
+        end
+    })
+end
+
 local function expeditionBuildWorldUI()
     local section = ExpeditionTab:AddSection("World Monitor")
     section:AddToggle("Expedition Global Enable", {
@@ -12870,6 +13242,7 @@ expeditionBuildLeviathanHuntUI()
 expeditionBuildLeviathanReadinessUI()
 expeditionBuildKitsuneUI()
 expeditionBuildPrehistoricUI()
+expeditionBuildCIAEventUI()
 expeditionBuildWorldUI()
 
 table.insert(State.Connections, RunService.Heartbeat:Connect(function()
@@ -12897,6 +13270,7 @@ SettingsTab:AddButton("Unload Sea Hub", {
         SeaEventPhaseDirector:SetEnabled(false)
         LeviathanHunt:SetEnabled(false)
         LeviathanReadiness:SetEnabled(false)
+        CIAEventEngine:SetEnabled(false)
         stopSeaEventPilot()
         for name in pairs(Core.Jobs) do Core:StopJob(name) end
         for _, connection in ipairs(Core.Connections) do
