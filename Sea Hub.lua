@@ -3972,6 +3972,10 @@ local function expeditionReadLegacyInventory()
     Expedition.InventoryAt = expeditionNow()
     Expedition.InventorySource = "getInventory"
     for name in pairs(materials) do Expedition.InventoryReadable[name] = true end
+    for _, name in ipairs({"Azure Ember", "Dinosaur Bones", "Dragon Egg"}) do
+        Expedition.InventoryReadable[name] = true
+        Expedition.Materials[name] = Expedition.Materials[name] or 0
+    end
     Expedition.LastMaterialError = nil
     return true
 end
@@ -4192,7 +4196,7 @@ local function expeditionCollectEmber()
     local best
     local bestDistance = math.huge
     for _, part in ipairs(parts) do
-        if expeditionIsAlive(part) then
+        if expeditionIsAlive(part) and expeditionNow() >= (Expedition.ObjectCooldowns[part] or 0) then
             local distance = expeditionDistance(root.Position, part.Position)
             if distance < bestDistance then
                 best = part
@@ -4943,6 +4947,7 @@ local function expeditionStopAll()
     Config.KitsuneAutoTrade = false
     Config.PrehistoricAutoEgg = false
     Config.PrehistoricAutoBones = false
+    Config.ExpeditionAutoStartPrehistoric = false
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
 
@@ -9722,7 +9727,6 @@ end
 
 local function seaEngineHandleTerrorshark()
     if not Config.SeaEventEngineAutoDodge then return false end
-    if not seaEngineIsPlayerLow() then return false end
     local now = seaEngineNow()
     if now < Core.SeaEvent.TerrorsharkDodgeUntil then
         local position = Core:GetSeaEventDodgePosition()
@@ -9734,7 +9738,6 @@ end
 
 local function seaEngineHandleSeaBeastDodge()
     if not Config.SeaEventEngineAutoDodge then return false end
-    if not seaEngineIsPlayerLow() then return false end
     if Core:GetSeaEventDodgeState() then
         local position = Core:GetSeaEventDodgePosition()
         if position then
@@ -9767,7 +9770,7 @@ local function seaEngineUpdateSeaBeastWatchers()
                 SeaEventRuntime.AnimationConnections[model] = animator.AnimationPlayed:Connect(function(track)
                     local name = track.Animation and track.Animation.Name or "Unknown"
                     local multiplier = Core.SeaEvent.SeaBeastAttackMultipliers[name]
-                    if multiplier and Config.SeaEventEngineAutoDodge and seaEngineIsPlayerLow() then
+                    if multiplier and Config.SeaEventEngineAutoDodge then
                         local duration = math.max(0.2, (track.Length or 1) * multiplier + 0.3)
                         SeaEventRuntime.DodgeTracks[track] = seaEngineNow() + duration
                         SeaEventRuntime.Session.Dodges += 1
