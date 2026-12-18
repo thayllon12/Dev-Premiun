@@ -189,11 +189,11 @@ function Core:Invoke(...)
         return nil
     end
     local args = table.pack(...)
-    local finished, success, result = false, false, nil
+    local finished, packed = false, nil
     task.spawn(function()
-        success, result = pcall(function()
+        packed = table.pack(pcall(function()
             return commF:InvokeServer(table.unpack(args, 1, args.n))
-        end)
+        end))
         finished = true
     end)
     local started = os.clock()
@@ -202,11 +202,11 @@ function Core:Invoke(...)
         self:Log("Invoke timeout: " .. tostring(args[1]))
         return nil
     end
-    if not success then
-        self:Log("Invoke failed: " .. tostring(result))
+    if not packed or not packed[1] then
+        self:Log("Invoke failed: " .. tostring(packed and packed[2]))
         return nil
     end
-    return result
+    return table.unpack(packed, 2, packed.n)
 end
 
 function Core:StartJob(name, callback, onDone)
@@ -311,9 +311,7 @@ function Core:FlatDistance(a, b)
 end
 
 function Core:GetBoatFolder()
-    local world = Workspace:FindFirstChild("_WorldOrigin")
-    return world and world:FindFirstChild("Locations") and Workspace:FindFirstChild("Boats")
-        or Workspace:FindFirstChild("Boats")
+    return Workspace:FindFirstChild("Boats")
 end
 
 function Core:FindPlayerBoat()
