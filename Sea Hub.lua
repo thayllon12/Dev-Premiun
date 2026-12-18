@@ -6402,6 +6402,11 @@ function CIAEventEngine:GetReport()
         "Recommended weapon: " .. tostring(self.RecommendedWeapon or "Auto profile unavailable"),
         "Recommended skill: " .. tostring(self.RecommendedSkill or "Profile default"),
         "Recommended range: " .. tostring(self.RecommendedRange or "N/A"),
+        "Sea autopilot: " .. tostring(self.AutomationSnapshot and self.AutomationSnapshot.Enabled or false),
+        "Sea automation state: " .. tostring(self.AutomationSnapshot and self.AutomationSnapshot.State or "Not synced"),
+        "Sea target: " .. tostring(self.AutomationSnapshot and self.AutomationSnapshot.Target or "None"),
+        "Sea boat orbit: " .. tostring(self.AutomationSnapshot and self.AutomationSnapshot.BoatOrbit or false),
+        "Prehistoric phase: " .. tostring(self.AutomationSnapshot and self.AutomationSnapshot.PrehistoricPhase or "Not scanned"),
         "Boat warning: " .. tostring(self.BoatHealthPercent and self.BoatHealthPercent <= Config.CIAEventEngineBoatWarning or false),
         "Scans: " .. tostring(self.Counters.Scans),
         "Event changes: " .. tostring(self.Counters.EventChanges),
@@ -10643,6 +10648,41 @@ local function seaEngineGetSessionReport()
     return table.concat(lines, "\n")
 end
 
+function CIAEventEngine:SyncSeaEngine()
+    local target = SeaEventRuntime.CurrentTarget
+    local boat = SeaEventRuntime.CurrentBoat
+    self.AutomationSnapshot = {
+        Enabled = Config.SeaEventEngineEnabled and Config.SeaEventEngineAutoPilot,
+        State = SeaEventRuntime.CurrentState,
+        Target = target and (target.Kind .. " / " .. target.Model.Name) or "None",
+        Boat = boat and boat.Name or "None",
+        BoatOrbit = Config.SeaEventEngineKeepBoatMoving,
+        ShipFlees = SeaEventRuntime.Session.ShipFlees or 0,
+        PrehistoricPhase = Expedition.Prehistoric and Expedition.Prehistoric.Phase or "Not scanned",
+        PrehistoricVents = Expedition.Prehistoric and Expedition.Prehistoric.ActiveVents or 0,
+        PrehistoricGolems = Expedition.Prehistoric and Expedition.Prehistoric.LivingGolems or 0,
+        SyncedAt = os.clock()
+    }
+    return self.AutomationSnapshot
+end
+
+function CIAEventEngine:GetUnifiedReport()
+    self:SyncSeaEngine()
+    return table.concat({
+        self:GetReport(),
+        "SEA EVENT AUTOMATION",
+        seaEngineGetSessionReport(),
+        "LEVIATHAN HUNT",
+        LeviathanHunt:GetReport(),
+        "CREW AND BOAT READINESS",
+        LeviathanReadiness:GetReport(),
+        "PREHISTORIC EVENT",
+        expeditionGetPrehistoricEventReport(),
+        "EXPEDITION LOOT AUDIT",
+        expeditionGetLootAuditReport()
+    }, "\n\n")
+end
+
 local function seaEngineGetStateReport()
     return table.concat({
         "Engine: " .. tostring(Config.SeaEventEngineEnabled),
@@ -12066,6 +12106,7 @@ local function seaEngineStartAutomation()
                 seaOpError("Sea Event Engine automation", err)
                 seaEngineSetState("Navigation Error", tostring(err))
             end
+            pcall(function() CIAEventEngine:SyncSeaEngine() end)
             if not Core:Wait(job, Config.SeaEventEngineCombatInterval) then break end
         end
         seaEngineSetState("Idle", "Automation job ended")
@@ -13994,6 +14035,16 @@ local function expeditionBuildCIAEventUI()
         Default = 35,
         Suffix = "%",
         Callback = function(value) Config.CIAEventEngineBoatWarning = value end
+    })
+    section:AddButton("CIA Unified Intelligence", {
+        Title = "Full sea intelligence report",
+        Description = "Combines CIA event analysis, Sea Event Engine telemetry, Leviathan hunt, crew readiness and expedition progress.",
+        Icon = "file-chart-line",
+        ButtonTitle = "Full report",
+        Callback = function()
+            CIAEventEngine:Scan(true)
+            GodLib:NotifyInfo("CIA Unified Intelligence", CIAEventEngine:GetUnifiedReport(), 12)
+        end
     })
     section:AddButton("CIA Event Full Report", {
         Title = "Unified event and boat report",
