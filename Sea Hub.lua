@@ -3477,6 +3477,7 @@ Config.ExpeditionMaterialRefresh = 4
 Config.ExpeditionVerifyLoot = true
 Config.ExpeditionLootVerifyTimeout = 10
 Config.ExpeditionAutoStartPrehistoric = false
+Config.ExpeditionAutoSearchPrehistoric = false
 Config.ExpeditionPrehistoricStartDistance = 14
 Config.ExpeditionPrehistoricScanInterval = 0.75
 Config.PrehistoricRelicMin = 90
@@ -3717,6 +3718,16 @@ local function expeditionFindPrehistoricIsland()
     return expeditionFindMapObject({"PrehistoricIsland", "Prehistoric Island", "HistoricIsland", "Historic Island"})
         or expeditionLocation("Prehistoric Island")
         or expeditionLocation("Historic Island")
+end
+
+local function expeditionIsPrehistoricIslandLoaded()
+    local map = Workspace:FindFirstChild("Map")
+    return (map and (map:FindFirstChild("PrehistoricIsland") or map:FindFirstChild("Prehistoric Island")
+        or map:FindFirstChild("HistoricIsland") or map:FindFirstChild("Historic Island")))
+        or Workspace:FindFirstChild("PrehistoricIsland")
+        or Workspace:FindFirstChild("Prehistoric Island")
+        or Workspace:FindFirstChild("HistoricIsland")
+        or Workspace:FindFirstChild("Historic Island")
 end
 
 local function expeditionFindMirageIsland()
@@ -5256,6 +5267,11 @@ local function expeditionStopAll()
     Config.PrehistoricAutoCloseVents = false
     Config.PrehistoricGolemContainment = false
     Config.ExpeditionAutoStartPrehistoric = false
+    Config.ExpeditionAutoSearchPrehistoric = false
+    if Expedition.PreviousSeaZone then
+        Config.SeaEventEngineZone = Expedition.PreviousSeaZone
+        Expedition.PreviousSeaZone = nil
+    end
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
 
@@ -11952,6 +11968,12 @@ local function seaEngineRunAutomation(job)
     local boatReady = seaEngineUpdateBoat(job)
     if not boatReady then return end
     local boatStatus = seaEngineGetBoatStatus()
+    if Config.ExpeditionAutoSearchPrehistoric and not expeditionIsPrehistoricIslandLoaded() then
+        Config.SeaEventEngineZone = "Level 6"
+        seaEngineSetState("Sailing to Zone", "Searching for Prehistoric Island in Sea Danger 6")
+        seaEngineNavigateZone(boatStatus, nil, job)
+        return
+    end
     seaEngineUpdatePrehistoricGolemContainment()
     local target = seaEngineChooseTarget()
     if target then
@@ -13791,6 +13813,25 @@ local function expeditionBuildPrehistoricUI()
         Values = {"Cursed Dual Katana", "Hallow Scythe", "Any"},
         Default = "Cursed Dual Katana",
         Callback = function(value) Config.PrehistoricGolemWeaponName = value end
+    })
+    section:AddToggle("Expedition Prehistoric AutoSearch", {
+        Title = "Search for Prehistoric Island by boat",
+        Description = "Sets the Sea Event Engine route to Level 6 and searches until the island is streamed. Requires Sea Event Engine autopilot and boat access.",
+        Icon = "ship",
+        Default = false,
+        Callback = function(value)
+            if value then
+                Expedition.PreviousSeaZone = Expedition.PreviousSeaZone or Config.SeaEventEngineZone
+                Config.ExpeditionAutoSearchPrehistoric = true
+                Config.SeaEventEngineZone = "Level 6"
+            else
+                Config.ExpeditionAutoSearchPrehistoric = false
+                if Expedition.PreviousSeaZone then
+                    Config.SeaEventEngineZone = Expedition.PreviousSeaZone
+                    Expedition.PreviousSeaZone = nil
+                end
+            end
+        end
     })
     section:AddToggle("Expedition Prehistoric AutoStart", {
         Title = "Auto start relic event",
