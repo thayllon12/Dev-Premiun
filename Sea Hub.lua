@@ -2,7 +2,7 @@ local GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/ref
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
-
+local player = Players.LocalPlayer
 
 local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -30,12 +30,8 @@ function Core:Log(message)
 end
 
 function Core:Notify(title, message)
-    if GodLib then
-        pcall(function()
-            if GodLib.NotifyInfo then
-                GodLib:NotifyInfo(tostring(title), tostring(message))
-            end
-        end)
+    if type(self.NotifyCallback) == "function" then
+        pcall(self.NotifyCallback, tostring(title), tostring(message))
     end
 end
 
@@ -360,9 +356,8 @@ end
 Core.Heartbeat = RunService.Heartbeat:Connect(function()
     if Core.Alive then Core:_heartbeat() end
 end)
-table.insert(State and State.Connections or Core.Connections, Core.Heartbeat)
+table.insert(Core.Connections, Core.Heartbeat)
 
-local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local env = (getgenv and getgenv()) or _G
 if env.SeaHubLoaded then return end
@@ -379,6 +374,9 @@ local function loadGodLib()
 end
 
 local GodLib = loadGodLib()
+Core.NotifyCallback = function(title, message)
+    if GodLib.NotifyInfo then GodLib:NotifyInfo(title, message) end
+end
 local Window = GodLib:CreateWindow({
     Title = "SEA",
     SubTitle = "HUB",
