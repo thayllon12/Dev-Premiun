@@ -7024,6 +7024,8 @@ local SeaNavigation = {
         TotalObstacles = 0,
         TotalRouteChanges = 0,
         TotalArrivals = 0,
+        TotalCompletedRoutes = 0,
+        TotalInterruptedRoutes = 0,
         TotalTimeouts = 0,
         TotalCancellations = 0,
         TotalErrors = 0,
@@ -7804,7 +7806,7 @@ function SeaNavigation:Step(boat, destination, stopDistance, memory, options, de
     return false, memory.LastStatus
 end
 
-function SeaNavigation:StopBoat(boat, reason)
+function SeaNavigation:StopBoat(boat, reason, completed)
     if boat then pcall(Core.StopBoat, Core, boat) end
     local memory = boat and self.BoatMemory[boat]
     if memory then
@@ -7814,15 +7816,19 @@ function SeaNavigation:StopBoat(boat, reason)
         self:ResetLift(memory)
     end
     self.Telemetry.FinishedAt = self:Now()
-    self.Telemetry.TotalCancellations += 1
+    if not completed then
+        self.Telemetry.TotalCancellations += 1
+    end
     self:SetState("Stopped", reason or "Navigation stopped")
-    self:Record("Stop", reason or "Manual stop")
+    self:Record(completed and "Route Cleanup" or "Stop", reason or "Manual stop")
     return true
 end
 
 function SeaNavigation:CancelAll(reason)
     self.Token += 1
+    local cancelled = 0
     for boat, memory in pairs(self.BoatMemory) do
+        if memory.IsRunning then cancelled += 1 end
         if boat and boat.Parent then
             pcall(Core.StopBoat, Core, boat)
         end
@@ -7830,6 +7836,8 @@ function SeaNavigation:CancelAll(reason)
         memory.IsRunning = false
         memory.IsStopped = true
     end
+    self.Telemetry.TotalCancellations += cancelled
+    self.Telemetry.FinishedAt = self:Now()
     for _, connection in ipairs(self.Connections) do
         pcall(function() connection:Disconnect() end)
     end
@@ -7899,9 +7907,21 @@ function SeaNavigation:Start(boat, destination, options)
         task.wait(self.Settings.RouteWaitInterval)
     end
     local finalState = self.Telemetry.State
-    self:StopBoat(boat, "Route completed")
-    if finalState == "Arrived" or finalState == "Timeout" then
-        self:SetState(finalState, "Route finished")
+    local stillOwnsRoute = memory.Token == token and self.Token == token
+    if stillOwnsRoute then
+        if finalState == "Arrived" then
+            self.Telemetry.TotalCompletedRoutes += 1
+        elseif finalState == "Timeout" then
+            self.Telemetry.TotalTimeouts += 0
+        else
+            self.Telemetry.TotalInterruptedRoutes += 1
+        end
+        self:StopBoat(boat, "Route completed", true)
+        if finalState == "Arrived" or finalState == "Timeout" then
+            self:SetState(finalState, "Route finished")
+        end
+    else
+        self:Record("Route Superseded", "A newer route owns this boat; previous route cleanup skipped")
     end
     return finalState == "Arrived", finalState
 end
@@ -7933,6 +7953,9 @@ function SeaNavigation:GetTelemetryReport()
         "Obstacles: " .. tostring(telemetry.TotalObstacles),
         "Route changes: " .. tostring(telemetry.TotalRouteChanges),
         "Arrivals: " .. tostring(telemetry.TotalArrivals),
+        "Completed routes: " .. tostring(telemetry.TotalCompletedRoutes or 0),
+        "Interrupted routes: " .. tostring(telemetry.TotalInterruptedRoutes or 0),
+        "Cancellations: " .. tostring(telemetry.TotalCancellations or 0),
         "Timeouts: " .. tostring(telemetry.TotalTimeouts),
         "Errors: " .. tostring(telemetry.TotalErrors),
         "Last error: " .. tostring(telemetry.LastError),
@@ -8051,6 +8074,8 @@ function SeaNavigation:ResetTelemetry()
         TotalObstacles = 0,
         TotalRouteChanges = 0,
         TotalArrivals = 0,
+        TotalCompletedRoutes = 0,
+        TotalInterruptedRoutes = 0,
         TotalTimeouts = 0,
         TotalCancellations = 0,
         TotalErrors = 0,
