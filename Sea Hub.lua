@@ -4089,7 +4089,7 @@ local function expeditionBeginLootAudit(materialName, object, source, beforeOver
     if not Config.ExpeditionVerifyLoot then return false end
     local before = beforeOverride
     local readable = readableOverride
-    if before == nil then
+    if readable == nil then
         before = expeditionGetMaterialCount(materialName, true)
         readable = Expedition.InventoryReadable[materialName] == true
     end
@@ -4120,6 +4120,7 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
     end
     Core:StartJob(jobName, function(job)
         local deadline = expeditionNow() + 30
+        local baselineRefreshed = false
         while Core:IsActive(job) and expeditionNow() < deadline do
             if not expeditionIsAlive(object) then return end
             if not expeditionCanMove() then
@@ -4130,6 +4131,11 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
             local root = expeditionPlayerRoot()
             if not position or not root then return end
             local distance = expeditionDistance(root.Position, position)
+            if distance <= 8 and not baselineRefreshed and Config.ExpeditionVerifyLoot then
+                before = expeditionGetMaterialCount(materialName, true)
+                beforeReadable = Expedition.InventoryReadable[materialName] == true
+                baselineRefreshed = true
+            end
             if distance <= 2.5 then
                 Expedition.ObjectCooldowns[object] = expeditionNow() + 12
                 if materialName == "Azure Ember" then Expedition.Counters.EmbersVisited += 1 end
