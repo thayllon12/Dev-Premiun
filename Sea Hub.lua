@@ -3410,6 +3410,7 @@ local Expedition = {
         BonesVisited = 0,
         BonesConfirmed = 0,
         EmbersConfirmed = 0,
+        DragonFruitRewards = 0,
         VentsClosed = 0,
         IslandDiscoveries = 0,
         PromptAttempts = 0,
@@ -4067,15 +4068,37 @@ local function expeditionGetMaterialCount(materialName, force)
     return Expedition.Materials[materialName] or 0
 end
 
-local function expeditionBeginLootAudit(materialName, object, source)
+local function expeditionIsPhysicalFruit(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    if string.match(tool.Name, " Fruit$") then return true end
+    local ok, remote = pcall(function() return tool:FindFirstChild("EatRemote", true) end)
+    return ok and remote ~= nil
+end
+
+local function expeditionSnapshotPhysicalFruits()
+    local snapshot = {}
+    for _, holder in ipairs({player:FindFirstChildOfClass("Backpack"), player.Character}) do
+        for _, tool in ipairs(holder and holder:GetChildren() or {}) do
+            if expeditionIsPhysicalFruit(tool) then snapshot[tool] = true end
+        end
+    end
+    return snapshot
+end
+
+local function expeditionBeginLootAudit(materialName, object, source, beforeOverride, readableOverride, fruitSnapshot)
     if not Config.ExpeditionVerifyLoot then return false end
-    local before = expeditionGetMaterialCount(materialName, true)
-    local readable = Expedition.InventoryReadable[materialName] == true
+    local before = beforeOverride
+    local readable = readableOverride
+    if before == nil then
+        before = expeditionGetMaterialCount(materialName, true)
+        readable = Expedition.InventoryReadable[materialName] == true
+    end
     local pending = {
         Material = materialName,
         Object = object,
         Source = source or "Expedition",
         Before = readable and before or nil,
+        FruitSnapshot = fruitSnapshot,
         Started = expeditionNow(),
         Deadline = expeditionNow() + math.max(3, Config.ExpeditionLootVerifyTimeout),
         LastCheck = 0
@@ -4089,6 +4112,12 @@ end
 
 local function expeditionStartCollectibleTouch(jobName, object, materialName, source, height)
     if not object or not object.Parent or Core.Jobs[jobName] then return false end
+    local before
+    local beforeReadable = false
+    if Config.ExpeditionVerifyLoot then
+        before = expeditionGetMaterialCount(materialName, true)
+        beforeReadable = Expedition.InventoryReadable[materialName] == true
+    end
     Core:StartJob(jobName, function(job)
         local deadline = expeditionNow() + 30
         while Core:IsActive(job) and expeditionNow() < deadline do
@@ -4103,7 +4132,9 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
             local distance = expeditionDistance(root.Position, position)
             if distance <= 2.5 then
                 Expedition.ObjectCooldowns[object] = expeditionNow() + 12
-                expeditionBeginLootAudit(materialName, object, source)
+                if materialName == "Azure Ember" then Expedition.Counters.EmbersVisited += 1 end
+                if materialName == "Dinosaur Bones" then Expedition.Counters.BonesVisited += 1 end
+                expeditionBeginLootAudit(materialName, object, source, before, beforeReadable)
                 expeditionRecord("Collectible Contact", materialName, "Reached object contact range")
                 return
             end
@@ -4113,7 +4144,9 @@ local function expeditionStartCollectibleTouch(jobName, object, materialName, so
                 local currentRoot = expeditionPlayerRoot()
                 if currentRoot and expeditionDistance(currentRoot.Position, position) <= 3.5 then
                     Expedition.ObjectCooldowns[object] = expeditionNow() + 12
-                    expeditionBeginLootAudit(materialName, object, source)
+                    if materialName == "Azure Ember" then Expedition.Counters.EmbersVisited += 1 end
+                    if materialName == "Dinosaur Bones" then Expedition.Counters.BonesVisited += 1 end
+                    expeditionBeginLootAudit(materialName, object, source, before, beforeReadable)
                     expeditionRecord("Collectible Contact", materialName, "Reached object contact range")
                 end
                 return
@@ -4133,7 +4166,19 @@ local function expeditionUpdateLootAudit()
     for key, pending in pairs(Expedition.PendingLoot) do
         local readable = Expedition.InventoryReadable[pending.Material] == true
         local current = Expedition.Materials[pending.Material]
-        if readable and pending.Before ~= nil and current ~= nil and current > pending.Before then
+        local fruitReward
+        if pending.Material == "Dragon Egg" and pending.FruitSnapshot then
+            for tool in pairs(expeditionSnapshotPhysicalFruits()) do
+                if not pending.FruitSnapshot[tool] then fruitReward = tool break end
+            end
+        end
+        if fruitReward then
+            Expedition.LootAudit.Confirmed += 1
+            Expedition.Counters.DragonFruitRewards = (Expedition.Counters.DragonFruitRewards or 0) + 1
+            Expedition.LootAudit.LastResult = "Dragon Egg reward: " .. fruitReward.Name
+            expeditionRecord("Dragon Egg Reward", fruitReward.Name, "Physical fruit appeared in Backpack or Character")
+            Expedition.PendingLoot[key] = nil
+        elseif readable and pending.Before ~= nil and current ~= nil and current > pending.Before then
             local gained = current - pending.Before
             Expedition.LootAudit.Confirmed += 1
             Expedition.LootAudit.LastResult = pending.Material .. " confirmed +" .. tostring(gained)
@@ -4164,6 +4209,7 @@ local function expeditionGetLootAuditReport()
         "Inventory updated: " .. tostring(Expedition.InventoryAt > 0 and math.floor(expeditionNow() - Expedition.InventoryAt) .. "s ago" or "Never"),
         "Attempts: " .. tostring(Expedition.LootAudit.Attempts),
         "Confirmed: " .. tostring(Expedition.LootAudit.Confirmed),
+        "Dragon Fruit rewards: " .. tostring(Expedition.Counters.DragonFruitRewards or 0),
         "Unconfirmed: " .. tostring(Expedition.LootAudit.Unconfirmed),
         "Pending: " .. tostring(pending),
         "Last result: " .. tostring(Expedition.LootAudit.LastResult),
@@ -4261,18 +4307,7 @@ local function expeditionCollectEmber()
         end
     end
     if not best then return false end
-    if bestDistance > 2.5 then
-        expeditionStartCollectibleTouch("ExpeditionCollectEmber", best, "Azure Ember", "Kitsune Island", 0.5)
-        return true
-    end
-    local last = Expedition.ObjectCooldowns[best] or 0
-    if expeditionNow() >= last then
-        Expedition.Counters.EmbersVisited += 1
-        Expedition.ObjectCooldowns[best] = expeditionNow() + 12
-        expeditionBeginLootAudit("Azure Ember", best, "Kitsune Island")
-        expeditionRecord("Azure Ember", best.Name, "Reached collectible contact; inventory confirmation pending")
-        expeditionLog("Azure Ember contact reached; waiting for inventory confirmation")
-    end
+    expeditionStartCollectibleTouch("ExpeditionCollectEmber", best, "Azure Ember", "Kitsune Island", 0.5)
     return true
 end
 
@@ -4454,10 +4489,13 @@ local function expeditionCollectDragonEgg()
     local last = Expedition.ObjectCooldowns[prompt] or 0
     if expeditionNow() - last < 8 then return false end
     Expedition.ObjectCooldowns[prompt] = expeditionNow()
+    local eggBefore = expeditionGetMaterialCount("Dragon Egg", true)
+    local eggReadable = Expedition.InventoryReadable["Dragon Egg"] == true
+    local fruitsBefore = expeditionSnapshotPhysicalFruits()
     local activated = expeditionActivatePrompt(prompt, "Dragon Egg")
     if activated then
-        expeditionBeginLootAudit("Dragon Egg", prompt, "Prehistoric Island")
-        expeditionRecord("Prehistoric Loot", "Dragon Egg", "Prompt activated; inventory confirmation pending")
+        expeditionBeginLootAudit("Dragon Egg", prompt, "Prehistoric Island", eggBefore, eggReadable, fruitsBefore)
+        expeditionRecord("Prehistoric Loot", "Dragon Egg", "Prompt activated; material or physical fruit confirmation pending")
     end
     return activated
 end
@@ -4480,14 +4518,7 @@ local function expeditionCollectBone()
         end
     end
     if not best then return false end
-    if bestDistance > 2.5 then
-        expeditionStartCollectibleTouch("ExpeditionDinosaurBone", best, "Dinosaur Bones", "Prehistoric Island", 0.5)
-        return false
-    end
-    Expedition.ObjectCooldowns[best] = expeditionNow() + 12
-    Expedition.Counters.BonesVisited += 1
-    expeditionBeginLootAudit("Dinosaur Bones", best, "Prehistoric Island")
-    expeditionRecord("Prehistoric Loot", "Dinosaur Bone", "Reached collectible contact; inventory confirmation pending")
+    expeditionStartCollectibleTouch("ExpeditionDinosaurBone", best, "Dinosaur Bones", "Prehistoric Island", 0.5)
     return true
 end
 
