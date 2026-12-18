@@ -3436,7 +3436,13 @@ Config.PrehistoricMonitor = true
 Config.PrehistoricAutoEgg = false
 Config.PrehistoricAutoBones = false
 Config.PrehistoricAutoGolemCombat = false
+Config.PrehistoricAutoCloseVents = false
 Config.PrehistoricGolemWeaponName = "Cursed Dual Katana"
+Config.PrehistoricVentWeaponCategory = "Gun"
+Config.PrehistoricVentKeys = {Z = true, X = true, C = true, V = false}
+Config.PrehistoricVentCastInterval = 1.2
+Config.PrehistoricVentM1Fallback = true
+Config.PrehistoricVentDistance = 12
 Config.PrehistoricPromptDistance = 12
 Config.PrehistoricLootCooldown = 1.5
 Config.ExpeditionRefresh = 0.75
@@ -5008,6 +5014,7 @@ local function expeditionStopAll()
     Config.PrehistoricAutoEgg = false
     Config.PrehistoricAutoBones = false
     Config.PrehistoricAutoGolemCombat = false
+    Config.PrehistoricAutoCloseVents = false
     Config.ExpeditionAutoStartPrehistoric = false
     GodLib:NotifyInfo("Expedition", "All expedition automation stopped.", 4)
 end
@@ -9072,6 +9079,19 @@ local SeaEventRuntime = {
             ScanRadius = 2500,
             Priority = 88
         },
+        ["Volcano Vent"] = {
+            StopDistance = 8,
+            PreferredRange = 12,
+            MaxRange = 150,
+            Weapon = "Gun",
+            Skill = true,
+            Dodge = false,
+            Focus = "Root",
+            Height = 8,
+            MoveHeight = 4,
+            ScanRadius = 500,
+            Priority = 105
+        },
         Shark = {
             StopDistance = 85,
             PreferredRange = 120,
@@ -9202,7 +9222,8 @@ Config.SeaEventEngineSkillTargets = {
     ["Ghost Ship"] = true,
     Shark = true,
     Piranha = true,
-    ["Lava Golem"] = true
+    ["Lava Golem"] = true,
+    ["Volcano Vent"] = true
 }
 Config.SeaEventEngineSkillKeyEnabled = {
     Melee = {Z = true, X = true, C = true},
@@ -9431,6 +9452,8 @@ end
 local function seaEngineIsSelectedKind(kind)
     if kind == "Lava Golem" then
         return Config.PrehistoricAutoGolemCombat == true and Expedition.Prehistoric.Active == true
+    elseif kind == "Volcano Vent" then
+        return Config.PrehistoricAutoCloseVents == true and Expedition.Prehistoric.Active == true
     end
     if not Config.SeaEventEngineRespectSelectedKinds then return true end
     if Config.SeaEventEngineSelectedKinds[kind] then return true end
@@ -9987,6 +10010,12 @@ local function seaEngineGetWeaponForTarget(target)
         local preferred = Config.PrehistoricGolemWeaponName
         local exact = preferred and preferred ~= "Any" and Core:GetTool(preferred)
         if exact then return exact, getToolCategory(exact) end
+    elseif target and target.Kind == "Volcano Vent" then
+        local previous = Config.Weapon
+        Config.Weapon = Config.PrehistoricVentWeaponCategory or "Gun"
+        local selected = findWeapon()
+        Config.Weapon = previous
+        if selected then return selected, getToolCategory(selected) end
     end
     local profile = seaEngineGetProfile(target)
     local wanted = Config.SeaEventEngineUseProfileWeapons and profile.Weapon or Config.Weapon
@@ -10424,6 +10453,29 @@ local function seaEngineGetThreatTarget()
     return best
 end
 
+local function seaEngineGetPrehistoricVentTarget()
+    if not Config.PrehistoricAutoCloseVents or not Expedition.Prehistoric.Active then return nil end
+    local playerPosition = seaEnginePlayerPosition()
+    if not playerPosition then return nil end
+    local selected
+    local selectedDistance = math.huge
+    for _, vent in ipairs(Expedition.Prehistoric.Vents or {}) do
+        if vent.Active and vent.Object and vent.Object.Parent then
+            local memory = Expedition.Prehistoric.VentMemory
+            if not memory then memory = setmetatable({}, {__mode = "k"}); Expedition.Prehistoric.VentMemory = memory end
+            local state = memory[vent.Object]
+            if not state or seaEngineNow() - (state.LastAttempt or 0) >= Config.PrehistoricVentCastInterval then
+                local target = seaEngineBuildTarget(vent.Object, "Volcano Vent")
+                if target and target.Distance < selectedDistance then
+                    selected = target
+                    selectedDistance = target.Distance
+                end
+            end
+        end
+    end
+    return selected
+end
+
 local function seaEngineGetPrehistoricGolemTarget()
     if not Config.PrehistoricAutoGolemCombat or not Expedition.Prehistoric.Active then return nil end
     local playerPosition = seaEnginePlayerPosition()
@@ -10445,6 +10497,8 @@ end
 local function seaEngineChooseTarget()
     local threat = seaEngineGetThreatTarget()
     if threat then return threat end
+    local prehistoricVent = seaEngineGetPrehistoricVentTarget()
+    if prehistoricVent then return prehistoricVent end
     local prehistoric = seaEngineGetPrehistoricGolemTarget()
     if prehistoric then return prehistoric end
     local target = seaEngineGetPriorityTarget()
@@ -11178,7 +11232,10 @@ end
 
 local function seaEngineUpdateBoat(job)
     local status = seaEngineGetBoatStatus()
+    local prehistoricMode = Expedition.Prehistoric.Active
+        and (Config.PrehistoricAutoCloseVents or Config.PrehistoricAutoGolemCombat)
     if not status.Exists then
+        if prehistoricMode then return true end
         seaEngineSetState("Waiting for Boat", "No player boat found")
         if Config.SeaEventEngineAutoBuyBoat and seaEngineNow() - SeaEventRuntime.LastBoatPurchase >= Config.SeaEventEnginePurchaseInterval then
             seaEngineSetState("Buying Boat", Config.SeaEventEngineBoatName)
@@ -11196,6 +11253,13 @@ local function seaEngineUpdateBoat(job)
     end
     if seaEngineHandleBoatStuck(status) then return false end
     local _, humanoid = seaEnginePlayer()
+    if prehistoricMode then
+        if humanoid and humanoid.SeatPart then
+            pcall(function() humanoid.Sit = false end)
+            task.wait(0.12)
+        end
+        return true
+    end
     if Config.SeaEventEngineAutoBoard and humanoid and status.Seat and humanoid.SeatPart ~= status.Seat then
         seaEngineSetState("Boarding Boat", status.Name)
         seaEngineBoardBoat(status.Model, job)
@@ -11285,6 +11349,98 @@ local function seaEngineGetShipFleeDestination(boatStatus, target)
     if away.Magnitude < 0.1 then away = Vector3.new(1, 0, 0) end
     local distance = math.max(500, tonumber(Config.SeaEventEngineFleeDistance) or 1500)
     return Vector3.new(origin.X, origin.Y, origin.Z) + away.Unit * distance
+end
+
+local function seaEngineRunPrehistoricVent(target, job)
+    if not target or not target.Model or not target.Model.Parent then return false end
+    local vent = target.Model
+    if not expeditionPrehistoricVentIsActive(vent) then return false end
+    local memory = Expedition.Prehistoric.VentMemory
+    if not memory then memory = setmetatable({}, {__mode = "k"}); Expedition.Prehistoric.VentMemory = memory end
+    local state = memory[vent] or {KeyCursor = 0, Attempts = 0, Closed = false}
+    memory[vent] = state
+    local now = seaEngineNow()
+    if now - (state.LastAttempt or 0) < Config.PrehistoricVentCastInterval then return false end
+    local position = seaEngineGetTargetPosition(target)
+    local _, humanoid, root = seaEnginePlayer()
+    if not position or not humanoid or not root then return false end
+    if humanoid.SeatPart then
+        local seat = humanoid.SeatPart
+        pcall(function() humanoid.Sit = false end)
+        task.wait(0.12)
+        if humanoid.SeatPart == seat then
+            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+            task.wait(0.12)
+        end
+        if humanoid.SeatPart then return false end
+    end
+    local offset = Vector3.new(root.Position.X - position.X, 0, root.Position.Z - position.Z)
+    if offset.Magnitude < 0.1 then offset = Vector3.new(1, 0, 0) else offset = offset.Unit end
+    local stand = position + offset * Config.PrehistoricVentDistance + Vector3.new(0, 4, 0)
+    if seaEngineDistance(root.Position, stand) > 5 then
+        Core:MoveTo(stand, job, "Approach Prehistoric vent", 4)
+        return true
+    end
+    local tool, category = seaEngineGetWeaponForTarget(target)
+    if not tool or not seaEngineEquipWeapon(tool) then
+        SeaEventRuntime.CurrentSubstate = "Vent active; waiting for selected weapon"
+        return false
+    end
+    local configured = Config.SeaEventEngineSkillKeys[category] or {}
+    local enabled = Config.SeaEventEngineSkillKeyEnabled[category] or {}
+    local keys = {}
+    for _, key in ipairs(configured) do
+        if Config.PrehistoricVentKeys[key] ~= false and enabled[key] ~= false then
+            table.insert(keys, key)
+        end
+    end
+    local key
+    if #keys > 0 then
+        state.KeyCursor = (state.KeyCursor or 0) % #keys + 1
+        key = keys[state.KeyCursor]
+    end
+    state.LastAttempt = now
+    state.Attempts = (state.Attempts or 0) + 1
+    local camera = Workspace.CurrentCamera
+    local originalCamera
+    if camera then
+        originalCamera = camera.CFrame
+        pcall(function() camera.CFrame = CFrame.lookAt(camera.CFrame.Position, position) end)
+        RunService.Heartbeat:Wait()
+    end
+    local fired = false
+    local gunM1 = Config.PrehistoricVentM1Fallback
+        and (tool.Name == "Skull Guitar" or tool.Name == "Bazooka" or tool.Name == "Cannon")
+    if gunM1 then
+        if tool.Name == "Skull Guitar" then
+            local remote = tool:FindFirstChild("RemoteEvent")
+            if remote and remote:IsA("RemoteEvent") then
+                fired = pcall(function() remote:FireServer("TAP", position) end)
+            end
+        end
+        if not fired then fired = pcall(function() tool:Activate() end) end
+    end
+    if not fired and key then fired = Core:ActivateSeaEventSkill(key) end
+    task.wait(0.65)
+    if camera and originalCamera and Workspace.CurrentCamera == camera then
+        pcall(function() camera.CFrame = originalCamera end)
+    end
+    local stillActive = expeditionPrehistoricVentIsActive(vent)
+    state.LastKey = key or (gunM1 and (tool.Name .. " M1") or "None")
+    state.LastResult = stillActive and (fired and "Cast sent; vent still active" or "No cast sent")
+        or "Vent closed"
+    if not stillActive then
+        state.Closed = true
+        Expedition.Counters.VentsClosed = (Expedition.Counters.VentsClosed or 0) + 1
+        expeditionRecord("Prehistoric Vent", vent.Name, "Closed by " .. tostring(state.LastKey))
+        expeditionNotify("VentClosed_" .. vent.Name, "Prehistoric Volcano", "Vent closed: " .. vent.Name, 8)
+        Expedition.LastPrehistoricScan = 0
+        expeditionScanPrehistoricEvent()
+        return true
+    end
+    expeditionRecord("Prehistoric Vent Attempt", vent.Name,
+        tostring(state.LastKey) .. " / " .. tostring(state.LastResult))
+    return fired
 end
 
 local function seaEngineCheckTerrorThreats()
@@ -11385,6 +11541,11 @@ local function seaEngineRunAutomation(job)
                 return
             end
         end
+        if target.Kind == "Volcano Vent" then
+            seaEngineSetState("Attacking Target", "Closing Prehistoric vent: " .. target.Model.Name)
+            seaEngineRunPrehistoricVent(target, job)
+            return
+        end
         if target.Distance > Config.SeaEventEngineTargetRadius then
             seaEngineSetState("Sailing to Zone", "Target outside combat radius")
             seaEngineNavigateZone(boatStatus, target, job)
@@ -11401,6 +11562,11 @@ local function seaEngineRunAutomation(job)
         return
     end
     seaEngineClearCurrentTarget("No sea events in scan range")
+    if Expedition.Prehistoric.Active and (Config.PrehistoricAutoCloseVents or Config.PrehistoricAutoGolemCombat) then
+        seaEngineStopBoat(boatStatus.Model)
+        seaEngineSetState("Waiting for Event", "Prehistoric event active; waiting for the next objective")
+        return
+    end
     if Config.SeaEventEngineCircleWhenIdle then
         seaEngineSetState("Waiting for Event", "Patrolling " .. Config.SeaEventEngineZone)
         seaEngineCircleZone(boatStatus, job)
@@ -13049,6 +13215,28 @@ local function expeditionBuildPrehistoricUI()
         Default = 12,
         Suffix = " studs",
         Callback = function(value) Config.PrehistoricPromptDistance = value end
+    })
+    section:AddToggle("Expedition Prehistoric VentCombat", {
+        Title = "Auto close volcano vents",
+        Description = "Moves to live vents, aims the selected weapon and cycles configured skills or supported gun M1 until the vent closes.",
+        Icon = "flame",
+        Default = false,
+        Callback = function(value) Config.PrehistoricAutoCloseVents = value end
+    })
+    section:AddDropdown("Expedition Prehistoric VentWeapon", {
+        Title = "Vent weapon category",
+        Description = "Weapon category used for vent skills. Skull Guitar, Bazooka and Cannon can also use M1.",
+        Icon = "crosshair",
+        Values = {"Gun", "Blox Fruit", "Sword", "Melee"},
+        Default = "Gun",
+        Callback = function(value) Config.PrehistoricVentWeaponCategory = value end
+    })
+    section:AddToggle("Expedition Prehistoric VentM1", {
+        Title = "Gun M1 fallback",
+        Description = "Uses supported gun M1 when vent skills are unavailable.",
+        Icon = "target",
+        Default = true,
+        Callback = function(value) Config.PrehistoricVentM1Fallback = value end
     })
     section:AddToggle("Expedition Prehistoric GolemCombat", {
         Title = "Auto combat Lava Golems",
