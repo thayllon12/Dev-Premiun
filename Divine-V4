@@ -3120,3 +3120,103 @@ task.spawn(function()
         end
     end
 end)
+
+-- DIVINE VISUAL SKIN: pastel neon refresh (visual-only)
+task.defer(function()
+    local deadline = os.clock() + 15
+    while (os.clock() < deadline and (not g.MenuFrame or not g.ConfigFrame or not g.mainButton)) do
+        task.wait(0.1)
+    end
+    if not g.MenuFrame or not g.ConfigFrame or not g.mainButton then return end
+
+    local palette = {
+        bg = Color3.fromRGB(28, 18, 38),
+        panel = Color3.fromRGB(48, 31, 61),
+        button = Color3.fromRGB(65, 43, 79),
+        pink = Color3.fromRGB(255, 174, 224),
+        cyan = Color3.fromRGB(119, 226, 255),
+        white = Color3.fromRGB(255, 242, 251),
+        muted = Color3.fromRGB(205, 185, 216)
+    }
+
+    local function stylePanel(frame)
+        frame.BackgroundColor3 = palette.bg
+        frame.BackgroundTransparency = 0.06
+        frame.BorderSizePixel = 0
+        local corner = frame:FindFirstChildOfClass("UICorner")
+        if corner then corner.CornerRadius = UDim.new(0, 16) end
+        local stroke = frame:FindFirstChildOfClass("UIStroke")
+        if stroke then
+            stroke.Color = palette.cyan
+            stroke.Thickness = 2
+        end
+        for _, item in ipairs(frame:GetDescendants()) do
+            if item:IsA("UIGradient") then
+                item.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, palette.pink),
+                    ColorSequenceKeypoint.new(0.5, palette.cyan),
+                    ColorSequenceKeypoint.new(1, palette.pink)
+                })
+            elseif item:IsA("TextButton") then
+                item.BackgroundColor3 = palette.button
+                item.TextColor3 = palette.white
+                item.Font = Enum.Font.GothamSemibold
+                item.AutoButtonColor = true
+                local c = item:FindFirstChildOfClass("UICorner")
+                if c then c.CornerRadius = UDim.new(0, 10) end
+            elseif item:IsA("TextLabel") then
+                item.TextColor3 = palette.pink
+                item.Font = Enum.Font.GothamSemibold
+            elseif item:IsA("ScrollingFrame") then
+                item.ScrollBarImageColor3 = palette.cyan
+            elseif item:IsA("Frame") and item ~= frame then
+                if item.BackgroundTransparency < 1 then
+                    item.BackgroundColor3 = palette.panel
+                end
+            end
+        end
+    end
+
+    stylePanel(g.MenuFrame)
+    stylePanel(g.ConfigFrame)
+
+    g.mainButton.BackgroundColor3 = palette.panel
+    g.mainButton.ImageColor3 = palette.white
+    local mainCorner = g.mainButton:FindFirstChildOfClass("UICorner")
+    if mainCorner then mainCorner.CornerRadius = UDim.new(0, 12) end
+    local mainStroke = g.mainButton:FindFirstChildOfClass("UIStroke")
+    if mainStroke then
+        mainStroke.Color = palette.cyan
+        mainStroke.Thickness = 2.5
+    end
+    for _, item in ipairs(g.mainButton:GetDescendants()) do
+        if item:IsA("UIGradient") then
+            item.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, palette.pink),
+                ColorSequenceKeypoint.new(0.5, palette.cyan),
+                ColorSequenceKeypoint.new(1, palette.pink)
+            })
+        end
+    end
+
+    local title = g.MenuFrame:FindFirstChild("DivineVisualTitle")
+    if not title then
+        title = Instance.new("TextLabel")
+        title.Name = "DivineVisualTitle"
+        title.Size = UDim2.new(1, -58, 0, 24)
+        title.Position = UDim2.new(0, 12, 0, 3)
+        title.BackgroundTransparency = 1
+        title.Text = "DIVINE HUB  •  V4"
+        title.TextColor3 = palette.pink
+        title.Font = Enum.Font.GothamBold
+        title.TextSize = 15
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.ZIndex = g.MenuFrame.ZIndex + 2
+        title.Parent = g.MenuFrame
+    end
+
+    if g.SelectedLabel then
+        g.SelectedLabel.TextColor3 = palette.cyan
+        g.SelectedLabel.Font = Enum.Font.GothamSemibold
+    end
+end)
