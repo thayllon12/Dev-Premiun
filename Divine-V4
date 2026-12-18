@@ -708,60 +708,28 @@ g.RunService.RenderStepped:Connect(function(dt)
     end
 end)
 
-g.MenuFrame = Instance.new("Frame", g.Gui)
-g.MenuFrame.Size = UDim2.new(0,420,0,305)
-g.MenuFrame.Position = UDim2.new(0.5,-210,0.5,-170)
-g.MenuFrame.BackgroundColor3 = Color3.fromRGB(0,0,0)
-g.MenuFrame.BackgroundTransparency = 0.2
-g.MenuFrame.Visible = false
-g.MenuFrame.Active = true
-g.MenuFrame.Draggable = false
-Instance.new("UICorner", g.MenuFrame).CornerRadius = UDim.new(0,14)
-
-g.menuStroke = Instance.new("UIStroke", g.MenuFrame)
-g.menuStroke.Thickness = 2
-g.menuStroke.Color = Color3.fromRGB(0,255,0)
-
-local strokeGradientMenu = Instance.new("UIGradient")
-strokeGradientMenu.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 0)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 0, 0)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 255, 0))
+local SapaoLib = loadstring(game:HttpGet("https://raw.githubusercontent.com/thayllon12/Dev-Premiun/refs/heads/feature/divine-v4-sapaolib-modular/Sap%C3%A3oLib"))()
+local SapaoWindow = SapaoLib:CreateWindow({
+    Name = "Divine V4",
+    Title = "DIVINE HUB  |  V4",
+    Parent = g.Gui,
+    Size = UDim2.fromOffset(490, 330),
+    Visible = false
 })
-strokeGradientMenu.Parent = g.menuStroke
 
-g.RunService.RenderStepped:Connect(function()
-    if g.MenuFrame and g.MenuFrame.Visible then
-        strokeGradientMenu.Rotation = (strokeGradientMenu.Rotation + 2) % 360
-    end
-end)
+g.SapaoWindow = SapaoWindow
+g.MenuFrame = SapaoWindow.Root
+g.MenuFrame.Draggable = false
 
-g.DragEnabled = false
-g.DragBtn = Instance.new("TextButton", g.MenuFrame)
-g.DragBtn.Size = UDim2.new(0,24,0,24)
-g.DragBtn.Position = UDim2.new(1,-30,0,5)
-g.DragBtn.BackgroundTransparency = 1
-g.DragBtn.Text = "🔓"
-g.DragBtn.TextColor3 = Color3.fromRGB(255,255,255)
-g.DragBtn.Font = Enum.Font.GothamBold
-g.DragBtn.TextSize = 16
-g.DragBtn.ZIndex = g.MenuFrame.ZIndex + 1
-
-g.DragBtn.MouseButton1Click:Connect(function()
-	g.DragEnabled = not g.DragEnabled
-	g.MenuFrame.Draggable = g.DragEnabled
-	if g.DragEnabled then
-		g.DragBtn.Text = "🔓"
-	else
-		g.DragBtn.Text = "🔒"
-	end
-end)
-
-g.mainButton.MouseButton1Click:Connect(function()
-    if not g.ConfigFrame.Visible then
-        g.MenuFrame.Visible = not g.MenuFrame.Visible
-    end
-end)
+g.MainTab = SapaoWindow:CreateTab("Main")
+g.MovementTab = SapaoWindow:CreateTab("Movement")
+g.TargetTab = SapaoWindow:CreateTab("Target")
+g.MiscTab = SapaoWindow:CreateTab("Misc")
+g.ConfigTab = SapaoWindow:CreateTab("Config", nil, true)
+g.ConfigFrame = g.ConfigTab.Page
+g.ConfigScroll = g.ConfigTab.Content
+g.ConfigFrame.Visible = false
+g.ConfigScroll.CanvasSize = UDim2.new(0, 0, 0, 420)
 
 g.uiClickSound = Instance.new("Sound")
 g.uiClickSound.SoundId = "rbxassetid://535716488"
@@ -769,29 +737,32 @@ g.uiClickSound.Volume = 1
 g.uiClickSound.Parent = g.SoundService
 
 g.AddBtn = function(parent, text, pos)
-	local b = Instance.new("TextButton", parent)
-	b.Size = UDim2.new(0,120,0,45)
-	b.Position = pos
-	b.BackgroundColor3 = Color3.fromRGB(0,0,0)
-	b.Text = text
-	b.TextColor3 = Color3.fromRGB(1, 255, 1)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 15
-	b.AutoButtonColor = true
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0,10)
-	b.MouseButton1Click:Connect(function() pcall(function() g.uiClickSound:Play() end) end)
-	return b
+    local tab = g.MainTab
+    if text == "Tween OFF" or text == "Kill OFF" then
+        tab = g.MovementTab
+    elseif text == "Selecionar" or text == "Remover Alvo" then
+        tab = g.TargetTab
+    elseif text == "Rejoin / Fix 🛠️" or text == "Misc" or text == "To Island 🏝️" then
+        tab = g.MiscTab
+    end
+    local button = SapaoWindow:CreateButton(tab, text, function()
+        pcall(function() g.uiClickSound:Play() end)
+    end)
+    return button
 end
 
-g.TweenBtn = g.AddBtn(g.MenuFrame,"Tween OFF",UDim2.new(0,15,0,30))
-g.KillBtn = g.AddBtn(g.MenuFrame,"Kill OFF",UDim2.new(0,15,0,90))
-g.SelectBtn = g.AddBtn(g.MenuFrame,"Selecionar",UDim2.new(0,15,0,150))
-g.ConfigBtn = g.AddBtn(g.MenuFrame,"Config",UDim2.new(0,15,0,210))
-
-g.SilentBtn = g.AddBtn(g.MenuFrame,"Aim Bot OFF",UDim2.new(0,150,0,30))
-g.AuraBtn = g.AddBtn(g.MenuFrame,"Aura🍌 OFF",UDim2.new(0,150,0,90))
-g.RemoveBtn = g.AddBtn(g.MenuFrame,"Remover Alvo",UDim2.new(0,150,0,150))
-g.FixLagBtn = g.AddBtn(g.MenuFrame,"Rejoin / Fix 🛠️",UDim2.new(0,150,0,210))
+g.TweenBtn = g.AddBtn(g.MenuFrame, "Tween OFF")
+g.KillBtn = g.AddBtn(g.MenuFrame, "Kill OFF")
+g.SelectBtn = g.AddBtn(g.MenuFrame, "Selecionar")
+g.ConfigBtn = g.AddBtn(g.MenuFrame, "Config")
+g.SilentBtn = g.AddBtn(g.MenuFrame, "Aim Bot OFF")
+g.AuraBtn = g.AddBtn(g.MenuFrame, "Aura🍌 OFF")
+g.RemoveBtn = g.AddBtn(g.MenuFrame, "Remover Alvo")
+g.FixLagBtn = g.AddBtn(g.MenuFrame, "Rejoin / Fix 🛠️")
+g.MiscBtn = g.AddBtn(g.MenuFrame, "Misc")
+g.FastBtn = g.AddBtn(g.MenuFrame, "Fast Attack OFF")
+g.IslandBtn = g.AddBtn(g.MenuFrame, "To Island 🏝️")
+g.AutoBountyBtn = g.AddBtn(g.MenuFrame, "Auto Bounty OFF")
 
 g.FixLagBtn.MouseButton1Click:Connect(function()
     g.ClearMoversAndStop()
@@ -801,91 +772,75 @@ g.FixLagBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
-g.MiscBtn = g.AddBtn(g.MenuFrame,"Misc",UDim2.new(0,285,0,30))
-g.FastBtn = g.AddBtn(g.MenuFrame,"Fast Attack OFF",UDim2.new(0,285,0,90))
-g.IslandBtn = g.AddBtn(g.MenuFrame,"To Island 🏝️",UDim2.new(0,285,0,150))
-g.AutoBountyBtn = g.AddBtn(g.MenuFrame,"Auto Bounty OFF",UDim2.new(0,285,0,210))
-
-g.ConfigFrame = Instance.new("Frame", g.Gui)
-g.ConfigFrame.Size = UDim2.new(0,420,0,305)
-g.ConfigFrame.Position = UDim2.new(0.5,-210,0.5,-170)
-g.ConfigFrame.BackgroundColor3 = Color3.fromRGB(0,0,0)
-g.ConfigFrame.BackgroundTransparency = 0.2
-g.ConfigFrame.Visible = false
-g.ConfigFrame.Active = true
-g.ConfigFrame.Draggable = true
-Instance.new("UICorner", g.ConfigFrame).CornerRadius = UDim.new(0,14)
-
-g.configStroke = Instance.new("UIStroke", g.ConfigFrame)
-g.configStroke.Thickness = 2
-g.configStroke.Color = Color3.fromRGB(0,255,0)
-
-local strokeGradientConfig = Instance.new("UIGradient")
-strokeGradientConfig.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 255, 0)),
-    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(0, 0, 0)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(0, 255, 0))
-})
-strokeGradientConfig.Parent = g.configStroke
-
-g.RunService.RenderStepped:Connect(function()
-    if g.ConfigFrame and g.ConfigFrame.Visible then
-        strokeGradientConfig.Rotation = (strokeGradientConfig.Rotation + 2) % 360
-    end
+g.DragEnabled = false
+g.DragBtn = Instance.new("TextButton")
+g.DragBtn.Name = "DragButton"
+g.DragBtn.Size = UDim2.fromOffset(24, 24)
+g.DragBtn.Position = UDim2.new(1, -31, 0, 8)
+g.DragBtn.BackgroundTransparency = 1
+g.DragBtn.Text = "LOCK"
+g.DragBtn.TextColor3 = SapaoWindow.Colors.White
+g.DragBtn.Font = Enum.Font.GothamBold
+g.DragBtn.TextSize = 8
+g.DragBtn.Parent = SapaoWindow.Header
+g.DragBtn.Activated:Connect(function()
+    g.DragEnabled = not g.DragEnabled
+    g.MenuFrame.Draggable = g.DragEnabled
+    g.DragBtn.Text = g.DragEnabled and "DRAG" or "LOCK"
 end)
-
-g.ConfigScroll = Instance.new("ScrollingFrame", g.ConfigFrame)
-g.ConfigScroll.Size = UDim2.new(1, -20, 1, -50)
-g.ConfigScroll.Position = UDim2.new(0, 10, 0, 40)
-g.ConfigScroll.BackgroundTransparency = 1
-g.ConfigScroll.BorderSizePixel = 0
-g.ConfigScroll.ScrollBarThickness = 6
-g.ConfigScroll.ScrollBarImageColor3 = Color3.fromRGB(0,255,0)
-g.ConfigScroll.CanvasSize = UDim2.new(0, 0, 0, 380)
 
 g.DragConfigEnabled = true
-g.ConfigDragBtn = Instance.new("TextButton", g.ConfigFrame)
-g.ConfigDragBtn.Size = UDim2.new(0,24,0,24)
-g.ConfigDragBtn.Position = UDim2.new(1,-30,0,5)
-g.ConfigDragBtn.BackgroundTransparency = 1
-g.ConfigDragBtn.Text = "🔓"
-g.ConfigDragBtn.TextColor3 = Color3.fromRGB(255,255,255)
+g.ConfigDragBtn = Instance.new("TextButton")
+g.ConfigDragBtn.Name = "ConfigDragButton"
+g.ConfigDragBtn.Size = UDim2.fromOffset(42, 22)
+g.ConfigDragBtn.Position = UDim2.new(1, -52, 0, 5)
+g.ConfigDragBtn.BackgroundColor3 = SapaoWindow.Colors.DarkGray
+g.ConfigDragBtn.Text = "LOCK"
+g.ConfigDragBtn.TextColor3 = SapaoWindow.Colors.White
 g.ConfigDragBtn.Font = Enum.Font.GothamBold
-g.ConfigDragBtn.TextSize = 16
-g.ConfigDragBtn.ZIndex = g.ConfigFrame.ZIndex + 1
-
-g.ConfigDragBtn.MouseButton1Click:Connect(function()
+g.ConfigDragBtn.TextSize = 8
+g.ConfigDragBtn.Parent = g.ConfigFrame
+cornerConfig = Instance.new("UICorner")
+cornerConfig.CornerRadius = UDim.new(0, 5)
+cornerConfig.Parent = g.ConfigDragBtn
+g.ConfigDragBtn.Activated:Connect(function()
     g.DragConfigEnabled = not g.DragConfigEnabled
-    g.ConfigFrame.Draggable = g.DragConfigEnabled
-    if g.DragConfigEnabled then
-        g.ConfigDragBtn.Text = "🔓"
-    else
-        g.ConfigDragBtn.Text = "🔒"
-    end
+    g.MenuFrame.Draggable = g.DragConfigEnabled
+    g.ConfigDragBtn.Text = g.DragConfigEnabled and "DRAG" or "LOCK"
 end)
 
-g.ConfigCloseBtn = Instance.new("TextButton", g.ConfigFrame)
-g.ConfigCloseBtn.Size = UDim2.new(0,30,0,30)
-g.ConfigCloseBtn.Position = UDim2.new(0,10,0,5)
-g.ConfigCloseBtn.Text = "X"
-g.ConfigCloseBtn.TextColor3 = Color3.new(1,0,0)
-g.ConfigCloseBtn.BackgroundColor3 = Color3.fromRGB(20,20,20)
-g.ConfigCloseBtn.Font = Enum.Font.SourceSansBold
-g.ConfigCloseBtn.TextSize = 18
-Instance.new("UICorner", g.ConfigCloseBtn).CornerRadius = UDim.new(0,5)
-
+g.ConfigCloseBtn = Instance.new("TextButton")
+g.ConfigCloseBtn.Name = "ConfigBackButton"
+g.ConfigCloseBtn.Size = UDim2.fromOffset(42, 22)
+g.ConfigCloseBtn.Position = UDim2.fromOffset(7, 5)
+g.ConfigCloseBtn.BackgroundColor3 = SapaoWindow.Colors.DarkGray
+g.ConfigCloseBtn.Text = "BACK"
+g.ConfigCloseBtn.TextColor3 = SapaoWindow.Colors.White
+g.ConfigCloseBtn.Font = Enum.Font.GothamBold
+g.ConfigCloseBtn.TextSize = 8
+g.ConfigCloseBtn.Parent = g.ConfigFrame
+local configCloseCorner = Instance.new("UICorner")
+configCloseCorner.CornerRadius = UDim.new(0, 5)
+configCloseCorner.Parent = g.ConfigCloseBtn
 g.ConfigCloseBtn.MouseButton1Click:Connect(function()
-	pcall(function() g.uiClickSound:Play() end)
-	g.ConfigFrame.Visible = false
-    g.MenuFrame.Visible = true
+    pcall(function() g.uiClickSound:Play() end)
+    SapaoWindow:SelectTab("Main")
 end)
 
 g.ConfigBtn.MouseButton1Click:Connect(function()
-    g.ConfigFrame.Visible = not g.ConfigFrame.Visible
+    pcall(function() g.uiClickSound:Play() end)
     if g.ConfigFrame.Visible then
-        g.MenuFrame.Visible = false
+        SapaoWindow:SelectTab("Main")
+    else
+        SapaoWindow:SelectTab("Config")
     end
 end)
+
+g.mainButton.MouseButton1Click:Connect(function()
+    g.MenuFrame.Visible = not g.MenuFrame.Visible
+end)
+
+SapaoWindow:SelectTab("Main")
 
 g.criarBotaoModo = function(parent, texto, pos, callback)
 	local b = Instance.new("TextButton", parent)
@@ -1029,12 +984,12 @@ g.criarBotaoModo(g.KillModoFrame,"Orbita",UDim2.new(0,0,0,0),function() g.ORBIT_
 g.criarBotaoModo(g.KillModoFrame,"Wazure",UDim2.new(0,130,0,0),function() g.ORBIT_MODE_KILL = 2 end)
 g.criarBotaoModo(g.KillModoFrame,"Estrela",UDim2.new(0,260,0,0),function() g.ORBIT_MODE_KILL = 3 end)
 
-g.SelectedLabel = Instance.new("TextLabel", g.MenuFrame)
-g.SelectedLabel.Size = UDim2.new(1,0,0,30)
-g.SelectedLabel.Position = UDim2.new(0,0,0,250)
+g.SelectedLabel = Instance.new("TextLabel", g.MainTab.Content)
+g.SelectedLabel.Size = UDim2.new(1,-5,0,25)
+g.SelectedLabel.LayoutOrder = 1000
 g.SelectedLabel.BackgroundTransparency = 1
 g.SelectedLabel.Text = "Alvo: Nenhum"
-g.SelectedLabel.TextColor3 = Color3.fromRGB(1, 255, 1)
+g.SelectedLabel.TextColor3 = SapaoWindow.Colors.Green
 g.SelectedLabel.Font = Enum.Font.GothamBold
 g.SelectedLabel.TextSize = 16
 
