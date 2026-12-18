@@ -557,10 +557,11 @@ function Core:ScanSeaEvents(origin)
         local isBeast = folderName == "SeaBeasts"
         local kind = self:SeaEventKind(model, isBeast)
         if not kind then return end
-        if kind ~= "Leviathan" and not self.SeaEvent.Selected[kind] then return end
+        if not self:IsSeaEventSelected(kind) then return end
         local root = self:GetSeaEventRoot(model)
         if not root then return end
         local health = self:GetSeaEventHealth(model)
+        if kind == "Ship" and health == nil then return end
         if health ~= nil and health <= 0 then return end
         local distance = (root.Position - origin).Magnitude
         local limit = kind == "Threat" and self.SeaEvent.ThreatDistance or self.SeaEvent.MaxScanDistance
@@ -577,8 +578,7 @@ function Core:ScanSeaEvents(origin)
         if not current or distance < current.Distance then
             buckets[kind] = entry
         end
-        if not self.SeaEvent.Seen[model] then
-            self.SeaEvent.Seen[model] = true
+        if self:RecordSeaEvent(model) then
             self:Log(("[SeaEvent] Detected %s at %.0f studs"):format(model.Name, distance))
         end
     end
@@ -595,6 +595,8 @@ function Core:ScanSeaEvents(origin)
             consider(model, "SeaBeasts")
         end
     end
+    self:WatchSeaBeastAnimations()
+    self:GetSeaEventDodgeState()
 
     local threat
     for _, name in ipairs({"Enemies", "SeaBeasts"}) do
@@ -634,6 +636,144 @@ end
 
 function Core:GetSeaZonePosition(zoneName)
     return self.SeaEvent.Zones[zoneName or self.SeaEvent.CurrentZone]
+end
+
+
+Core.SeaEvent.BoatRefusalReasons = {
+    [0] = "Not Enough Beli",
+    [3] = "Needs Game Pass",
+    [4] = "Boat Locked"
+}
+Core.SeaEvent.TikiBoatDealerPosition = Vector3.new(-16204.08, 9.09, 479.23)
+Core.SeaEvent.SeaBeastAttacks = {
+    WaterBeam = 1,
+    Angry = 0.7,
+    BiteAttack = 0.7,
+    Submerge = 0.7
+}
+Core.SeaEvent.EndlessSeaPoint = Vector3.new(-118834.52, 0, 999920.06)
+Core.SeaEvent.SkillKeysByWeapon = {
+    Melee = {"Z", "X", "C"},
+    Sword = {"Z", "X"},
+    Gun = {"Z", "X"},
+    ["Blox Fruit"] = {"Z", "X", "C", "V", "F"}
+}
+Core.SeaEvent.SkillWeaponLabels = {
+    {Type = "Melee", English = "Melee"},
+    {Type = "Sword", English = "Sword"},
+    {Type = "Gun", English = "Gun"},
+    {Type = "Blox Fruit", English = "Fruit"}
+}
+Core.SeaEvent.SkillAimRenderName = "NightHubSkillAim"
+Core.SeaEvent.SkillState = {
+    Picked = {
+        Melee = {"Z", "X", "C"},
+        Sword = {"Z", "X"},
+        Gun = {"Z", "X"},
+        ["Blox Fruit"] = {"Z", "X", "C", "V", "F"}
+    },
+    UsedAt = {},
+    HoldSeconds = {},
+    CooldownSeconds = {},
+    ReadyAt = {}
+}
+Core.SeaEvent.TerrorsharkDodgeUntil = 0
+Core.SeaEvent.SeaBeastDodgeTracks = {}
+Core.SeaEvent.DodgePosition = nil
+Core.SeaEvent.Watchers = {}
+Core.SeaEvent.WatchedAt = 0
+
+function Core:RecordSeaEvent(model)
+    if not model then return false end
+    for seen in pairs(self.SeaEvent.Seen) do
+        if not seen.Parent then self.SeaEvent.Seen[seen] = nil end
+    end
+    if self.SeaEvent.Seen[model] then return false end
+    self.SeaEvent.Seen[model] = true
+    return true
+end
+
+function Core:IsSeaEventSelected(kind)
+    return self.SeaEvent.Selected[kind] == true
+end
+
+function Core:IsSeaEventLowHealth()
+    local _, humanoid = self:GetCharacter()
+    return humanoid ~= nil and humanoid.MaxHealth > 0
+        and humanoid.Health < humanoid.MaxHealth * 0.5
+end
+
+function Core:GetSeaEventSkillKeys(weaponType)
+    local keys = self.SeaEvent.SkillKeysByWeapon[weaponType]
+    return keys and table.clone(keys) or {}
+end
+
+function Core:GetSeaThreatNear(position)
+    return self:SeaThreatNear(position)
+end
+
+function Core:GetSeaEventDodgeState()
+    local now = os.clock()
+    for track, expiresAt in pairs(self.SeaEvent.SeaBeastDodgeTracks) do
+        if now >= expiresAt then
+            self.SeaEvent.SeaBeastDodgeTracks[track] = nil
+        end
+    end
+    return next(self.SeaEvent.SeaBeastDodgeTracks) ~= nil
+        or now < self.SeaEvent.TerrorsharkDodgeUntil
+end
+
+function Core:WatchSeaBeastAnimations()
+    local now = os.clock()
+    if now - self.SeaEvent.WatchedAt < 1 then return end
+    self.SeaEvent.WatchedAt = now
+    local folder = Workspace:FindFirstChild("SeaBeasts")
+    for model, connection in pairs(self.SeaEvent.Watchers) do
+        if not model.Parent then
+            pcall(function() connection:Disconnect() end)
+            self.SeaEvent.Watchers[model] = nil
+        end
+    end
+    if not folder then return end
+    for _, model in ipairs(folder:GetChildren()) do
+        if not self.SeaEvent.Watchers[model] then
+            local animator = model:FindFirstChildWhichIsA("Animator", true)
+            if animator then
+                self.SeaEvent.Watchers[model] = animator.AnimationPlayed:Connect(function(track)
+                    if not self:IsSeaEventLowHealth() then return end
+                    local animName = track.Animation and track.Animation.Name or ""
+                    local anims = model:FindFirstChild("Anims")
+                    if anims and track.Animation then
+                        for _, animation in ipairs(anims:GetChildren()) do
+                            if animation:IsA("Animation") and animation.AnimationId == track.Animation.AnimationId then
+                                animName = animation.Name
+                                break
+                            end
+                        end
+                    end
+                    local multiplier = self.SeaEvent.SeaBeastAttacks[animName]
+                    if not multiplier then return end
+                    local _, _, playerRoot = self:GetCharacter()
+                    local beastRoot = model:FindFirstChild("HumanoidRootPart")
+                    if not playerRoot or not beastRoot then return end
+                    local distance = (beastRoot.Position - playerRoot.Position).Magnitude
+                    if distance > 1500 then return end
+                    local target = self.SeaEvent.SeaBeastDodgeTracks
+                    target[track] = now + (track.Length * multiplier) + 0.3
+                    local offset = (playerRoot.Position - beastRoot.Position) * Vector3.new(1, 0, 1)
+                    local side = offset.Magnitude > 1
+                        and Vector3.new(-offset.Z, 0, offset.X).Unit
+                        or Vector3.new(1, 0, 0)
+                    self.SeaEvent.DodgePosition = Vector3.new(
+                        beastRoot.Position.X,
+                        math.max(playerRoot.Position.Y, 60),
+                        beastRoot.Position.Z
+                    ) + side * 220
+                    self:Log(("[SeaEvent] Dodge %s / %s"):format(model.Name, animName))
+                end)
+            end
+        end
+    end
 end
 
 
