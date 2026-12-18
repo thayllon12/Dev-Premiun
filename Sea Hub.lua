@@ -549,6 +549,7 @@ function Core:SeaThreatNear(position)
             return true, frozenHeart, "FrozenHeart"
         end
     end
+    if self:WasLeviathanRecentlySeen() then return true, nil, "Recent Leviathan" end
     return false
 end
 
@@ -608,6 +609,7 @@ function Core:ScanSeaEvents(origin)
                 if root then
                     local kind = self:SeaEventKind(model, name == "SeaBeasts")
                     if kind and (root.Position - origin).Magnitude <= self.SeaEvent.ThreatDistance then
+                        if kind == "Leviathan" then self:MarkLeviathanSeen() end
                         threat = {Model = model, Root = root, Kind = "Threat", ThreatKind = kind,
                             Health = self:GetSeaEventHealth(model), Distance = (root.Position - origin).Magnitude,
                             Folder = name}
@@ -778,6 +780,81 @@ function Core:WatchSeaBeastAnimations()
 end
 
 
+Core.SeaEvent.LeviathanSeenAt = 0
+Core.SeaEvent.TerrorsharkWarningNames = {
+    SharkSplash = true,
+    ChargeUp = true
+}
+
+function Core:FindNearestSeaMob(position, radius, requiredName)
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local nearest, nearestDistance
+    for _, model in ipairs(enemies:GetChildren()) do
+        if model:IsA("Model") and (not requiredName or model.Name == requiredName) then
+            local root = self:GetSeaEventRoot(model)
+            if root then
+                local distance = (root.Position - position).Magnitude
+                if distance <= radius and (not nearestDistance or distance < nearestDistance) then
+                    nearest = model
+                    nearestDistance = distance
+                end
+            end
+        end
+    end
+    return nearest, nearestDistance
+end
+
+function Core:HandleTerrorsharkWarning(object)
+    if not object or not object:IsA("BasePart") then return false end
+    if not self.SeaEvent.TerrorsharkWarningNames[object.Name] then return false end
+    local terrorshark = self:FindNearestSeaMob(object.Position, 20, "Terrorshark")
+    if not terrorshark or not self:IsSeaEventLowHealth() then return false end
+    local duration = object.Name == "ChargeUp" and 2 or 1
+    self.SeaEvent.TerrorsharkDodgeUntil = math.max(
+        self.SeaEvent.TerrorsharkDodgeUntil,
+        os.clock() + duration
+    )
+    self:Log("[SeaEvent] Terrorshark warning: " .. object.Name)
+    return true
+end
+
+function Core:StartTerrorsharkWarningMonitor()
+    if self.SeaEvent.WarningConnection then
+        self.SeaEvent.WarningConnection:Disconnect()
+    end
+    self.SeaEvent.WarningConnection = Workspace.DescendantAdded:Connect(function(object)
+        self:HandleTerrorsharkWarning(object)
+    end)
+    table.insert(self.Connections, self.SeaEvent.WarningConnection)
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        if self.SeaEvent.TerrorsharkWarningNames[object.Name] then
+            self:HandleTerrorsharkWarning(object)
+        end
+    end
+end
+
+function Core:GetSeaEventDodgePosition()
+    if not self:GetSeaEventDodgeState() then
+        self.SeaEvent.DodgePosition = nil
+        return nil
+    end
+    return self.SeaEvent.DodgePosition
+end
+
+function Core:GetSeaEventBoatRefusal(status)
+    return self.SeaEvent.BoatRefusalReasons[tonumber(status)]
+end
+
+function Core:MarkLeviathanSeen()
+    self.SeaEvent.LeviathanSeenAt = os.clock()
+end
+
+function Core:WasLeviathanRecentlySeen()
+    return os.clock() - self.SeaEvent.LeviathanSeenAt < 30
+end
+
+
 Core.Heartbeat = RunService.Heartbeat:Connect(function()
     if Core.Alive then Core:_heartbeat() end
 end)
@@ -799,6 +876,7 @@ local function loadGodLib()
 end
 
 local GodLib = loadGodLib()
+Core:StartTerrorsharkWarningMonitor()
 Core.NotifyCallback = function(title, message)
     if GodLib.NotifyInfo then GodLib:NotifyInfo(title, message) end
 end
