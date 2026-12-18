@@ -1,14 +1,13 @@
- _SEA_HUB_FALLBACK = _G
- _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _SEA_HUB_FALLBACK
- _SEA_HUB_ENV = setmetatable({}, {__index = function(_, key)
+local _SEA_HUB_FALLBACK = _G
+local _SEA_HUB_BACKING = (type(getgenv) == "function" and getgenv()) or _SEA_HUB_FALLBACK
+local _SEA_HUB_ENV = setmetatable({}, {__index = function(_, key)
     local value = _SEA_HUB_BACKING[key]
     if value ~= nil then return value end
     return _SEA_HUB_FALLBACK[key]
 end})
-if type(setfenv) ~= "function" then
-    error("[SeaHub] Este executor não oferece setfenv; não é possível inicializar o ambiente isolado.")
+if type(setfenv) == "function" then
+    setfenv(1, _SEA_HUB_ENV)
 end
-setfenv(1, _SEA_HUB_ENV)
  GODLIB_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/167b7d7bc9bb088657fb10a5e3ff9a10c705119c/GodLib"
  Players = game:GetService("Players")
  RunService = game:GetService("RunService")
@@ -1215,7 +1214,7 @@ SEA_HUB_DEBUG_STAGE = "Criando abas"
 seaHubDebug("Abas criadas.")
 
  function validateGodLibAPI()
-    local requiredLibraryMethods = {"NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
+    local requiredLibraryMethods = {"CreateWindow", "Notify", "NotifyInfo", "NotifySuccess", "GetVersion", "Unload"}
     for _, methodName in ipairs(requiredLibraryMethods) do
         assert(type(GodLib[methodName]) == "function", "GodLib incompatível: método " .. methodName .. " ausente")
     end
