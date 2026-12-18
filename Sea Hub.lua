@@ -3371,6 +3371,7 @@ local Expedition = {
     Materials = {},
     LastMaterialQuery = 0,
     LastMaterialError = nil,
+    LastSegmentPick = 0,
     LastAction = "Idle",
     LastError = nil,
     Counters = {
@@ -3421,6 +3422,8 @@ Config.ExpeditionMarkerDistance = 6000
 Config.ExpeditionMaxActionsPerMinute = 18
 Config.ExpeditionRequireThirdSea = true
 Config.ExpeditionDebug = false
+Config.LeviathanSegmentAssist = false
+Config.LeviathanSegmentPickInterval = 2
 
 local function expeditionNow()
     return os.clock()
@@ -3807,6 +3810,8 @@ local function expeditionStartMove(name, targetGetter, height, onArrival)
             end
             task.wait(0.2)
         end
+    end, function()
+        Expedition.Jobs[name] = nil
     end)
     Expedition.Jobs[name] = true
     return true
@@ -3925,7 +3930,7 @@ local function expeditionFindAllEmbers()
     end
     local template = expeditionGetEmberTemplate()
     local templatePart = expeditionGetEmberPart(template)
-    if templatePart and not seen[templatePart] then
+    if attached and templatePart and not seen[templatePart] then
         seen[templatePart] = true
         table.insert(result, templatePart)
     end
@@ -4363,6 +4368,27 @@ local function expeditionLockLeviathan()
     return true
 end
 
+local function expeditionRunLeviathanSegmentAssist()
+    if not Config.LeviathanSegmentAssist then return false end
+    local now = expeditionNow()
+    if now - Expedition.LastSegmentPick < Config.LeviathanSegmentPickInterval then return false end
+    Expedition.LastSegmentPick = now
+    local segment = expeditionGetLeviathanPriorityPart()
+    if not segment or not segment.Model or not expeditionIsAlive(segment.Model) then return false end
+    local target = {
+        Model = segment.Model,
+        Kind = "Leviathan",
+        Root = segment.Root,
+        Position = segment.Root.Position,
+        Distance = expeditionDistance(segment.Root.Position, expeditionPlayerPosition()),
+        Health = segment.Health
+    }
+    State.Target = target
+    intelLockTarget(target, "leviathan-segment-assist")
+    expeditionRecord("Leviathan Segment", segment.Name, "Selected active health-enabled segment")
+    return true
+end
+
 local function expeditionGetFrozenReport()
     local frozen = expeditionGetIslandRecord("frozen")
     local gate = expeditionFindFrozenGate()
@@ -4491,6 +4517,7 @@ local function expeditionRunFrozen()
     if not expeditionAllowedForSea() then return end
     if Config.FrozenAutoApproach then expeditionFrozenApproach() end
     if Config.FrozenAutoOpenGate then expeditionOpenFrozenGate() end
+    expeditionRunLeviathanSegmentAssist()
 end
 
 local function expeditionRunKitsune()
@@ -4590,6 +4617,23 @@ local function expeditionBuildFrozenUI()
         Icon = "user-search",
         ButtonTitle = "Request",
         Callback = expeditionBuySpy
+    })
+    section:AddToggle("Expedition Leviathan Segment Assist", {
+        Title = "Prioritize active Leviathan segment",
+        Description = "Selects the nearest segment reporting HealthEnabled=true; it does not force damage on inactive parts.",
+        Icon = "crosshair",
+        Default = false,
+        Callback = function(value) Config.LeviathanSegmentAssist = value end
+    })
+    section:AddSlider("Expedition Leviathan Segment Interval", {
+        Title = "Segment selection interval",
+        Description = "Delay between segment target refreshes.",
+        Icon = "timer",
+        Min = 1,
+        Max = 10,
+        Default = 2,
+        Suffix = " s",
+        Callback = function(value) Config.LeviathanSegmentPickInterval = value end
     })
     section:AddButton("Expedition Leviathan Lock", {
         Title = "Lock Leviathan target",
