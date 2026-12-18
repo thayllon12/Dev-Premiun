@@ -845,7 +845,9 @@ g.ConfigBtn.MouseButton1Click:Connect(function()
 end)
 
 g.mainButton.MouseButton1Click:Connect(function()
-    g.MenuFrame.Visible = not g.MenuFrame.Visible
+    if not g.ConfigFrame.Visible then
+        g.MenuFrame.Visible = not g.MenuFrame.Visible
+    end
 end)
 
 SapaoWindow:SelectTab("Main")
