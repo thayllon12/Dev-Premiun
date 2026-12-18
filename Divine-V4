@@ -736,6 +736,8 @@ SapaoWindow:CreateSection(g.MiscTab, "MISCELLANEOUS")
 g.ConfigFrame = g.ConfigTab.Page
 g.ConfigScroll = g.ConfigTab.Content
 g.ConfigFrame.Visible = false
+g.ConfigScroll.Position = UDim2.fromOffset(0, 32)
+g.ConfigScroll.Size = UDim2.new(1, 0, 1, -32)
 g.ConfigScroll.CanvasSize = UDim2.new(0, 0, 0, 420)
 
 g.uiClickSound = Instance.new("Sound")
@@ -783,7 +785,7 @@ g.DragEnabled = false
 g.DragBtn = Instance.new("TextButton")
 g.DragBtn.Name = "DragButton"
 g.DragBtn.Size = UDim2.fromOffset(24, 24)
-g.DragBtn.Position = UDim2.new(1, -31, 0, 8)
+g.DragBtn.Position = UDim2.new(1, -62, 0, 8)
 g.DragBtn.BackgroundTransparency = 1
 g.DragBtn.Text = "LOCK"
 g.DragBtn.TextColor3 = SapaoWindow.Colors.White
