@@ -908,7 +908,7 @@ end
 local guiParent = getHiddenParent()
 
 -- ========== ÍCONES INTERNOS (só os que a lib usa) ==========
-local LOGO = "rbxassetid://95488570464344"
+local LOGO = "rbxassetid://166133641"
 
 local INTERNAL_ICONS = {
 	["sun"] = "rbxassetid://166133641",
@@ -2852,7 +2852,7 @@ function SnowLib:CreateWindow(config)
 		TextColor3 = CREAM,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		RichText = true,
-		Text = ('<font color="#F4FBFF">%s</font> <font color="#FFFFFF">%s</font>'):format(config.Title or "Snow", config.SubTitle or "Lib"),
+		Text = ('<font color="#FFFFFF">%s</font> <font color="#FFFFFF">%s</font>'):format(config.Title or "Snow", config.SubTitle or "Lib"),
 		Parent = titleBar,
 	})
 
