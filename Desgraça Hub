@@ -11,7 +11,7 @@ local Player = Players.LocalPlayer
 local Window = SnowLib:CreateWindow({
     Title = "DESGRACA HUB",
     SubTitle = "Blox Fruits | Snow Edition",
-    Size = UDim2.fromOffset(600, 400),
+    Size = UDim2.fromOffset(500, 380),
     ShowToggle = true
 })
 
@@ -75,7 +75,7 @@ StartedAt = os.clock()
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
-        or State.AutoCandy
+        or State.AutoCandy or State.AutoChimney
 end
 
 local function ReleaseFlight()
@@ -1308,7 +1308,12 @@ Details = {
     ActionDelay = {"settings", "Intervalo entre as ações do farm."},
     AutoV3 = {"user", "Ativa a habilidade da raça V3."},
     AutoCandy = {"gift", "Bate nas caixas, mata os NPCs que nascem e equipa Melee ou Sword."},
-    AutoSanta = {"star", "Invoca o Papai Noel a cada 60s (Summon)."},
+    AutoSantaRestock = {"package", "Papai Noel: troca meias (Restock) a cada 60s."},
+    AutoTreeElf = {"tree", "Tree Elf: invoca (Summon) a cada 60s."},
+    AutoSleigh = {"navigation", "Trenó: faz a viagem completa (Call, Bergs, Pickup, Depart, Landing, Done) a cada 2 min."},
+    AutoChimney = {"home", "Chaminé: pula na mais perto, entra na sala e na casa a cada 60s."},
+    AutoKrampusExpress = {"train", "Krampus Express: Begin a cada 2min. Gasta meias/ornamentos. Experimental."},
+    AutoKrampusGate = {"door-open", "Krampus Gate: Enter a cada 60s. Experimental."},
     AutoXmasRoll = {"star", "Gira a roleta de Natal (Winter26Gacha). Gasta moeda!"},
     AutoV4 = {"charge", "Transforma na V4 com a barra cheia."},
     StopAll = {"x-circle", "Desliga todas as automações."},
@@ -1460,7 +1465,9 @@ function UpdateStatus()
     XmasCard({
         "Caixas quebradas: " .. Color("70E2DA", CandyBroken) .. "   Roletas: " .. Color("FFD36E", XmasRolls),
         "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
-        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog)
+        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog),
+        "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   Último: " .. Color("8296AA", ElfLog),
+        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum")
     })
     LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
 end
@@ -1555,7 +1562,14 @@ LastSanta = 0
 SantaLog = "Desligado"
 local XMas = Window:AddTab({Title = "XMas", Icon = "gift"})
 XMas:AddSection("Natal")
-Toggle(XMas, "AutoSanta", "Auto Summon Santa", "AutoSanta")
+Toggle(XMas, "AutoSantaRestock", "Auto Restock Papai Noel", "AutoSantaRestock")
+Toggle(XMas, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf")
+Toggle(XMas, "AutoSleigh", "Auto Trenó", "AutoSleigh")
+Toggle(XMas, "AutoChimney", "Auto Chaminé", "AutoChimney")
+State.AutoChimney = false
+State.AutoChimneyOld = false
+Toggle(XMas, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress")
+Toggle(XMas, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate")
 Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
 Toggle(XMas, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll")
 XMas:AddDropdown("XmasDelay", {
@@ -1680,29 +1694,663 @@ task.spawn(function()
     end
 end)
 
--- Status do Papai Noel e invocação (ChristmasSanta)
+-- ===== NATAL: trenó e chaminé (formatos capturados com Cobalt) =====
+State.AutoChimney = false
+LastChimney = 0
+ChimneyRoomId = 294   -- sala capturada; troque se a sala mudar
+ChimneyHouseId = 1298 -- casa capturada
+
+function ServerNow()
+    return workspace:GetServerTimeNow()
+end
+
+-- Viagem completa do trenó: Call, Bergs, Pickup, Depart, Landing, Done
+function SleighRide()
+    local r = Remotes:FindFirstChild("ChristmasSleigh")
+    if not r then return end
+    r:FireServer("Call")
+    task.wait(3)
+    r:FireServer("Bergs",
+        CFrame.new(2124.032470703125, 18.007211685180664, -6925.806640625, 0.92019671201705933, 0, -0.39145636558532715, -0, 1.0000001192092896, -0, 0.39145636558532715, 0, 0.92019671201705933),
+        CFrame.new(2096.7119140625, 18.457210540771484, -6951.5556640625, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
+        Vector3.new(15.520000457763672, 60, 169.55999755859375))
+    task.wait(2)
+    r:FireServer("Pickup",
+        CFrame.new(2124.032470703125, 21.892856597900391, -6925.806640625, 0.071317106485366821, -4.157110655711449e-09, -0.99745368957519531, 1.5326395708115115e-09, 1, -4.0581404903150542e-09, 0.99745368957519531, -1.2393222004192239e-09, 0.071317106485366821),
+        CFrame.new(2129.121337890625, 18.457210540771484, -6937.76904296875, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
+        ServerNow())
+    task.wait(2)
+    r:FireServer("Depart")
+    task.wait(8)
+    r:FireServer("Landing",
+        CFrame.new(-1097.0006103515625, 16.120002746582031, -14446, 0.99922573566436768, -0.014074774459004402, 0.036741383373737335, 0.014392057433724403, 0.99986141920089722, -0.0083853807300329208, -0.036618262529373169, 0.0089076720178127289, 0.99928969144821167),
+        ServerNow())
+    task.wait(2)
+    r:FireServer("Done")
+end
+
+-- Chaminé: protocolo real do cliente (ChristmasLocal):
+--   1) FireServer("ChimneyJump", mouth, tempo)  -> pula na boca da chaminé
+--   2) FireServer("ChimneyClimb", tempo)         -> sobe
+--   3) Servidor manda "RoomHouse" (casa) e "RoomScene" "Ring" (sala)
+--      e o cliente responde com "RoomHouse" (casa, true) e "RoomRing" (sala)
+ChimneyEvt = nil
+-- Só considera uma chaminé se você estiver encostado nela (até 25 studs)
+CHIMNEY_RANGE = 25
+ChimneyBusy = false
+ChimneyBusySince = 0
+ChimneyStatus = "Aguardando"
+
+-- Chaminé aberta mais perto, em qualquer lugar (para voar até ela)
+function ChimneyNearestOpen()
+    local root = Root()
+    if not root then return nil end
+    local best, bestDistance = nil, math.huge
+    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
+            local distance = (mouth.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = mouth, distance end
+        end
+    end
+    return best, bestDistance
+end
+
+function ChimneyMouth()
+    local root = Root()
+    if not root then return nil end
+    local best, bestDistance = nil, CHIMNEY_RANGE
+    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
+            local distance = (mouth.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = mouth, distance end
+        end
+    end
+    return best
+end
+
+function ChimneyJumpNow()
+    if not ChimneyEvt then ChimneyStatus = "Remote ChristmasEvent não achado"; return false end
+    local mouth = ChimneyMouth()
+    if not mouth then ChimneyStatus = "Chegue perto de uma chaminé aberta"; return false end
+    ChimneyBusy = true
+    ChimneyStatus = "Pulando"
+    ChimneyBusySince = os.clock()
+    ChimneyStatus = "Pulando"
+    ChimneyEvt:FireServer("ChimneyJump", mouth, ServerNow())
+    task.wait(0.3)
+    ChimneyEvt:FireServer("ChimneyClimb", ServerNow())
+    return true
+end
+
+function ChimneyListen(cmd, a, b, c, d)
+    ChimneyBusySince = os.clock()
+    if cmd == "ChimneyCancel" or (cmd == "RoomScene" and a == "End") then
+        ChimneyBusy = false
+        ChimneyStatus = "Terminou"
+    end
+    if not State.AutoChimneyOld then return end
+    if cmd == "RoomHouse" and typeof(c) == "number" then
+        -- o servidor pediu a casa: responde com o ID dela
+        task.wait(0.5)
+        ChimneyEvt:FireServer("RoomHouse", c, true)
+        XmasLogAdd("Chaminé: casa " .. tostring(c))
+    elseif cmd == "RoomScene" and a == "Ring" then
+        -- o servidor pediu a sala: responde com o primeiro número que recebeu
+        local id = typeof(b) == "number" and b or (typeof(c) == "number" and c) or (typeof(d) == "number" and d) or ChimneyRoomId
+        task.wait(1)
+        ChimneyEvt:FireServer("RoomRing", id)
+        XmasLogAdd("Chaminé: sala " .. tostring(id))
+    end
+end
+
+-- Voa até a chaminé aberta mais perto e pula sem esperar cooldown
+function ChimneyTrip()
+    if ChimneyBusy then return end
+    local mouth, distance = ChimneyNearestOpen()
+    if not mouth then
+        ChimneyStatus = "Nenhuma chaminé aberta"
+        return
+    end
+    if distance > 12 then
+        ChimneyStatus = "Voando até a chaminé"
+        MoveTo(mouth.Position + Vector3.new(0, 3, 0))
+        return
+    end
+    if ChimneyJumpNow() then XmasLogAdd("Chaminé: pulou") end
+end
+
 task.spawn(function()
     while Running do
-        task.wait(30)
-        local remote = Remotes:FindFirstChild("ChristmasSanta")
-        if remote then
-            local ok, result = pcall(function() return remote:InvokeServer("Status") end)
-            if ok then SantaStatus = tostring(result) end
+        task.wait(0.3)
+        if State.AutoChimneyOld and not ChimneyBusy then
+            pcall(ChimneyTrip)
         end
     end
 end)
 
 task.spawn(function()
-    while Running do
-        task.wait(5)
-        if State.AutoSanta and os.clock() - LastSanta >= 60 then
-            LastSanta = os.clock()
-            local remote = Remotes:FindFirstChild("ChristmasSanta")
-            if remote then
-                local ok, result = pcall(function() return remote:InvokeServer("Summon") end)
-                SantaLog = ok and tostring(result) or "erro"
-                table.insert(State.FruitLog, 1, "🎅 Papai Noel: " .. SantaLog)
+    ChimneyEvt = Remotes:WaitForChild("ChristmasEvent", 30)
+    if ChimneyEvt then
+        Connections.Chimney = ChimneyEvt.OnClientEvent:Connect(ChimneyListen)
+    end
+end)
+
+-- ===== AUTO CHAMINÉ (lógica portada do Chimney Farm que funciona) =====
+do
+    local CF = game:GetService("CollectionService")
+    local RS2 = game:GetService("RunService")
+    local UIS = game:GetService("UserInputService")
+    local VIM = game:GetService("VirtualInputManager")
+    local VU = game:GetService("VirtualUser")
+    local CHIM = { TweenSpeed = 180, AttackDelay = 0.12, WeaponCategory = "Melee",
+        AutoRestockSanta = true, AutoFarmStockings = true }
+    local visitedChimneys = {}
+    local talkedRingKeys = {}
+    local usedRoomPrompts = {}
+    local currentRoom, roomEnteredAt = nil, 0
+    local SANTA_FALLBACK_POS = Vector3.new(-1042, 22.3, -14511)
+    local CANDY_CANE_POS = Vector3.new(-1070, 97, -14570)
+
+    local function parts()
+        local char = Player.Character
+        if not char then return nil end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then return nil end
+        return char, hrp, hum
+    end
+
+    local function ensureBV(hrp)
+        local bv = hrp:FindFirstChild("ChimneyBV")
+        if not bv then
+            bv = Instance.new("BodyVelocity")
+            bv.Name = "ChimneyBV"
+            bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+            bv.Velocity = Vector3.zero
+            bv.Parent = hrp
+        end
+        return bv
+    end
+
+    local function release(hrp, hum)
+        if hrp then
+            local bv = hrp:FindFirstChild("ChimneyBV")
+            if bv then bv:Destroy() end
+        end
+        if hum then hum.PlatformStand = false end
+    end
+
+    local function tweenTo(target, keepGoing)
+        local _, hrp, hum = parts()
+        if not hrp then return false end
+        ensureBV(hrp)
+        hum.PlatformStand = true
+        local expected = hrp.Position
+        while Running and State.AutoChimney do
+            if not hrp.Parent or hum.Health <= 0 then return false end
+            if keepGoing and not keepGoing() then return false end
+            local dt = math.min(RS2.Heartbeat:Wait(), 0.05)
+            if (hrp.Position - expected).Magnitude > 25 then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                task.wait(0.25)
+                expected = hrp.Position
+                continue
             end
+            local offset = target.Position - hrp.Position
+            local dist = offset.Magnitude
+            if dist <= 6 then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                return true
+            end
+            local nextPos = hrp.Position + offset.Unit * math.min(dist, CHIM.TweenSpeed * dt)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = CFrame.new(nextPos) * target.Rotation
+            expected = nextPos
+        end
+        return false
+    end
+
+    local function click(x, y)
+        local cam = Workspace.CurrentCamera
+        local cx = x or (cam and math.floor(cam.ViewportSize.X / 2) or 500)
+        local cy = y or (cam and math.floor(cam.ViewportSize.Y / 2) or 500)
+        pcall(function()
+            VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+            task.wait(0.02)
+            VIM:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+        end)
+        pcall(function()
+            VU:CaptureController()
+            VU:ClickButton1(Vector2.new(cx, cy))
+        end)
+    end
+
+    local function prompt(p)
+        if not p or not p.Parent or not p.Enabled then return end
+        if fireproximityprompt and pcall(fireproximityprompt, p) then return end
+        pcall(function()
+            p:InputHoldBegin()
+            task.wait((p.HoldDuration or 0) + 0.05)
+            p:InputHoldEnd()
+        end)
+    end
+
+    local function dialogue()
+        local gui = Player:FindFirstChild("PlayerGui")
+        local dg = gui and gui:FindFirstChild("DialogueGui")
+        if not dg or not dg.Enabled then return false end
+        local win = dg:FindFirstChild("DialogueWindow")
+        if not win or not win.Visible then return false end
+        local list = win:FindFirstChild("OptionsList")
+        local scroller = list and list:FindFirstChild("Scroller")
+        local opt = scroller and scroller:FindFirstChild("Option1")
+        local btn = opt and opt:FindFirstChild("Button")
+        local target = (btn and btn:IsA("TextButton") and btn.Visible) and btn or win
+        if firesignal then
+            pcall(function() firesignal(target.MouseButton1Click) end)
+            pcall(function() firesignal(target.Activated) end)
+        end
+        local pos = target.AbsolutePosition + target.AbsoluteSize * 0.5
+        click(math.floor(pos.X), math.floor(pos.Y))
+        task.wait(0.25)
+        return true
+    end
+
+    local function equipMelee()
+        local char, _, hum = parts()
+        if not char then return nil end
+        for _, t in ipairs(char:GetChildren()) do
+            if t:IsA("Tool") and (t.ToolTip == "Melee" or t.ToolTip == "Sword") then return t end
+        end
+        local tool = ToolByTip("Melee") or ToolByTip("Sword")
+        if tool then hum:EquipTool(tool); task.wait(0.1) end
+        return tool
+    end
+
+    local function attack(part, model)
+        local _, _, hum = parts()
+        if hum then hum.PlatformStand = false end
+        local tool = equipMelee()
+        local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+        local regA = net and net:FindFirstChild("RE/RegisterAttack")
+        local regH = net and net:FindFirstChild("RE/RegisterHit")
+        if regA and regH then
+            pcall(function()
+                regA:FireServer(0)
+                regH:FireServer(part, model and {{model, part}} or {})
+            end)
+        end
+        click()
+        if tool then pcall(function() tool:Activate() end) end
+    end
+
+    local function inRoom(hrp)
+        local map = Workspace:FindFirstChild("Map")
+        local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
+        if not rooms then return nil end
+        for _, room in ipairs(rooms:GetChildren()) do
+            local a = room:FindFirstChild("GiftAnchor") or room:FindFirstChild("ExitZone")
+            if a and a:IsA("BasePart") and (a.Position - hrp.Position).Magnitude <= 250 then return room end
+        end
+        return nil
+    end
+
+    local function nearestOpenChimney(origin)
+        local now = os.clock()
+        local candidates, all = {}, {}
+        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
+            if m:IsA("BasePart") and m:IsDescendantOf(Workspace) and m:GetAttribute("Open") == true then
+                table.insert(all, m)
+                local exp = visitedChimneys[m]
+                if not exp or now >= exp then table.insert(candidates, m) end
+            end
+        end
+        if #candidates == 0 and #all > 0 then
+            table.clear(visitedChimneys)
+            candidates = all
+        end
+        local best, bd = nil, math.huge
+        for _, m in ipairs(candidates) do
+            local d = (m.Position - origin).Magnitude
+            if d < bd then best, bd = m, d end
+        end
+        return best
+    end
+
+    local function snowGlobe(char, hrp, hum, room)
+        local globe = room:FindFirstChild("SnowGlobe")
+        local seat = room:FindFirstChild("CannonSeat")
+        if not globe or not seat or not seat:IsA("BasePart") then return false end
+        local bubble = globe:FindFirstChild("Bubble")
+        local glass = bubble and bubble:FindFirstChild("SnowGlobeGlass")
+        local active = glass and glass:FindFirstChildWhichIsA("BasePart", true)
+        if not active or active.Transparency >= 1 then return false end
+        if not hum.Sit then
+            tweenTo(CFrame.new(seat.Position + Vector3.new(0, 2.5, 0)), function()
+                return not hum.Sit and (char:GetAttribute("DisableMovement") or 0) == 0
+            end)
+            release(hrp, hum)
+            task.wait(0.4)
+        end
+        if hum.Sit then
+            local cam = Workspace.CurrentCamera
+            if cam then
+                local vp, on = cam:WorldToViewportPoint(globe:GetPivot().Position + Vector3.new(0, 2, 0))
+                click(on and math.floor(vp.X) or math.floor(cam.ViewportSize.X / 2),
+                      on and math.floor(vp.Y) or math.floor(cam.ViewportSize.Y * 0.45))
+            end
+            task.wait(0.45)
+        end
+        return true
+    end
+
+    local function insideRoom(char, hrp, hum, room)
+        if currentRoom ~= room then
+            currentRoom = room
+            roomEnteredAt = os.clock()
+        end
+        if dialogue() then return true end
+        if (char:GetAttribute("DisableMovement") or 0) > 0 then
+            release(hrp, hum)
+            task.wait(0.25)
+            return true
+        end
+        local anchor = room:FindFirstChild("GiftAnchor")
+        local gp = anchor and anchor:FindFirstChild("GiveGift")
+        if gp and gp:IsA("ProximityPrompt") and gp.Enabled then
+            tweenTo(anchor.CFrame * CFrame.new(0, 2, 3), function() return gp.Parent ~= nil and gp.Enabled end)
+            release(hrp, hum)
+            prompt(gp)
+            task.wait(0.35)
+            return true
+        end
+        local rings = Workspace:FindFirstChild("ChristmasTalkRings")
+        local ring = rings and (rings:FindFirstChild("TalkHint", true) or rings:FindFirstChildWhichIsA("BasePart", true))
+        if ring and (ring.Position - hrp.Position).Magnitude <= 200 then
+            local p = ring.Position
+            local key = string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z)
+            if not talkedRingKeys[key] then
+                tweenTo(CFrame.new(p + Vector3.new(0, 1, 0)))
+                release(hrp, hum)
+                task.wait(0.15)
+                click()
+                task.wait(0.4)
+                for _ = 1, 10 do if not dialogue() then break end end
+                talkedRingKeys[key] = true
+                return true
+            end
+        end
+        if room:GetAttribute("House") == "SnowGlobe" and snowGlobe(char, hrp, hum, room) then return true end
+        local now = os.clock()
+        for _, d in ipairs(room:GetDescendants()) do
+            if d:IsA("ProximityPrompt") and d.Enabled and d ~= gp then
+                local exp = usedRoomPrompts[d]
+                local pp = d.Parent
+                if (not exp or now >= exp) and pp and pp:IsA("BasePart") and (pp.Position - hrp.Position).Magnitude <= 180 then
+                    usedRoomPrompts[d] = now + 2.5
+                    tweenTo(pp.CFrame * CFrame.new(0, 2, 3), function() return d.Parent ~= nil and d.Enabled end)
+                    release(hrp, hum)
+                    prompt(d)
+                    task.wait(0.35)
+                    return true
+                end
+            end
+        end
+        local enemies = Workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, en in ipairs(enemies:GetChildren()) do
+                local er = en:FindFirstChild("HumanoidRootPart")
+                local eh = en:FindFirstChildOfClass("Humanoid")
+                if er and eh and eh.Health > 0 and (er.Position - hrp.Position).Magnitude <= 180 then
+                    local t = er.CFrame * CFrame.new(0, 8, 0)
+                    if (hrp.Position - t.Position).Magnitude > 10 then
+                        tweenTo(t, function() return en.Parent ~= nil and eh.Health > 0 end)
+                    else
+                        hrp.CFrame = CFrame.lookAt(hrp.Position, er.Position)
+                        attack(er, en)
+                    end
+                    return true
+                end
+            end
+        end
+        if Workspace:FindFirstChild("ChimneyPointer") or os.clock() - roomEnteredAt > 60 then
+            local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
+            if ez and ez:IsA("BasePart") then
+                tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
+                release(hrp, hum)
+                task.wait(0.5)
+                return true
+            end
+        end
+        release(hrp, hum)
+        task.wait(0.25)
+        return true
+    end
+
+    local function nearestGiftMob(origin)
+        local best, bd = nil, math.huge
+        for _, mob in ipairs(CF:GetTagged("ChristmasGiftMob")) do
+            local h = mob:IsA("Model") and mob:FindFirstChildOfClass("Humanoid")
+            local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+            if h and h.Health > 0 and r then
+                local d = (r.Position - origin).Magnitude
+                if d < bd then best, bd = mob, d end
+            end
+        end
+        return best
+    end
+
+    local function nearestGiftBox(origin)
+        local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
+        if not folder then return nil end
+        local best, bd = nil, math.huge
+        for _, box in ipairs(folder:GetChildren()) do
+            if box:IsA("Model") and box:GetAttribute("GiftBoxState") ~= "Broken" then
+                local p = GiftPart(box)
+                if p then
+                    local d = (p.Position - origin).Magnitude
+                    if d < bd then best, bd = box, d end
+                end
+            end
+        end
+        return best
+    end
+
+    local function farmStockings(hrp)
+        local mob = nearestGiftMob(hrp.Position)
+        if mob then
+            local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
+            local h = mob:FindFirstChildOfClass("Humanoid")
+            while Running and State.AutoChimney and mob.Parent and h and h.Health > 0 and r do
+                local t = r.CFrame * CFrame.new(0, 10, 0)
+                if (hrp.Position - t.Position).Magnitude > 10 then
+                    tweenTo(t, function() return mob.Parent ~= nil and h.Health > 0 end)
+                else
+                    hrp.CFrame = CFrame.lookAt(hrp.Position, r.Position)
+                    attack(r, mob)
+                end
+                task.wait(CHIM.AttackDelay)
+            end
+            return true
+        end
+        local box = nearestGiftBox(hrp.Position)
+        if box then
+            local p = GiftPart(box)
+            while Running and State.AutoChimney and box.Parent and box:GetAttribute("GiftBoxState") ~= "Broken" do
+                local stand = p.Position + Vector3.new(0, 2, 4)
+                if (hrp.Position - stand).Magnitude > 10 then
+                    tweenTo(CFrame.lookAt(stand, p.Position), function()
+                        return box.Parent ~= nil and box:GetAttribute("GiftBoxState") ~= "Broken"
+                    end)
+                else
+                    hrp.CFrame = CFrame.lookAt(hrp.Position, p.Position)
+                    attack(p, box)
+                end
+                task.wait(CHIM.AttackDelay)
+                if nearestGiftMob(hrp.Position) then break end
+            end
+            return true
+        end
+        return false
+    end
+
+    local function restock(hrp, hum, santaRemote)
+        local npcs = Workspace:FindFirstChild("NPCs")
+        local santa = npcs and npcs:FindFirstChild("Santa Claus")
+        local pos = santa and santa:GetPivot().Position or SANTA_FALLBACK_POS
+        tweenTo(CFrame.new(pos + Vector3.new(0, 2, 5)))
+        release(hrp, hum)
+        local ok, res = pcall(function() return santaRemote:InvokeServer("Restock") end)
+        if ok and res == "Restocked" then table.clear(visitedChimneys) end
+        XmasLogAdd("Papai Noel: restock " .. (ok and tostring(res) or "erro"))
+        task.wait(0.4)
+        return true
+    end
+
+    local function delivery(char, hrp, hum)
+        local room = inRoom(hrp)
+        if room then return insideRoom(char, hrp, hum, room) end
+        table.clear(talkedRingKeys)
+        table.clear(usedRoomPrompts)
+        currentRoom, roomEnteredAt = nil, 0
+        local santaRemote = Remotes:FindFirstChild("ChristmasSanta")
+        if not santaRemote then return false end
+        local ok, status = pcall(function() return santaRemote:InvokeServer("Status") end)
+        if not ok or type(status) ~= "table" then return false end
+        ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
+        if (status.Left or 0) == 0 then
+            if CHIM.AutoRestockSanta and status.Round and (status.Owned or 0) >= 10 then
+                return restock(hrp, hum, santaRemote)
+            end
+            if CHIM.AutoFarmStockings then return farmStockings(hrp) end
+            return false
+        end
+        if status.Round and (status.Left or 0) > 0 then
+            local mouth = nearestOpenChimney(hrp.Position)
+            if not mouth then
+                ChimneyStatus = "Indo até as chaminés"
+                tweenTo(CFrame.new(CANDY_CANE_POS), function() return nearestOpenChimney(hrp.Position) == nil end)
+                mouth = nearestOpenChimney(hrp.Position)
+            end
+            if mouth then
+                visitedChimneys[mouth] = os.clock() + 300
+                ChimneyStatus = "Indo até a chaminé"
+                tweenTo(mouth.CFrame * CFrame.new(0, 6, 4), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
+                if not Running or not State.AutoChimney then return false end
+                tweenTo(mouth.CFrame * CFrame.new(0, 4, 0), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
+                if not Running or not State.AutoChimney then return false end
+                release(hrp, hum)
+                hrp.CFrame = mouth.CFrame * CFrame.new(0, 1.5, 0)
+                ChimneyStatus = "Entrando na chaminé"
+                for _ = 1, 25 do
+                    if not Running or not State.AutoChimney then break end
+                    if inRoom(hrp) or (char:GetAttribute("DisableMovement") or 0) > 0 then break end
+                    task.wait(0.1)
+                end
+                return true
+            end
+        end
+        return false
+    end
+
+    local ChimneyRest = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("ChristmasEvent")
+    if ChimneyRest then
+        Connections.ChimneyRest = ChimneyRest.OnClientEvent:Connect(function(cmd, arg1)
+            if cmd == "ChimneyRest" and typeof(arg1) == "Instance" then
+                visitedChimneys[arg1] = os.clock() + 300
+            end
+        end)
+    end
+
+    task.spawn(function()
+        while Running do
+            if not State.AutoChimney then
+                task.wait(0.25)
+            else
+                local char, hrp, hum = parts()
+                if not char then
+                    task.wait(0.5)
+                else
+                    local ok, err = pcall(delivery, char, hrp, hum)
+                    if not ok then ChimneyStatus = "Erro: " .. tostring(err):sub(1, 60) end
+                    task.wait(0.1)
+                end
+            end
+        end
+    end)
+end
+
+-- ===== EVENTO DE NATAL: automações (remotes do scan) =====
+-- RemoteFunction (InvokeServer): ChristmasSanta (Status, Restock), ChristmasTreeElf (Status, Summon)
+-- RemoteEvent (FireServer): ChristmasSleigh, ChristmasKrampusExpress, ChristmasKrampusGate
+State.AutoSantaRestock = false
+State.AutoTreeElf = false
+State.AutoSleigh = false
+State.AutoKrampusExpress = false
+State.AutoKrampusGate = false
+LastRestock, LastElf, LastSleigh, LastExpress, LastGate = 0, 0, 0, 0, 0
+SantaStatus, ElfStatus, SantaLog, ElfLog = "-", "-", "-", "-"
+XmasLog = {}
+
+function XmasInvoke(remoteName, command)
+    local remote = Remotes:FindFirstChild(remoteName)
+    if not remote or not remote:IsA("RemoteFunction") then return false, "sem remote" end
+    local ok, result = pcall(function() return remote:InvokeServer(command) end)
+    return ok, ok and tostring(result) or "erro"
+end
+
+function XmasFire(remoteName, command, ...)
+    local remote = Remotes:FindFirstChild(remoteName)
+    if not remote or not remote:IsA("RemoteEvent") then return false end
+    return (pcall(function(...) remote:FireServer(command, ...) end, ...))
+end
+
+function XmasLogAdd(text)
+    table.insert(XmasLog, 1, os.date("%H:%M:%S") .. " " .. text)
+    while #XmasLog > 6 do table.remove(XmasLog) end
+    table.insert(State.FruitLog, 1, "🎄 " .. text)
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(30)
+        local ok, result = XmasInvoke("ChristmasSanta", "Status")
+        if ok then SantaStatus = result end
+        ok, result = XmasInvoke("ChristmasTreeElf", "Status")
+        if ok then ElfStatus = result end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(2)
+        local now = os.clock()
+        if State.AutoSantaRestock and now - LastRestock >= 60 then
+            LastRestock = now
+            local _, result = XmasInvoke("ChristmasSanta", "Restock")
+            SantaLog = result
+            XmasLogAdd("Papai Noel Restock: " .. result)
+        end
+        if State.AutoTreeElf and now - LastElf >= 60 then
+            LastElf = now
+            local _, result = XmasInvoke("ChristmasTreeElf", "Summon")
+            ElfLog = result
+            XmasLogAdd("Tree Elf Summon: " .. result)
+        end
+        if State.AutoSleigh and now - LastSleigh >= 120 then
+            LastSleigh = now
+            task.spawn(SleighRide)
+            XmasLogAdd("Trenó: viagem iniciada")
+        end
+        if State.AutoKrampusExpress and now - LastExpress >= 120 then
+            LastExpress = now
+            XmasFire("ChristmasKrampusExpress", "Begin")
+            XmasLogAdd("Krampus Express: Begin")
+        end
+        if State.AutoKrampusGate and now - LastGate >= 60 then
+            LastGate = now
+            XmasFire("ChristmasKrampusGate", "Enter")
+            XmasLogAdd("Krampus Gate: Enter")
         end
     end
 end)
