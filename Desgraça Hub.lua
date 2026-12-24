@@ -302,6 +302,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local CommF = Remotes:WaitForChild("CommF_")
 local ItemReplicationService, ItemConfig, ItemIdModule
+local KnownFruitSet = {}
 local FruitCacheReady = false
 local function LoadFruitCacheModules()
     if FruitCacheReady then return true end
@@ -556,7 +557,6 @@ local KnownFruitNames = {
     "Gravity Fruit","Mammoth Fruit","T-Rex Fruit","Dough Fruit","Shadow Fruit","Venom Fruit","Control Fruit",
     "Spirit Fruit","Leopard Fruit","Yeti Fruit","Kitsune Fruit","Dragon Fruit","Tiger Fruit","Creation Fruit"
 }
-local KnownFruitSet = {}
 for _, fruitName in ipairs(KnownFruitNames) do KnownFruitSet[fruitName] = true end
 local function IsFruitTool(tool)
     if not tool or not tool:IsA("Tool") then return false end
