@@ -575,9 +575,13 @@ local function GetFruitTools()
 end
 local function StoreFruitTool(tool)
     if not IsFruitTool(tool) then return false end
-    local cap = tonumber(Player.Data and Player.Data:FindFirstChild("FruitCap") and Player.Data.FruitCap.Value) or 0
-    local stored = GetStoredFruitCount(tool.Name)
-    if cap > 0 and stored >= cap then
+    local counts, cap, _, _, _, _, cacheReady = GetFruitCapSnapshot()
+    if not cacheReady or cap <= 0 then
+        return false, "CACHE_NOT_READY"
+    end
+    local fruitName = NormalizeFruitDisplayName(tool.Name)
+    local stored = fruitName and (counts[fruitName] or 0) or 0
+    if stored >= cap then
         State.LeftoverFruits[tool.Name] = true
         return false, "CAP_REACHED"
     end
