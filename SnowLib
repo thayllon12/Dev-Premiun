@@ -725,7 +725,7 @@ SnowLib.Icons = {
 		["stretch-vertical"] = "rbxassetid://10734973130",
 		["strikethrough"] = "rbxassetid://10734973290",
 		["subscript"] = "rbxassetid://10734973457",
-		["sun"] = "rbxassetid://10734974297",
+		["sun"] = "rbxassetid://166133641",
 		["sun-dim"] = "rbxassetid://10734973645",
 		["sun-medium"] = "rbxassetid://10734973778",
 		["sun-moon"] = "rbxassetid://10734973999",
@@ -911,7 +911,7 @@ local guiParent = getHiddenParent()
 local LOGO = "rbxassetid://95488570464344"
 
 local INTERNAL_ICONS = {
-	["sun"] = "rbxassetid://10734974297",
+	["sun"] = "rbxassetid://166133641",
 	["settings"] = "rbxassetid://10734950309",
 	["sword"] = "rbxassetid://10734975486",
 	["sliders-horizontal"] = "rbxassetid://10734963191",
@@ -973,22 +973,22 @@ end
 -- ========== FUNDOS ==========
 local SNOWLIB_BACKGROUND = "rbxassetid://104668671634115"
 local BACKGROUNDS = { SNOWLIB_BACKGROUND }
-local BG_TRANSPARENCY = 0.08
+local BG_TRANSPARENCY = 0
 
 -- ========== CORES E TWEENS ==========
-local GOLD = Color3.fromRGB(125, 220, 255)
-local ORANGE = Color3.fromRGB(72, 155, 225)
-local CREAM = Color3.fromRGB(242, 250, 255)
-local MUTED = Color3.fromRGB(155, 190, 215)
-local DARK = Color3.fromRGB(7, 16, 30)
-local PANEL = Color3.fromRGB(15, 34, 56)
-local INNER = Color3.fromRGB(10, 24, 42)
-local HOVER = Color3.fromRGB(25, 58, 86)
-local MENU_BG = Color3.fromRGB(8, 19, 34)
-local OFF = Color3.fromRGB(49, 76, 99)
-local BORDER = Color3.fromRGB(88, 170, 215)
-local FIRE_YELLOW = Color3.fromRGB(220, 245, 255)
-local FIRE_ORANGE = Color3.fromRGB(95, 190, 245)
+local GOLD = Color3.fromRGB(235, 248, 255)
+local ORANGE = Color3.fromRGB(190, 228, 250)
+local CREAM = Color3.fromRGB(255, 255, 255)
+local MUTED = Color3.fromRGB(205, 225, 240)
+local DARK = Color3.fromRGB(5, 12, 24)
+local PANEL = Color3.fromRGB(17, 35, 55)
+local INNER = Color3.fromRGB(12, 27, 44)
+local HOVER = Color3.fromRGB(34, 65, 91)
+local MENU_BG = Color3.fromRGB(8, 19, 32)
+local OFF = Color3.fromRGB(75, 101, 125)
+local BORDER = Color3.fromRGB(185, 225, 248)
+local FIRE_YELLOW = Color3.fromRGB(255, 255, 255)
+local FIRE_ORANGE = Color3.fromRGB(190, 228, 250)
 local SUCCESS = Color3.fromRGB(110, 230, 120)
 local ERROR_RED = Color3.fromRGB(235, 70, 60)
 
@@ -2087,7 +2087,7 @@ function Tab:AddDropdown(name, config)
 		local menuShade = new("Frame", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = DARK,
-			BackgroundTransparency = 0.4,
+			BackgroundTransparency = 0.18,
 			Parent = menu,
 		})
 		addCorner(menuShade, px(7))
@@ -2801,7 +2801,7 @@ function SnowLib:CreateWindow(config)
 	new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = DARK,
-		BackgroundTransparency = 0.3,
+		BackgroundTransparency = 0.08,
 		Parent = window,
 	})
 
@@ -2852,7 +2852,7 @@ function SnowLib:CreateWindow(config)
 		TextColor3 = CREAM,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		RichText = true,
-		Text = ('<font color="#FFC400">%s</font> %s'):format(config.Title or "God", config.SubTitle or "Lib"),
+		Text = ('<font color="#F4FBFF">%s</font> <font color="#FFFFFF">%s</font>'):format(config.Title or "Snow", config.SubTitle or "Lib"),
 		Parent = titleBar,
 	})
 
