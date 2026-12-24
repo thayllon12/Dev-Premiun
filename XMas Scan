@@ -1,0 +1,71 @@
+-- XMAS EVENT SCANNER
+-- Run this in the Roblox client executor while inside the game.
+-- Prints Christmas-related instances, GiftBoxHits attributes, prompts, remotes and nearby event objects.
+
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local keywords = {"christmas","xmas","winter","gift","present","candy","snow","santa","gacha","box"}
+local function matches(text)
+    text = string.lower(tostring(text or ""))
+    for _, word in ipairs(keywords) do
+        if string.find(text, word, 1, true) then return true end
+    end
+    return false
+end
+
+local function describe(obj, source)
+    local attrs = {}
+    for key, value in pairs(obj:GetAttributes()) do
+        attrs[#attrs + 1] = key .. "=" .. tostring(value)
+    end
+    table.sort(attrs)
+    local details = {
+        "[" .. source .. "] " .. obj:GetFullName(),
+        "Class=" .. obj.ClassName,
+        "Attributes={" .. table.concat(attrs, ", ") .. "}"
+    }
+    if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+        details[#details + 1] = "REMOTE=" .. obj.ClassName
+    end
+    if obj:IsA("ProximityPrompt") then
+        details[#details + 1] = "Prompt=" .. obj.ActionText .. " | Object=" .. obj.ObjectText .. " | Distance=" .. tostring(obj.MaxActivationDistance)
+    end
+    if obj:IsA("ClickDetector") then
+        details[#details + 1] = "ClickDetector Distance=" .. tostring(obj.MaxActivationDistance)
+    end
+    if obj:IsA("BasePart") then
+        details[#details + 1] = "Position=" .. tostring(obj.Position)
+    end
+    print(table.concat(details, "\n"))
+end
+
+print("========== XMAS SCAN START ==========")
+local boxFolder = Workspace:FindFirstChild("ChristmasGiftBoxes")
+if boxFolder then
+    print("FOUND ChristmasGiftBoxes: " .. boxFolder:GetFullName())
+    for _, box in ipairs(boxFolder:GetDescendants()) do
+        local hits = box:GetAttribute("GiftBoxHits")
+        if hits ~= nil or matches(box.Name) then
+            describe(box, "GIFT BOX")
+            if hits ~= nil then print("GiftBoxHits=" .. tostring(hits)) end
+        end
+    end
+else
+    warn("ChristmasGiftBoxes not found in Workspace")
+end
+
+local scanned = {}
+for _, root in ipairs({Workspace, ReplicatedStorage}) do
+    for _, obj in ipairs(root:GetDescendants()) do
+        local isRemote = obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")
+        local relevant = matches(obj.Name) or obj:GetAttribute("GiftBoxHits") ~= nil
+        if (isRemote and relevant) or relevant then
+            local key = obj:GetFullName()
+            if not scanned[key] then
+                scanned[key] = true
+                describe(obj, root.Name)
+            end
+        end
+    end
+end
+print("========== XMAS SCAN END ==========")
