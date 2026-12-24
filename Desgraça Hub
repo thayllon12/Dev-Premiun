@@ -850,14 +850,10 @@ local function FindNilFruitForRaid()
         local ok, objects = pcall(getnilinstances)
         if ok and type(objects) == "table" then
             for _, object in ipairs(objects) do
-                local valid = pcall(function()
+                local checkOK, isRocketFruit = pcall(function()
                     return object.Name == "Rocket Fruit" and object:IsA("Tool")
                 end)
-                if valid then
-                    local match = false
-                    pcall(function() match = object.Name == "Rocket Fruit" and object:IsA("Tool") end)
-                    if match then return object end
-                end
+                if checkOK and isRocketFruit then return object end
             end
         end
     end
