@@ -229,22 +229,11 @@ local function FindCommF()
 end
 
 local function AutoFarmKatakuri()
-    local lastSpawnerCall = 0
-
     while State.Katakuri do
-        local now = os.clock()
-        if now - lastSpawnerCall >= 1 then
-            lastSpawnerCall = now
-            local remote = FindCommF()
-            if remote then
-                pcall(function()
-                    remote:InvokeServer("CakePrinceSpawner")
-                end)
-            end
-        end
-
         local boss = FindKatakuri()
-        if boss then
+        if boss and boss.Name == "Cake Prince" and State.AutoKillCake then
+            Attack(boss)
+        elseif boss and boss.Name == "Dough King" and State.AutoKillDough then
             Attack(boss)
         else
             local minion = FindCakeMinion()
@@ -254,8 +243,7 @@ local function AutoFarmKatakuri()
                 MoveTo(Vector3.new(-2103, 70, -12165))
             end
         end
-
-        task.wait(0.2)
+        task.wait(State.ActionDelay or 0.35)
     end
 end
 
@@ -279,6 +267,7 @@ State.AutoUnstore = false
 State.AutoLeftover = false
 State.ESPObjects = {}
 State.LastAction = 0
+State.ActionDelay = 0.35
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -292,7 +281,10 @@ local RarityValues = {
     ["Barrier Fruit"] = 800000, ["Ghost Fruit"] = 800000, ["Magma Fruit"] = 960000
 }
 local function Invoke(...)
-    local ok, result = pcall(function() return CommF:InvokeServer(...) end)
+    local args = table.pack(...)
+    local ok, result = pcall(function()
+        return CommF:InvokeServer(table.unpack(args, 1, args.n))
+    end)
     return ok, result
 end
 local function GetTools()
@@ -887,7 +879,7 @@ Settings:AddButton("UnloadHub", {
 
 
 task.spawn(function()
-    while task.wait(0.35) do
+    while task.wait(State.ActionDelay or 0.35) do
         pcall(function()
             if State.AutoWeapon then ApplyWeaponChoice()
             elseif State.ManualWeapon ~= "" then EquipNamed(State.ManualWeapon) end
@@ -920,8 +912,15 @@ task.spawn(function()
                     if elite then
                         Attack(elite)
                     else
-                        Invoke("EliteHunter")
+                        local cakeMob = FindCakeMinion()
+                        if cakeMob then
+                            Attack(cakeMob)
+                        else
+                            MoveTo(Vector3.new(-2091, 70, -12142))
+                        end
                         MoveTo(Vector3.new(-5420, 314, -2828))
+                        Invoke("EliteHunter")
+                        if State.AutoSpawnCake then Invoke("CakePrinceSpawner", true) end
                     end
                 end
             end
