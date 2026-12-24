@@ -1,0 +1,1555 @@
+local URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/main/SnowLib"
+local Source = game:HttpGet(URL)
+local SnowLib = loadstring(Source)()
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Player = Players.LocalPlayer
+local Window = SnowLib:CreateWindow({
+    Title = "DESGRACA HUB",
+    SubTitle = "Blox Fruits | Snow Edition",
+    Size = UDim2.fromOffset(500, 380),
+    ShowToggle = true
+})
+
+local State = {
+    Katakuri = false, Raid = false, AttackDistance = 20, BringNPC = false,
+    FastAttack = false, AutoPirateRaid = false, AutoQuest = false,
+    AutoSpawnCake = false, AutoKillCake = false, DoughFarm = false,
+    AutoKillDough = false, AutoWeapon = false, ManualWeapon = "",
+    AutoRandomFruit = false, AutoStore = false, BringFruit = false,
+    TweenFruit = false, FruitESP = false, SelectedChip = "Flame",
+    AutoBuyChip = false, AutoRaidFull = false, RaidAura = false,
+    AutoUnstore = false, AutoLeftover = false, ESPObjects = {},
+    LastAction = 0, LastRandom = 0, RandomFruitCooldown = 90,
+    LastChip = 0, LastSummon = 0, ActionDelay = 0.35, LeftoverFruits = {},
+    CurrentTask = "Parado", CurrentTarget = "Nenhum", FruitStoredCount = 0,
+    FruitPickupCount = 0, NPCKillCount = 0, FruitLog = {},
+    TrackedEnemies = setmetatable({}, {__mode = "k"}),
+    LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false
+}
+
+local function Character()
+    return Player.Character
+end
+
+local function Root()
+    local character = Character()
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function Humanoid(model)
+    return model and model:FindFirstChildOfClass("Humanoid")
+end
+
+local function Alive(model)
+    local hum = Humanoid(model)
+    local root = model and (model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso"))
+    return hum and hum.Health > 0 and root
+end
+
+FlightSpeed = 300
+TurboTime = 0
+Priority = 1
+RaidStarting = 0
+LastPosition = nil
+TurboBlocked = 0
+TurboMax = 2.8      -- margem antes dos 3s
+TurboRecharge = 30  -- espera só depois de rollback
+TurboPause = 0.6    -- desacelerado por esse tempo, o contador zera
+TurboUsed = 0
+TurboLastFast = 0
+LastError = nil
+CakeCenter = Vector3.new(-1950, 100, -12500)
+Goal = nil
+Anchor = nil
+AnchorName = nil
+Connections = {}
+Collisions = {}
+Running = true
+StartedAt = os.clock()
+
+local function Farming()
+    return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
+        or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
+end
+
+local function ReleaseFlight()
+    local root = Root()
+    local clip = root and root:FindFirstChild("DesgracaClip")
+    if clip then clip:Destroy() end
+    for part, original in pairs(Collisions) do
+        if part.Parent then part.CanCollide = original end
+    end
+    Collisions = {}
+end
+
+local function StopFlight()
+    Goal = nil
+    TurboTime = 0
+    Anchor = nil
+    AnchorName = nil
+    ReleaseFlight()
+end
+
+Connections.Flight = RunService.Stepped:Connect(function(_, delta)
+    local root = Root()
+    local humanoid = Humanoid(Character())
+    if not Goal or not Farming() or not root or not humanoid or humanoid.Health <= 0 then
+        if Goal then StopFlight() end
+        LastPosition = nil
+        return
+    end
+    if LastPosition then
+        local drift = (root.Position - LastPosition).Magnitude
+        if drift > 1500 then
+            if State.Turbo and os.clock() - TurboLastFast < 1.5 then TurboBlocked = os.clock() + TurboRecharge end
+            LastPosition = nil
+            StopFlight()
+            return
+        elseif drift > 25 and State.Turbo and os.clock() - TurboLastFast < 1.5 then
+            TurboBlocked = os.clock() + TurboRecharge
+            TurboTime = 0
+            TurboUsed = 0
+        end
+    end
+    for _, part in ipairs(Character():GetDescendants()) do
+        if part:IsA("BasePart") and part.CanCollide then
+            Collisions[part] = true
+            part.CanCollide = false
+        end
+    end
+    local clip = root:FindFirstChild("DesgracaClip")
+    if not clip then
+        clip = Instance.new("BodyVelocity")
+        clip.Name = "DesgracaClip"
+        clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        clip.Velocity = Vector3.zero
+        clip.Parent = root
+    end
+    humanoid.Sit = false
+    local offset = Goal - root.Position
+    local speed = FlightSpeed
+    local limit = 0
+    if State.Turbo then
+        if os.clock() < TurboBlocked then
+            speed = math.min(FlightSpeed, 300)
+        elseif Priority == 4 then
+            limit = 500
+        elseif Priority == 1 and (State.Katakuri or State.DoughFarm)
+            and (root.Position - CakeCenter).Magnitude <= 1500 and (Goal - CakeCenter).Magnitude <= 1500 then
+            limit = 1000
+        end
+    end
+    -- parou ou desacelerou: zera o contador
+    if os.clock() - TurboLastFast >= TurboPause then TurboUsed = 0 end
+    local dt = math.min(delta, 0.1)
+    if limit > 0 and TurboUsed < TurboMax and offset.Magnitude > speed * dt then
+        TurboUsed += dt
+        TurboLastFast = os.clock()
+        speed = 300 + (limit - 300) * math.min(TurboUsed / 0.5, 1)
+    end
+    local step = speed * dt
+    local position = offset.Magnitude <= step and Goal or root.Position + offset.Unit * step
+    root.CFrame = CFrame.new(position) * root.CFrame.Rotation
+    LastPosition = position
+    root.AssemblyLinearVelocity = Vector3.zero
+end)
+
+local function MoveTo(position)
+    local root = Root()
+    if not root or not Farming() then return false end
+    Goal = position
+    local started = Priority
+    local limit = os.clock() + (position - root.Position).Magnitude / math.max(FlightSpeed, 1) + 3
+    while Running and Goal == position and Farming() and os.clock() < limit do
+        if Priority > started then return false end
+        root = Root()
+        if not root then return false end
+        if (root.Position - position).Magnitude <= 6 then return true end
+        task.wait()
+    end
+    return false
+end
+
+local function FindTool(filter)
+    for _, container in ipairs({Character(), Player:FindFirstChildOfClass("Backpack")}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") and filter(item) then return item end
+            end
+        end
+    end
+    return nil
+end
+
+local function ToolByTip(tip)
+    return FindTool(function(item) return item.ToolTip == tip end)
+end
+
+local function DataValue(name)
+    local data = Player:FindFirstChild("Data")
+    local value = data and data:FindFirstChild(name)
+    return value and value.Value
+end
+
+local function StatLevel(name)
+    local data = Player:FindFirstChild("Data")
+    local stats = data and data:FindFirstChild("Stats")
+    local stat = stats and stats:FindFirstChild(name)
+    local level = stat and stat:FindFirstChild("Level")
+    return level and level.Value or 0
+end
+
+local function BestTool()
+    local levels = {Melee = StatLevel("Melee"), Sword = StatLevel("Sword"), Gun = StatLevel("Gun"), ["Blox Fruit"] = StatLevel("Demon Fruit")}
+    local order = {"Melee", "Sword", "Gun", "Blox Fruit"}
+    table.sort(order, function(a, b) return levels[a] > levels[b] end)
+    if order[1] == "Melee" and levels.Melee - levels.Sword <= 250 and ToolByTip("Sword") then
+        return ToolByTip("Sword")
+    end
+    for _, tip in ipairs(order) do
+        local tool = ToolByTip(tip)
+        if tool then return tool end
+    end
+    return nil
+end
+
+local function EquipWeapon()
+    local humanoid = Humanoid(Character())
+    if not humanoid then return nil end
+    local tool
+    if State.AutoWeapon then
+        tool = BestTool()
+    elseif State.ManualWeapon ~= "" then
+        tool = FindTool(function(item) return item.Name == State.ManualWeapon end)
+    end
+    tool = tool or ToolByTip("Melee") or ToolByTip("Sword")
+    if tool and tool.Parent ~= Character() then humanoid:EquipTool(tool) end
+    return tool
+end
+
+local function GetHitSender()
+    if HitSender then return HitSender end
+    if type(getsenv) ~= "function" then return nil end
+    local scripts = Player:FindFirstChild("PlayerScripts")
+    if not scripts then return nil end
+    for _, item in ipairs(scripts:GetChildren()) do
+        if item:IsA("LocalScript") then
+            local ok, env = pcall(getsenv, item)
+            if ok and env and env._G and type(env._G.SendHitsToServer) == "function" then
+                HitSender = env._G.SendHitsToServer
+                return HitSender
+            end
+        end
+    end
+    return nil
+end
+
+local function HitNearby()
+    local root = Root()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
+    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+    if not root or not enemies or not registerAttack or not registerHit then return end
+    local first
+    local others = {}
+    for _, model in ipairs(enemies:GetChildren()) do
+        local part = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
+        if part and Alive(model) and (part.Position - root.Position).Magnitude <= 60 then
+            if not first then first = part end
+            table.insert(others, {model, part})
+        end
+    end
+    if not first then return end
+    registerAttack:FireServer(0)
+    local sender = GetHitSender()
+    if sender then
+        sender(first, others)
+    else
+        registerHit:FireServer(first, others)
+    end
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(0.1)
+        if State.FastAttack then
+            local character = Character()
+            if character and character:FindFirstChildOfClass("Tool") then
+                pcall(HitNearby)
+            end
+        end
+    end
+end)
+
+local function Attack(model)
+    if not Farming() or not Alive(model) then return false end
+    local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
+    if not targetRoot then return false end
+
+    State.CurrentTarget = model.Name
+    local tracked = Humanoid(model)
+    if tracked and not State.TrackedEnemies[tracked] then
+        State.TrackedEnemies[tracked] = true
+        tracked.Died:Connect(function() State.NPCKillCount += 1 end)
+    end
+
+    if not Anchor or (AnchorName ~= model.Name and Priority ~= 4) or (targetRoot.Position - Anchor).Magnitude > 350 then
+        Anchor = targetRoot.Position
+        AnchorName = model.Name
+    end
+
+    local position = (State.BringNPC and Anchor or targetRoot.Position) + Vector3.new(0, State.AttackDistance, 0)
+    local root = Root()
+    if not root then return false end
+    local distance = (root.Position - position).Magnitude
+    if State.Turbo and Priority == 4 and distance <= 1000 then
+        Goal = position
+        root.CFrame = CFrame.new(position) * root.CFrame.Rotation
+        LastPosition = position
+    elseif distance > 40 then
+        MoveTo(position)
+    else
+        Goal = position
+    end
+
+    local tool = EquipWeapon()
+    local click = tool and tool:FindFirstChild("LeftClickRemote")
+    if click and tool.ToolTip == "Blox Fruit" then
+        click:FireServer((targetRoot.Position - root.Position).Unit, 1)
+    elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
+        local virtual = game:GetService("VirtualUser")
+        pcall(function()
+            virtual:CaptureController()
+            virtual:ClickButton1(Vector2.new(851, 158))
+        end)
+    end
+    return true
+end
+
+FruitWords = {"fruit","kilo","rocket","spin","chop","spring","bomb","smoke","spike","flame","ice","sand",
+    "dark","light","rubber","barrier","ghost","magma","quake","buddha","love","spider","sound","phoenix",
+    "portal","rumble","pain","blizzard","gravity","mammoth","trex","dough","shadow","venom","control",
+    "spirit","dragon","leopard","kitsune"}
+
+local function IsFruitName(name)
+    name = string.lower(name)
+    for _, word in ipairs(FruitWords) do
+        if name:find(word, 1, true) then return true end
+    end
+    return false
+end
+
+local function WorldFruits()
+    local found = {}
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        local isTool = obj:IsA("Tool")
+        if isTool or obj:IsA("Model") then
+            local lower = string.lower(obj.Name)
+            local part = obj:FindFirstChild("Handle")
+            if part and (lower:find("fruit") or (isTool and (obj.Name:find("%-") or IsFruitName(obj.Name)))) then
+                table.insert(found, {obj, part})
+            end
+        end
+    end
+    return found
+end
+
+local function FindWorldFruit()
+    local root = Root()
+    local best, bestPart, bestDistance = nil, nil, math.huge
+    for _, entry in ipairs(WorldFruits()) do
+        local distance = root and (entry[2].Position - root.Position).Magnitude or 0
+        if distance < bestDistance then
+            best, bestPart, bestDistance = entry[1], entry[2], distance
+        end
+    end
+    return best, bestPart
+end
+
+local function TouchFruit(part)
+    local root = Root()
+    if root and part.Parent and typeof(firetouchinterest) == "function" then
+        pcall(function()
+            firetouchinterest(root, part, 0)
+            task.wait(0.1)
+            firetouchinterest(root, part, 1)
+        end)
+    end
+end
+
+local function CollectFruit()
+    local fruit, part = FindWorldFruit()
+    if not fruit or not part then return false end
+    if MoveTo(part.Position) then TouchFruit(part) end
+    return true
+end
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local CommF = Remotes:WaitForChild("CommF_")
+local ItemReplicationService, ItemConfig
+local KnownFruitSet = {}
+local FruitCacheReady = false
+
+local function LoadFruitCacheModules()
+    if FruitCacheReady then return true end
+    local ok = pcall(function()
+        ItemReplicationService = require(ReplicatedStorage:WaitForChild("ItemReplicationService", 5))
+        ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig", 5))
+    end)
+    FruitCacheReady = ok and ItemReplicationService ~= nil and ItemConfig ~= nil
+    return FruitCacheReady
+end
+
+local function UnwrapItemResult(result)
+    if type(result) == "table" and type(result.unwrap) == "function" then
+        local ok, value = pcall(function() return result:unwrap() end)
+        if ok then return value end
+    end
+    return result
+end
+
+local function NormalizeFruitDisplayName(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return nil end
+    if not name:lower():find(" fruit", 1, true) then name = name .. " Fruit" end
+    if KnownFruitSet[name] then return name end
+    local lower = name:lower()
+    for fruitName in pairs(KnownFruitSet) do
+        if fruitName:lower() == lower then return fruitName end
+    end
+    return nil
+end
+
+FruitPrices = {}
+FruitKeys = {}
+
+local function GetFruitSnapshot()
+    local counts = {}
+    local cap = tonumber(DataValue("FruitCap")) or 0
+    if not LoadFruitCacheModules() then return counts, cap, false end
+    local ok, entries = pcall(function()
+        return ItemReplicationService._UserCache[Player.UserId]:GetItems("Quantity")
+    end)
+    if not ok or type(entries) ~= "table" then return counts, cap, false end
+    for _, entry in pairs(entries) do
+        if type(entry) == "table" and entry.ItemId then
+            local matchOk, result = pcall(function() return ItemConfig.match(entry.ItemId) end)
+            if matchOk then
+                local item = UnwrapItemResult(result)
+                if type(item) == "table" and item.Index and item.Index.IdType == "PhysicalMoveset" then
+                    local display = item.Display and item.Display.Name or item.Index.StorageKey
+                    local fruitName = NormalizeFruitDisplayName(display) or NormalizeFruitDisplayName(item.Index.StorageKey)
+                    local quantity = tonumber(entry.Value) or 0
+                    if fruitName and quantity > 0 then
+                        FruitPrices[fruitName] = tonumber(item.Quality and item.Quality.MoneyPrice)
+                        local key = tostring(item.Index.StorageKey or "")
+                        local base = fruitName:gsub(" Fruit$", "")
+                        local half = (#key - 1) // 2
+                        local valid = half > 0 and key == key:sub(1, half) .. "-" .. key:sub(1, half)
+                        FruitKeys[fruitName] = valid and key or (base .. "-" .. base)
+                        counts[fruitName] = (counts[fruitName] or 0) + quantity
+                    end
+                end
+            end
+        end
+    end
+    return counts, cap, true
+end
+
+Unstored = {}
+UnstoreStatus = "Desligado"
+UnstoreMaxPrice = 1000000
+StoreMin = 1
+FruitRarity = {}
+for level, names in ipairs({
+    {"Rocket","Spin","Blade","Chop","Spring","Bomb","Smoke","Spike"},
+    {"Flame","Eagle","Falcon","Ice","Sand","Diamond","Dark"},
+    {"Light","Rubber","Barrier","Ghost","Revive","Magma"},
+    {"Quake","Buddha","Love","Creation","Spider","Sound","Phoenix","Portal","Rumble","Lightning","Pain","Blizzard"},
+    {"Gravity","Mammoth","T-Rex","Dough","Shadow","Venom","Control","Gas","Spirit","Leopard","Tiger","Yeti","Kitsune","Dragon"}
+}) do
+    for _, base in ipairs(names) do FruitRarity[base .. " Fruit"] = level end
+end
+
+local function Invoke(...)
+    local args = table.pack(...)
+    local ok, result = pcall(function()
+        return CommF:InvokeServer(table.unpack(args, 1, args.n))
+    end)
+    return ok, result
+end
+
+local function GetTools()
+    local list, seen = {}, {}
+    for _, container in ipairs({Player:FindFirstChildOfClass("Backpack"), Character()}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and not seen[tool.Name] then
+                    seen[tool.Name] = true
+                    table.insert(list, tool.Name)
+                end
+            end
+        end
+    end
+    table.sort(list)
+    return list
+end
+
+local KnownFruitNames = {
+    "Rocket Fruit","Spin Fruit","Blade Fruit","Spring Fruit","Bomb Fruit","Smoke Fruit","Spike Fruit",
+    "Flame Fruit","Eagle Fruit","Ice Fruit","Sand Fruit","Diamond Fruit","Dark Fruit","Light Fruit",
+    "Rubber Fruit","Barrier Fruit","Ghost Fruit","Magma Fruit","Quake Fruit","Buddha Fruit","Love Fruit",
+    "Spider Fruit","Sound Fruit","Phoenix Fruit","Portal Fruit","Rumble Fruit","Pain Fruit","Blizzard Fruit",
+    "Gravity Fruit","Mammoth Fruit","T-Rex Fruit","Dough Fruit","Shadow Fruit","Venom Fruit","Control Fruit",
+    "Spirit Fruit","Leopard Fruit","Yeti Fruit","Kitsune Fruit","Dragon Fruit","Tiger Fruit","Creation Fruit",
+    "Chop Fruit","Door Fruit","Falcon Fruit","Lightning Fruit","Paw Fruit","Revive Fruit","String Fruit"
+}
+for _, fruitName in ipairs(KnownFruitNames) do KnownFruitSet[fruitName] = true end
+
+local function IsFruitTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    return KnownFruitSet[tool.Name] == true or tool.Name:match(" Fruit$") ~= nil
+end
+
+local function GetFruitTools()
+    local found = {}
+    for _, container in ipairs({Player:FindFirstChildOfClass("Backpack"), Character()}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if IsFruitTool(item) then table.insert(found, item) end
+            end
+        end
+    end
+    return found
+end
+
+local function StoreFruitTool(tool)
+    if not IsFruitTool(tool) then return false end
+    local name = tool.Name
+    local base = name:gsub(" Fruit$", "")
+    local original = tool:GetAttribute("OriginalName")
+    local key = type(original) == "string" and original ~= "" and original or (base .. "-" .. base)
+    Invoke("StoreFruit", key, tool)
+    task.wait(0.5)
+    if tool.Parent == Player:FindFirstChildOfClass("Backpack") or tool.Parent == Character() then
+        State.LeftoverFruits[name] = true
+        return false
+    end
+    State.LeftoverFruits[name] = nil
+    State.FruitStoredCount += 1
+    return true
+end
+
+-- Frutas guardadas com preço em Beli dentro do filtro
+function UnstoreCandidates()
+    local list = {}
+    local stored, _, ready = GetFruitSnapshot()
+    for name in pairs(stored) do
+        local price = FruitPrices[name]
+        if price and price <= UnstoreMaxPrice then
+            table.insert(list, {Key = FruitKeys[name], Name = name, Price = price})
+        end
+    end
+    table.sort(list, function(a, b) return a.Price < b.Price end)
+    return list, ready
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(3)
+        if State.AutoUnstore then
+            pcall(function()
+                if #GetFruitTools() > 0 then
+                    UnstoreStatus = "Você já está com uma fruta"
+                    return
+                end
+                table.clear(Unstored)
+                if FindTool(function(item) return item.Name == "Special Microchip" end) then
+                    UnstoreStatus = "Pausado: já tem microchip"
+                    return
+                end
+                if os.clock() < RaidStarting or Priority == 4 then
+                    UnstoreStatus = "Pausado durante a raid"
+                    return
+                end
+                local list, ready = UnstoreCandidates()
+                if not ready then
+                    UnstoreStatus = "Inventário ainda carregando"
+                    return
+                end
+                if #list == 0 then
+                    UnstoreStatus = "Nenhuma fruta dentro do filtro"
+                    return
+                end
+                for _, fruit in ipairs(list) do
+                    Unstored[fruit.Name] = true
+                    Invoke("LoadFruit", fruit.Key)
+                    task.wait(1)
+                    if #GetFruitTools() > 0 then
+                        UnstoreStatus = "Tirou " .. fruit.Name
+                        table.insert(State.FruitLog, 1, "📤 " .. fruit.Name .. " desarmazenada")
+                        return
+                    end
+                end
+                UnstoreStatus = "O jogo recusou retirar (cooldown ou nível)"
+            end)
+        end
+    end
+end)
+
+local function GetBackpackFruitCounts()
+    local counts = {}
+    for _, tool in ipairs(GetFruitTools()) do
+        counts[tool.Name] = (counts[tool.Name] or 0) + 1
+    end
+    return counts
+end
+
+local function RefreshFruitEvents()
+    local stored, cap, ready = GetFruitSnapshot()
+    local backpack = GetBackpackFruitCounts()
+    if State.FruitSnapshotReady then
+        for name, quantity in pairs(backpack) do
+            local added = quantity - (State.LastBackpackSnapshot[name] or 0)
+            if added > 0 then
+                State.FruitPickupCount += added
+                table.insert(State.FruitLog, 1, "🍎 " .. name .. " x" .. added .. " na mochila")
+            end
+        end
+        for name, quantity in pairs(stored) do
+            local added = quantity - (State.LastStoredSnapshot[name] or 0)
+            if added > 0 then table.insert(State.FruitLog, 1, "📦 " .. name .. " +" .. added .. " guardada") end
+        end
+    end
+    State.FruitSnapshotReady = State.FruitSnapshotReady or ready
+    State.LastBackpackSnapshot = backpack
+    if ready then State.LastStoredSnapshot = stored end
+    while #State.FruitLog > 8 do table.remove(State.FruitLog) end
+    return stored, cap, ready, backpack
+end
+
+local function FruitESP()
+    local root = Root()
+    local seen = {}
+    if State.FruitESP and root then
+        for _, entry in ipairs(WorldFruits()) do
+            local fruit, part = entry[1], entry[2]
+            seen[part] = true
+            local gui = State.ESPObjects[part]
+            if not gui or not gui.Parent then
+                gui = Instance.new("BillboardGui")
+                gui.Name = "DesgracaFruitESP"
+                gui.AlwaysOnTop = true
+                gui.Size = UDim2.fromOffset(200, 40)
+                gui.StudsOffset = Vector3.new(0, 2, 0)
+                local label = Instance.new("TextLabel")
+                label.Name = "Info"
+                label.Size = UDim2.fromScale(1, 1)
+                label.BackgroundTransparency = 1
+                label.Font = Enum.Font.GothamBold
+                label.TextSize = 14
+                label.TextColor3 = Color3.fromRGB(235, 245, 255)
+                label.TextStrokeTransparency = 0
+                label.Parent = gui
+                gui.Parent = part
+                State.ESPObjects[part] = gui
+            end
+            gui.Info.Text = fruit.Name .. "\n" .. math.floor((part.Position - root.Position).Magnitude) .. " studs"
+        end
+    end
+    for part, gui in pairs(State.ESPObjects) do
+        if not seen[part] then
+            gui:Destroy()
+            State.ESPObjects[part] = nil
+        end
+    end
+end
+
+local function InRaid()
+    local gui = Player:FindFirstChild("PlayerGui")
+    local main = gui and gui:FindFirstChild("Main")
+    local hud = main and main:FindFirstChild("TopHUDList")
+    local timer = hud and hud:FindFirstChild("RaidTimer")
+    return timer ~= nil and timer.Visible
+end
+
+local function RaidIslandPosition()
+    local root = Root()
+    if not root then return nil end
+    local origin = Workspace:FindFirstChild("_WorldOrigin")
+    local locations = origin and origin:FindFirstChild("Locations")
+    local map = Workspace:FindFirstChild("Map")
+    local raidMap = map and map:FindFirstChild("RaidMap")
+    for index = 5, 1, -1 do
+        for _, source in ipairs({{locations, "Island " .. index}, {raidMap, "RaidIsland" .. index}}) do
+            local container, name = source[1], source[2]
+            for _, island in ipairs(container and container:GetChildren() or {}) do
+                if island.Name == name then
+                    local position = island:GetPivot().Position
+                    if (position - root.Position).Magnitude <= 3000 then
+                        return position, index
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function BuyRaidChip()
+    if State.SelectedChip ~= "" then
+        Invoke("RaidsNpc", "Select", State.SelectedChip)
+    end
+end
+
+local function GetRaidSummonDetector()
+    local map = Workspace:FindFirstChild("Map")
+    if not map then return nil end
+    local circle = map:FindFirstChild("CircleIsland")
+    local boat = map:FindFirstChild("Boat Castle")
+    local summon = (circle and circle:FindFirstChild("RaidSummon2"))
+        or (boat and boat:FindFirstChild("RaidSummon2"))
+    local button = summon and summon:FindFirstChild("Button")
+    local main = button and button:FindFirstChild("Main")
+    return main and main:FindFirstChildOfClass("ClickDetector")
+end
+
+local function RaidCombat()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local root = Root()
+    if not enemies or not root then return end
+    local island, index = RaidIslandPosition()
+    local nearest, nearestDistance = nil, 1000
+    for _, enemy in ipairs(enemies:GetChildren()) do
+        local part = enemy:FindFirstChild("HumanoidRootPart")
+        if part and Alive(enemy) then
+            local distance = (part.Position - root.Position).Magnitude
+            if State.RaidAura and index and index >= 4 and distance <= 600
+                and type(isnetworkowner) == "function" and isnetworkowner(part) then
+                Humanoid(enemy).Health = 0
+            elseif distance < nearestDistance then
+                nearest, nearestDistance = enemy, distance
+            end
+        end
+    end
+    if nearest then
+        Attack(nearest)
+    elseif island then
+        MoveTo(island + Vector3.new(0, 35, 0))
+    end
+end
+
+CakeNames = {"Head Baker", "Baking Staff", "Cake Guard", "Cookie Crafter"}
+CocoaNames = {"Cocoa Warrior", "Chocolate Bar Battler"}
+EliteNames = {"Deandre", "Diablo", "Urban"}
+CakeSpots = {
+    Vector3.new(-2216, 103, -12869), Vector3.new(-1888, 98, -12998),
+    Vector3.new(-1598, 64, -12245), Vector3.new(-2374, 58, -12125)
+}
+QuestGiver = Vector3.new(-1928, 38, -12843)
+PirateCastle = Vector3.new(-5515, 343, -3013)
+CastleEntrance = Vector3.new(-5083, 315, -3176)
+Sea2Lab = Vector3.new(-6438.7, 252, -4501.5)
+Sea3Lab = Vector3.new(-5017.4, 316, -2823)
+Sea2 = game.PlaceId == 4442272183 or game.PlaceId == 79091703265657
+Sea3 = game.PlaceId == 7449423635 or game.PlaceId == 100117331123089
+CocoaSpot = Vector3.new(233, 50, -12201)
+SpotIndex = 1
+CocoaCount = 0
+LastInventory = 0
+LastEntrance = 0
+
+local function FindMob(names, stored)
+    local root = Root()
+    if not root then return nil end
+    local containers = {Workspace:FindFirstChild("Enemies")}
+    if stored then table.insert(containers, ReplicatedStorage) end
+    for _, container in ipairs(containers) do
+        local best, bestDistance = nil, math.huge
+        for _, model in ipairs(container:GetChildren()) do
+            if model:IsA("Model") and table.find(names, model.Name) and Alive(model) then
+                local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
+                local distance = (part.Position - root.Position).Magnitude
+                if distance < bestDistance then best, bestDistance = model, distance end
+            end
+        end
+        if best then return best end
+    end
+    return nil
+end
+
+local function QuestText()
+    local gui = Player:FindFirstChild("PlayerGui")
+    local main = gui and gui:FindFirstChild("Main")
+    local quest = main and main:FindFirstChild("Quest")
+    if not quest or not quest.Visible then return nil end
+    local container = quest:FindFirstChild("Container")
+    local title = container and container:FindFirstChild("QuestTitle")
+    local label = title and title:FindFirstChild("Title")
+    return label and label.Text or ""
+end
+
+local function TakeBakerQuest()
+    local text = QuestText()
+    if text and string.find(text, "Head Baker", 1, true) then return true end
+    if text then
+        Invoke("AbandonQuest")
+        task.wait(0.3)
+    end
+    if MoveTo(QuestGiver) then
+        Invoke("StartQuest", "CakeQuest2", 2)
+        task.wait(0.5)
+    end
+    return QuestText() ~= nil
+end
+
+local function FarmCake()
+    local quest = State.AutoQuest and (DataValue("Level") or 0) >= 2275
+    if quest and not TakeBakerQuest() then return end
+    local mob = quest and FindMob({"Head Baker"})
+        or AnchorName and table.find(CakeNames, AnchorName) and FindMob({AnchorName})
+        or FindMob(CakeNames)
+    if mob then
+        Attack(mob)
+    elseif MoveTo(CakeSpots[SpotIndex]) then
+        task.wait(1)
+        SpotIndex = SpotIndex % #CakeSpots + 1
+    end
+end
+
+local function HasItem(name)
+    return FindTool(function(item) return item.Name == name end) ~= nil
+end
+
+local function FarmDough()
+    if HasItem("Sweet Chalice") then
+        FarmCake()
+        return
+    end
+    if os.clock() - LastInventory > 5 then
+        LastInventory = os.clock()
+        local ok, inventory = Invoke("getInventory")
+        if ok and type(inventory) == "table" then
+            CocoaCount = 0
+            for _, item in ipairs(inventory) do
+                if item.Name == "Conjured Cocoa" then CocoaCount = item.Count or 1 end
+            end
+        end
+    end
+    local chalice = HasItem("God's Chalice")
+    if chalice and CocoaCount >= 10 then
+        Invoke("SweetChaliceNpc")
+        LastInventory = 0
+        task.wait(1)
+    elseif CocoaCount < 10 then
+        local mob = FindMob(CocoaNames)
+        if mob then Attack(mob) else MoveTo(CocoaSpot) end
+    else
+        local elite = not chalice and FindMob(EliteNames, true)
+        if elite then
+            local text = QuestText()
+            if not text or not string.find(text, elite.Name, 1, true) then
+                if text then Invoke("AbandonQuest") end
+                Invoke("EliteHunter")
+            end
+            Attack(elite)
+        else
+            FarmCake()
+        end
+    end
+end
+
+-- Usa o portal do Castelo quando estiver longe (Sea 3)
+function EnterCastle()
+    local root = Root()
+    if not Sea3 or not root or (root.Position - CastleEntrance).Magnitude <= 2500
+        or os.clock() - LastEntrance < 15 then return false end
+    LastEntrance = os.clock()
+    State.CurrentTask = "Entrando no Castelo do Mar"
+    StopFlight()
+    LastPosition = nil
+    Invoke("requestEntrance", CastleEntrance)
+    root = Root()
+    if root then root.CFrame = root.CFrame + Vector3.new(0, 50, 0) end
+    task.wait(0.5)
+    return true
+end
+
+-- Voa até o laboratório da raid e aperta o botão
+function StartRaid()
+    local root = Root()
+    if not root then return end
+    local map = Workspace:FindFirstChild("Map")
+    local second = Sea2 or (not Sea3 and map and map:FindFirstChild("CircleIsland"))
+    if not second and EnterCastle() then return end
+    local detector = GetRaidSummonDetector()
+    if not detector then
+        State.CurrentTask = "Voando para o laboratório da raid"
+        if MoveTo(second and Sea2Lab or Sea3Lab) then
+            State.CurrentTask = "Procurando o botão da raid"
+        end
+        return
+    end
+    local button = detector.Parent
+    local spot = button.Position + Vector3.new(0, 4, 0)
+    if (root.Position - spot).Magnitude > 10 then
+        State.CurrentTask = "Voando até o botão da raid"
+        if not MoveTo(spot) then return end
+    end
+    if type(fireclickdetector) ~= "function" then
+        State.CurrentTask = "Executor sem fireclickdetector: aperte o botão"
+        return
+    end
+    if os.clock() - State.LastSummon >= 10 then
+        State.LastSummon = os.clock()
+        State.CurrentTask = "Iniciando a raid"
+        pcall(fireclickdetector, detector)
+        RaidStarting = os.clock() + 20
+        Priority = 4
+    end
+end
+
+PirateUntil = 0
+
+local function PirateEnemy()
+    local root = Root()
+    local best, bestDistance = nil, math.huge
+    for _, container in ipairs({Workspace:FindFirstChild("Enemies"), ReplicatedStorage}) do
+        for _, model in ipairs(container:GetChildren()) do
+            if model:IsA("Model") and Alive(model) then
+                local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
+                if root and (part.Position - PirateCastle).Magnitude <= 800 then
+                    local distance = (part.Position - root.Position).Magnitude
+                    if distance < bestDistance then best, bestDistance = model, distance end
+                end
+            end
+        end
+        if best then return best end
+    end
+    return nil
+end
+
+local function ReadNotice(label)
+    if not label:IsA("TextLabel") then return end
+    task.wait()
+    local text = string.lower(label.Text)
+    if text:find("good job") or text:find("bom trabalho") then
+        PirateUntil = 0
+    elseif (text:find("pirate") and text:find("castle")) or (text:find("pirata") and text:find("castelo")) then
+        PirateUntil = os.clock() + 90
+    end
+end
+
+Connections.Notice = Player:WaitForChild("PlayerGui").DescendantAdded:Connect(ReadNotice)
+
+local function GetPriority()
+    if InRaid() then
+        RaidStarting = 0
+        return 4
+    end
+    if os.clock() < RaidStarting then return 4 end
+    if State.AutoPirateRaid then
+        if PirateEnemy() then
+            PirateUntil = os.clock() + 30
+            return 3
+        end
+        if os.clock() < PirateUntil then return 3 end
+    end
+    if State.TweenFruit and FindWorldFruit() then return 2 end
+    return 1
+end
+
+local function Think()
+    Priority = GetPriority()
+    if Priority == 4 then
+        State.CurrentTask = "Fazendo raid"
+        if InRaid() then RaidCombat() else StopFlight() end
+        return
+    end
+    if Priority == 3 then
+        local pirate = PirateEnemy()
+        State.CurrentTask = "Raid pirata"
+        if pirate then
+            Attack(pirate)
+        elseif not EnterCastle() then
+            MoveTo(PirateCastle + Vector3.new(0, 30, 0))
+        end
+        return
+    end
+    if Priority == 2 then
+        State.CurrentTask = "Coletando fruta"
+        CollectFruit()
+        return
+    end
+    local boss = State.AutoKillDough and FindMob({"Dough King"}, true)
+        or State.AutoKillCake and FindMob({"Cake Prince"}, true)
+    if boss then
+        State.CurrentTask = "Matando " .. boss.Name
+        Attack(boss)
+    elseif (State.AutoRaidFull or State.AutoLeftover) and HasItem("Special Microchip") then
+        StartRaid()
+    elseif State.DoughFarm then
+        State.CurrentTask = "Preparando Dough King"
+        FarmDough()
+    elseif State.Katakuri then
+        State.CurrentTask = "Farmando Cake Island"
+        FarmCake()
+    else
+        State.CurrentTask = State.AutoRaidFull and "Esperando o microchip" or "Parado"
+        StopFlight()
+    end
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(0.25)
+        if Farming() then
+            pcall(function() Priority = GetPriority() end)
+        else
+            Priority = 1
+            State.CurrentTask = "Parado"
+            State.CurrentTarget = "Nenhum"
+        end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(State.ActionDelay or 0.35)
+        if Farming() then
+            local ok, err = pcall(Think)
+            if not ok then LastError = tostring(err):sub(-90) end
+        end
+    end
+end)
+
+StoreRetry = {}
+task.spawn(function()
+    while Running do
+        task.wait(1)
+        if State.AutoStore then
+            for _, tool in ipairs(GetFruitTools()) do
+                if not Unstored[tool.Name] and (FruitRarity[tool.Name] or 5) >= StoreMin
+                    and os.clock() >= (StoreRetry[tool] or 0) then
+                    local ok, stored = pcall(StoreFruitTool, tool)
+                    if not ok or not stored then StoreRetry[tool] = os.clock() + 30 end
+                end
+            end
+        end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(0.2)
+        pcall(FruitESP)
+        if State.BringFruit and Priority < 3 and not InRaid() then
+            pcall(function()
+                local root = Root()
+                for _, entry in ipairs(WorldFruits()) do
+                    if root then
+                        entry[2].CFrame = root.CFrame
+                        TouchFruit(entry[2])
+                    end
+                end
+            end)
+        end
+    end
+    State.FruitESP = false
+    pcall(FruitESP)
+end)
+
+LastBuso = 0
+LastAbility = 0
+task.spawn(function()
+    while Running do
+        task.wait(0.5)
+        pcall(function()
+            local character = Character()
+            local humanoid = Humanoid(character)
+            if not humanoid or humanoid.Health <= 0 then return end
+            if Goal and not character:FindFirstChild("HasBuso") and os.clock() - LastBuso > 2 then
+                LastBuso = os.clock()
+                Invoke("Buso")
+            end
+            if State.AutoV3 and os.clock() - LastAbility > 3 then
+                LastAbility = os.clock()
+                Remotes.CommE:FireServer("ActivateAbility")
+            end
+            if State.AutoV4 then
+                local energy = character:FindFirstChild("RaceEnergy")
+                local transformed = character:FindFirstChild("RaceTransformed")
+                if energy and energy.Value >= 1 and transformed and not transformed.Value then
+                    local input = game:GetService("VirtualInputManager")
+                    input:SendKeyEvent(true, Enum.KeyCode.Y, false, game)
+                    task.wait(0.1)
+                    input:SendKeyEvent(false, Enum.KeyCode.Y, false, game)
+                end
+            end
+            local names = {}
+            for _, container in ipairs({character, Player:FindFirstChildOfClass("Backpack")}) do
+                for _, tool in ipairs(container:GetChildren()) do
+                    if tool:IsA("Tool") and table.find({"Melee", "Sword", "Gun", "Blox Fruit"}, tool.ToolTip) then
+                        table.insert(names, tool.Name)
+                    end
+                end
+            end
+            if #names > 0 then
+                table.sort(names)
+                table.clear(WeaponOptions)
+                for _, name in ipairs(names) do table.insert(WeaponOptions, name) end
+            end
+        end)
+    end
+end)
+
+HttpService = game:GetService("HttpService")
+ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
+Saved = {}
+Toggles = {}
+Restore = {}
+pcall(function()
+    if isfile(ConfigFile) then Saved = HttpService:JSONDecode(readfile(ConfigFile)) end
+end)
+
+function Persist()
+    pcall(function() writefile(ConfigFile, HttpService:JSONEncode(Saved)) end)
+end
+
+function Shutdown()
+    Running = false
+    for key, value in pairs(State) do
+        if value == true then State[key] = false end
+    end
+    StopFlight()
+    for _, connection in pairs(Connections) do connection:Disconnect() end
+    pcall(function() SnowLib:Unload() end)
+end
+
+if getgenv then
+    if getgenv().DesgracaShutdown then pcall(getgenv().DesgracaShutdown) end
+    getgenv().DesgracaShutdown = Shutdown
+end
+
+Details = {
+    SelectWeapon = {"sword", "Arma usada com o Auto Weapon desligado."},
+    AutoWeapon = {"sword", "Equipa a melhor pelos status. Sword ganha até 250 de diferença."},
+    AutoQuestCake = {"list", "Pega a missão do Head Baker e farma todos."},
+    AutoKatakuri = {"target", "Farma os 500 NPCs da ilha do bolo."},
+    AutoSpawnCakePrince = {"lock", "Spawna o Katakuri quando estiver liberado."},
+    AutoKillCakePrince = {"x-circle", "Mata o Katakuri quando ele spawnar."},
+    AutoDoughKingFarm = {"box", "Junta cacau, God's Chalice e Sweet Chalice."},
+    AutoKillDoughKing = {"target", "Mata o Dough King quando ele spawnar."},
+    AutoRandomFruits = {"refresh-cw", "Gira uma fruta aleatória quando puder."},
+    AutoStorageFruits = {"save", "Guarda no inventário as frutas coletadas."},
+    AutoBringFruits = {"download", "Puxa na hora as frutas do mapa."},
+    AutoTweenFruits = {"send", "Voa até a fruta em vez de puxar."},
+    AutoPirateRaid = {"bell", "Vai ao castelo só quando a raid começar."},
+    FruitsESP = {"eye", "Mostra nome e distância das frutas."},
+    SelectChip = {"list", "Escolhe o chip da raid."},
+    BuySelectedChip = {"download", "Compra o chip escolhido agora."},
+    AutoBuySelectedChip = {"refresh-cw", "Compra o chip sempre que puder."},
+    AutoRaidFull = {"charge", "Voa até o Castelo do Mar, começa e completa a raid."},
+    RaidAura45 = {"target", "Elimina os NPCs das ilhas 4 e 5."},
+    UnstorePrice = {"sliders-horizontal", "Preço máximo em Beli da fruta que pode sair."},
+    StoreFilter = {"sliders-horizontal", "Raridade mínima que será guardada."},
+    AutoUnstorageFruits = {"folder-open", "Tira primeiro a fruta mais barata dentro do filtro."},
+    AutoUseLeftoverFruits = {"trash", "Usa na raid as frutas que não couberam."},
+    FastAttack = {"sword", "Ataca rápido, mesmo sem farm ligado."},
+    BringNPC = {"user", "Junta os NPCs durante o farm e a raid."},
+    Turbo = {"charge", "Rajadas de até 3s. Rollback: volta em 30s. Raid: TP nos NPCs."},
+    FlightSpeed = {"scale", "Velocidade normal do voo."},
+    FarmAttackHeight = {"upload", "Altura acima dos NPCs."},
+    ActionDelay = {"settings", "Intervalo entre as ações do farm."},
+    AutoV3 = {"user", "Ativa a habilidade da raça V3."},
+    AutoV4 = {"charge", "Transforma na V4 com a barra cheia."},
+    StopAll = {"x-circle", "Desliga todas as automações."},
+    UnloadHub = {"x", "Fecha o hub."}
+}
+
+local function Describe(name, config)
+    local detail = Details[name]
+    if detail then
+        config.Icon = detail[1]
+        config.Description = detail[2]
+    end
+    return config
+end
+
+AddTab = Window.AddTab
+Window.AddTab = function(self, info)
+    local tab = AddTab(self, info)
+    for _, method in ipairs({"AddToggle", "AddSlider", "AddDropdown"}) do
+        local original = tab[method]
+        tab[method] = function(owner, name, config)
+            Describe(name, config)
+            local callback = config.Callback
+            local value = Saved[name]
+            if value ~= nil then
+                config.Default = value
+                table.insert(Restore, function() callback(value) end)
+            end
+            config.Callback = function(new)
+                Saved[name] = new
+                Persist()
+                callback(new)
+            end
+            local option = original(owner, name, config)
+            if method == "AddToggle" then Toggles[name] = option end
+            return option
+        end
+    end
+    local addButton = tab.AddButton
+    tab.AddButton = function(owner, name, config)
+        return addButton(owner, name, Describe(name, config))
+    end
+    return tab
+end
+
+-- ===== STATUS (primeira aba) =====
+local Status = Window:AddTab({Title = "Status", Icon = "info"})
+
+function Card(title)
+    local box = Status:AddParagraph({Title = title, Content = "Carregando..."})
+    local labels = {}
+    for _, object in ipairs(box:GetDescendants()) do
+        if object:IsA("TextLabel") then table.insert(labels, object) end
+    end
+    local body = labels[2]
+    if body then
+        body.RichText = true
+        body.TextSize = 12
+        body.LineHeight = 1.15
+    end
+    return function(lines)
+        if body then body.Text = table.concat(lines, "\n") end
+    end
+end
+
+Status:AddSection("Ao vivo")
+NowCard = Card("⚡ Agora")
+AccountCard = Card("👤 Sua conta")
+SessionCard = Card("📊 Sessão")
+Status:AddSection("Raid e frutas")
+RaidCard = Card("🌀 Raid")
+InventoryCard = Card("🎒 Inventário de frutas")
+LogCard = Card("📜 Últimas atividades")
+
+function Color(hex, text)
+    return '<font color="#' .. hex .. '"><b>' .. tostring(text) .. "</b></font>"
+end
+
+function Short(number)
+    number = tonumber(number) or 0
+    if number >= 1e9 then return string.format("%.1fB", number / 1e9) end
+    if number >= 1e6 then return string.format("%.1fM", number / 1e6) end
+    if number >= 1e3 then return string.format("%.1fK", number / 1e3) end
+    return tostring(math.floor(number))
+end
+
+function OnOff(value)
+    return value and Color("6EE678", "● ON") or Color("8296AA", "○ OFF")
+end
+
+function TurboText()
+    if not State.Turbo then return Color("8296AA", "desligado") end
+    local now = os.clock()
+    if now < TurboBlocked then
+        return Color("FF8A80", "rollback, volta em " .. math.ceil(TurboBlocked - now) .. "s")
+    end
+    if now - TurboLastFast < 0.1 then
+        return Color("6EE678", string.format("rápido %.1fs/%.1fs", TurboUsed, TurboMax))
+    end
+    if now - TurboLastFast < TurboPause then return Color("FFD36E", "desacelerando") end
+    return Color("6EE678", "pronto")
+end
+
+function UpdateStatus()
+    local elapsed = math.floor(os.clock() - StartedAt)
+    local humanoid = Humanoid(Character())
+    NowCard({
+        "Tarefa: " .. Color("70E2DA", State.CurrentTask),
+        "Alvo: " .. Color("B1A5FF", State.CurrentTarget),
+        "Turbo: " .. TurboText(),
+        "Último erro: " .. (LastError and Color("FF8A80", (LastError:gsub("[<>&]", " "))) or Color("6EE678", "nenhum")),
+        "Vida: " .. Color("6EE678", humanoid and (math.floor(humanoid.Health) .. "/" .. math.floor(humanoid.MaxHealth)) or "-"),
+        "Tempo ligado: " .. Color("FAFDFF", string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
+    })
+    AccountCard({
+        "Level: " .. Color("FFD36E", DataValue("Level") or "-") .. "   Raça: " .. Color("B1A5FF", DataValue("Race") or "-"),
+        "Beli: " .. Color("6EE678", "$" .. Short(DataValue("Beli"))) .. "   Fragmentos: " .. Color("D58CFF", "ƒ" .. Short(DataValue("Fragments")))
+    })
+    SessionCard({
+        "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
+            .. "  (" .. Short(State.NPCKillCount * 3600 / math.max(elapsed, 60)) .. "/h)",
+        "Frutas recebidas: " .. Color("FFD36E", State.FruitPickupCount) .. "   Guardadas: " .. Color("6EE678", State.FruitStoredCount),
+        "Katakuri " .. OnOff(State.Katakuri) .. "   Raid " .. OnOff(State.AutoRaidFull) .. "   Fast " .. OnOff(State.FastAttack)
+    })
+    local _, island = RaidIslandPosition()
+    RaidCard({
+        "Chip escolhido: " .. Color("70E2DA", State.SelectedChip),
+        "Microchip: " .. (HasItem("Special Microchip") and Color("6EE678", "na mochila") or Color("FF8A80", "não tem")),
+        "Situação: " .. (InRaid() and Color("6EE678", "em raid, ilha " .. tostring(island or "?")) or Color("8296AA", "fora da raid")),
+        "Desarmazenar: " .. Color("FFD36E", State.AutoUnstore and UnstoreStatus or "Desligado")
+    })
+    local stored, cap, ready, backpack = RefreshFruitEvents()
+    local lines, types, total = {}, 0, 0
+    for name, quantity in pairs(stored) do
+        types += 1
+        total += quantity
+        local color = (cap > 0 and quantity >= cap) and "FF8A80" or "6EE678"
+        table.insert(lines, "• " .. name .. "  " .. Color(color, quantity .. "/" .. cap)
+            .. "  " .. Color("FFD36E", FruitPrices[name] and ("$" .. Short(FruitPrices[name])) or "?"))
+    end
+    table.sort(lines)
+    table.insert(lines, 1, "Tipos: " .. Color("70E2DA", types) .. "   Total: " .. Color("70E2DA", total) .. "   Limite: " .. Color("FFD36E", cap))
+    for name, quantity in pairs(backpack) do
+        table.insert(lines, "🎒 " .. name .. " x" .. quantity)
+    end
+    if not ready then table.insert(lines, "Inventário ainda carregando...") end
+    InventoryCard(lines)
+    LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
+end
+
+task.spawn(function()
+    while Running do
+        pcall(UpdateStatus)
+        task.wait(1)
+    end
+end)
+
+-- ===== KATAKURI =====
+local Katakuri = Window:AddTab({Title = "Katakuri", Icon = "sword"})
+Katakuri:AddSection("Katakuri / Dough King")
+WeaponOptions = GetTools()
+if #WeaponOptions == 0 then WeaponOptions = {"No tools found"} end
+Katakuri:AddDropdown("SelectWeapon", {
+    Title = "Select Weapon", Values = WeaponOptions, Default = WeaponOptions[1],
+    Callback = function(v) State.ManualWeapon = v end
+})
+
+function Toggle(tab, name, title, key)
+    tab:AddToggle(name, {
+        Title = title, Default = false,
+        Callback = function(v) State[key] = v end
+    })
+end
+
+Toggle(Katakuri, "AutoWeapon", "Auto Weapon", "AutoWeapon")
+Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")
+Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
+Toggle(Katakuri, "AutoSpawnCakePrince", "Auto Open Katakuri", "AutoSpawnCake")
+Toggle(Katakuri, "AutoKillCakePrince", "Auto Kill Katakuri", "AutoKillCake")
+Toggle(Katakuri, "AutoDoughKingFarm", "Auto Dough King", "DoughFarm")
+Toggle(Katakuri, "AutoKillDoughKing", "Auto Kill Dough King", "AutoKillDough")
+
+-- ===== FRUTAS E RAID =====
+local Fruits = Window:AddTab({Title = "Fruits", Icon = "box"})
+Fruits:AddSection("Fruit Automation")
+Toggle(Fruits, "AutoRandomFruits", "Auto Random Fruits", "AutoRandomFruit")
+StoreFilters = {["Todas"] = 1, ["Incomum+"] = 2, ["Raro+"] = 3, ["Lendário+"] = 4, ["Só Mítico"] = 5}
+Fruits:AddDropdown("StoreFilter", {
+    Title = "Filtro do Storage",
+    Values = {"Todas", "Incomum+", "Raro+", "Lendário+", "Só Mítico"},
+    Default = "Todas",
+    Callback = function(v) StoreMin = StoreFilters[v] or 1 end
+})
+Toggle(Fruits, "AutoStorageFruits", "Auto Storage Fruits", "AutoStore")
+Toggle(Fruits, "AutoBringFruits", "Auto Bring Fruits", "BringFruit")
+Toggle(Fruits, "AutoTweenFruits", "Auto Tween Fruits", "TweenFruit")
+Toggle(Fruits, "AutoPirateRaid", "Auto Pirate Raid", "AutoPirateRaid")
+Toggle(Fruits, "FruitsESP", "Fruits ESP", "FruitESP")
+
+Fruits:AddDivider()
+Fruits:AddSection("Raids")
+Fruits:AddDropdown("SelectChip", {
+    Title = "Select Chip",
+    Values = {"Flame","Ice","Quake","Light","Dark","Spider","Magma","Buddha","Sand","Phoenix","Dough"},
+    Default = "Flame",
+    Callback = function(v) State.SelectedChip = v end
+})
+Fruits:AddButton("BuySelectedChip", {
+    Title = "Buy Selected Chip", ButtonTitle = "Buy",
+    Callback = function() BuyRaidChip() end
+})
+Toggle(Fruits, "AutoBuySelectedChip", "Auto Buy Selected Chip", "AutoBuyChip")
+Toggle(Fruits, "AutoRaidFull", "Auto Raid", "AutoRaidFull")
+Toggle(Fruits, "RaidAura45", "Kill Aura 4-5 Island", "RaidAura")
+
+Fruits:AddDivider()
+Fruits:AddSection("Desarmazenar")
+UnstoreFilters = {["Até 100K"] = 100000, ["Até 500K"] = 500000, ["Até 1M"] = 1000000,
+    ["Até 2.5M"] = 2500000, ["Qualquer preço"] = math.huge}
+Fruits:AddDropdown("UnstorePrice", {
+    Title = "Filtro do Unstorage",
+    Values = {"Até 100K", "Até 500K", "Até 1M", "Até 2.5M", "Qualquer preço"},
+    Default = "Até 1M",
+    Callback = function(v) UnstoreMaxPrice = UnstoreFilters[v] or 1000000 end
+})
+Fruits:AddToggle("AutoUnstorageFruits", {
+    Title = "Auto Unstorage Fruits", Default = false,
+    Callback = function(v)
+        State.AutoUnstore = v
+        if not v then table.clear(Unstored) end
+    end
+})
+Toggle(Fruits, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover")
+
+-- ===== CONFIGS =====
+local Configs = Window:AddTab({Title = "Configs", Icon = "settings"})
+Configs:AddSection("Combat")
+Toggle(Configs, "FastAttack", "Fast Attack", "FastAttack")
+Toggle(Configs, "BringNPC", "Bring NPC", "BringNPC")
+Configs:AddDivider()
+Configs:AddSection("Movement")
+Toggle(Configs, "Turbo", "Turbo", "Turbo")
+Configs:AddSlider("FlightSpeed", {
+    Title = "Flight Speed", Min = 50, Max = 300, Default = 300, Rounding = 0,
+    Callback = function(v) FlightSpeed = v end
+})
+Configs:AddSlider("FarmAttackHeight", {
+    Title = "Farm Height", Min = 5, Max = 40, Default = 20, Rounding = 0,
+    Callback = function(v) State.AttackDistance = v end
+})
+Configs:AddSlider("ActionDelay", {
+    Title = "Action Delay", Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
+    Callback = function(v) State.ActionDelay = v end
+})
+Configs:AddDivider()
+Configs:AddSection("Race")
+Toggle(Configs, "AutoV3", "Auto V3", "AutoV3")
+Toggle(Configs, "AutoV4", "Auto V4", "AutoV4")
+Configs:AddDivider()
+Configs:AddSection("Hub Controls")
+Configs:AddButton("StopAll", {
+    Title = "Stop All Automation", ButtonTitle = "Stop",
+    Callback = function()
+        for key, value in pairs(State) do
+            if value == true and key ~= "FruitSnapshotReady" then State[key] = false end
+        end
+        table.clear(Unstored)
+        StopFlight()
+        for name, option in pairs(Toggles) do
+            option:Set(false)
+            Saved[name] = false
+        end
+        Persist()
+        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
+    end
+})
+Configs:AddButton("UnloadHub", {
+    Title = "Unload Hub", ButtonTitle = "Unload",
+    Callback = function() Shutdown() end
+})
+
+local BringNPCOriginals = {}
+local function RestoreBroughtNPCs()
+    for npc, saved in pairs(BringNPCOriginals) do
+        local humanoid = npc:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = saved.WalkSpeed
+            humanoid.JumpPower = saved.JumpPower
+        end
+        BringNPCOriginals[npc] = nil
+    end
+end
+
+task.spawn(function()
+    while Running do
+        task.wait()
+        if not State.BringNPC or not Farming() or not Anchor then
+            if next(BringNPCOriginals) then RestoreBroughtNPCs() end
+        else
+            pcall(function()
+                local enemies = Workspace:FindFirstChild("Enemies")
+                if type(sethiddenproperty) == "function" then
+                    pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
+                end
+                for _, npc in ipairs(enemies:GetChildren()) do
+                    local humanoid = npc:FindFirstChildOfClass("Humanoid")
+                    local root = npc:FindFirstChild("HumanoidRootPart")
+                    if (npc.Name == AnchorName or Priority == 4) and humanoid and root and humanoid.Health > 0
+                        and (root.Position - Anchor).Magnitude <= 350
+                        and (type(isnetworkowner) ~= "function" or isnetworkowner(root)) then
+                        if not BringNPCOriginals[npc] then
+                            BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
+                        end
+                        humanoid.WalkSpeed = 0
+                        humanoid.JumpPower = 0
+                        root.CanCollide = false
+                        root.CFrame = CFrame.new(Anchor)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        local head = npc:FindFirstChild("Head")
+                        if head then head.CanCollide = false end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- Compras, gacha, sobras e spawn
+task.spawn(function()
+    while Running and task.wait(State.ActionDelay or 0.35) do
+        pcall(function()
+            if State.AutoSpawnCake and os.clock() - State.LastAction > 2 then
+                State.LastAction = os.clock()
+                Invoke("CakePrinceSpawner", true)
+            end
+            if State.AutoRandomFruit and os.clock() - State.LastRandom >= State.RandomFruitCooldown then
+                State.LastRandom = os.clock()
+                local modules = ReplicatedStorage:FindFirstChild("Modules")
+                local net = modules and modules:FindFirstChild("Net")
+                local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
+                if gacha then
+                    local result = table.pack(pcall(function()
+                        return gacha:InvokeServer({Context = "Purchase", BoxName = "ZiolesGacha"})
+                    end))
+                    if result[1] then
+                        for i = 2, result.n do
+                            if type(result[i]) == "number" and result[i] > 3 then
+                                State.RandomFruitCooldown = math.clamp(math.floor(result[i]), 30, 300)
+                                break
+                            end
+                        end
+                        table.insert(State.FruitLog, 1, "🎲 Giro de fruta pedido")
+                    else
+                        State.LastRandom = os.clock() - State.RandomFruitCooldown + 10
+                        table.insert(State.FruitLog, 1, "⚠️ Giro de fruta falhou")
+                    end
+                end
+            end
+            local hasChip = HasItem("Special Microchip")
+            if State.AutoLeftover and not hasChip and Priority < 3 and not InRaid() and os.clock() - State.LastChip >= 6 then
+                local cap = tonumber(DataValue("FruitCap")) or 0
+                local stored = GetFruitSnapshot()
+                for _, tool in ipairs(GetFruitTools()) do
+                    if State.LeftoverFruits[tool.Name] or (cap > 0 and (stored[tool.Name] or 0) >= cap) then
+                        State.LastChip = os.clock()
+                        State.LeftoverFruits[tool.Name] = true
+                        BuyRaidChip()
+                        break
+                    end
+                end
+            end
+            if (State.AutoBuyChip or State.AutoRaidFull) and not hasChip and Priority < 3
+                and not InRaid() and not RaidIslandPosition() and os.clock() - State.LastChip >= 5 then
+                State.LastChip = os.clock()
+                BuyRaidChip()
+            end
+        end)
+    end
+end)
+
+for _, apply in ipairs(Restore) do
+    task.spawn(apply)
+end
+
+print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
