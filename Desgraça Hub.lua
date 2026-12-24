@@ -84,24 +84,47 @@ local function Attack(model)
 end
 
 local function FindKatakuri()
-    local containers = {
-        Workspace:FindFirstChild("Enemies"),
-        Workspace
-    }
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
 
-    for _, container in ipairs(containers) do
-        if container then
-            for _, model in ipairs(container:GetChildren()) do
-                if model:IsA("Model") and Alive(model) then
-                    local name = string.lower(model.Name)
-                    if name:find("katakuri") or name:find("dough king") or name:find("cake prince") then
-                        return model
-                    end
-                end
+    for _, name in ipairs({"Dough King", "Cake Prince", "Katakuri"}) do
+        for _, model in ipairs(enemies:GetChildren()) do
+            if model:IsA("Model") and model.Name == name and Alive(model) then
+                return model
             end
         end
     end
     return nil
+end
+
+local function FindCakeMinion()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+
+    local names = {
+        ["Head Baker"] = true,
+        ["Baking Staff"] = true,
+        ["Cake Guard"] = true,
+        ["Cookie Crafter"] = true
+    }
+
+    local root = Root()
+    local nearest, nearestDistance = nil, math.huge
+    if not root then return nil end
+
+    for _, model in ipairs(enemies:GetChildren()) do
+        if model:IsA("Model") and names[model.Name] and Alive(model) then
+            local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
+            if targetRoot then
+                local distance = (root.Position - targetRoot.Position).Magnitude
+                if distance < nearestDistance then
+                    nearest = model
+                    nearestDistance = distance
+                end
+            end
+        end
+    end
+    return nearest
 end
 
 local function IsFruitName(name)
@@ -205,6 +228,37 @@ local function FindCommF()
     return remotes and remotes:FindFirstChild("CommF_")
 end
 
+local function AutoFarmKatakuri()
+    local lastSpawnerCall = 0
+
+    while State.Katakuri do
+        local now = os.clock()
+        if now - lastSpawnerCall >= 1 then
+            lastSpawnerCall = now
+            local remote = FindCommF()
+            if remote then
+                pcall(function()
+                    remote:InvokeServer("CakePrinceSpawner")
+                end)
+            end
+        end
+
+        local boss = FindKatakuri()
+        if boss then
+            Attack(boss)
+        else
+            local minion = FindCakeMinion()
+            if minion then
+                Attack(minion)
+            else
+                MoveTo(Vector3.new(-2103, 70, -12165))
+            end
+        end
+
+        task.wait(0.2)
+    end
+end
+
 local Main = Window:AddTab({Title = "Home", Icon = "house"})
 Main:AddSection("Desgraca Hub")
 Main:AddParagraph({
@@ -225,15 +279,7 @@ Katakuri:AddToggle("AutoKatakuri", {
     Callback = function(value)
         State.Katakuri = value
         if value then
-            task.spawn(function()
-                while State.Katakuri do
-                    local boss = FindKatakuri()
-                    if boss then
-                        Attack(boss)
-                    end
-                    task.wait(0.25)
-                end
-            end)
+            task.spawn(AutoFarmKatakuri)
         end
     end
 })
