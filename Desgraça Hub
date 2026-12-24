@@ -1437,6 +1437,15 @@ local WebhookWarned = false
 local FarmWasActive = false
 local SessionEndLogged = false
 
+local function WebhookFarmActive()
+    return Farming()
+        or State.AutoSantaRestock
+        or State.AutoTreeElf
+        or State.AutoSleigh
+        or State.AutoKrampusExpress
+        or State.AutoKrampusGate
+end
+
 local function WebhookRequest()
     if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
     if type(http) == "table" and type(http.request) == "function" then return http.request end
@@ -1635,7 +1644,7 @@ Window.AddTab = function(self, info)
                 Persist()
                 callback(new)
                 if method == "AddToggle" then
-                    local farmActive = Farming()
+                    local farmActive = WebhookFarmActive()
                     if farmActive ~= FarmWasActive then
                         FarmWasActive = farmActive
                         WebhookLog(
@@ -2731,7 +2740,7 @@ end
 
 -- Aguarda a restauracao dos toggles antes de registrar a sessao.
 task.wait()
-FarmWasActive = Farming()
+FarmWasActive = WebhookFarmActive()
 WebhookReady = true
 WebhookLog("EXECUTOU O HUB", "O jogador executou o Desgraca Hub.", 5763719)
 if FarmWasActive then
