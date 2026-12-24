@@ -1434,6 +1434,8 @@ local WEBHOOK_URL = "https://discord.com/api/webhooks/1585795857549365313/z39m0P
 local WEBHOOK_ENABLED = true
 local WebhookReady = false
 local WebhookWarned = false
+local FarmWasActive = false
+local SessionEndLogged = false
 
 local function WebhookRequest()
     if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
@@ -1497,18 +1499,39 @@ local function WebhookLog(eventName, detail, color)
     local fields = {
         {name = "Jogador", value = tostring(Player.Name) .. " (@" .. tostring(Player.DisplayName) .. ")", inline = true},
         {name = "User ID", value = tostring(Player.UserId), inline = true},
-        {name = "Horário local", value = os.date("%d/%m/%Y %H:%M:%S"), inline = true},
-        {name = "Jogo / Place ID", value = tostring(game.Name) .. " / " .. tostring(game.PlaceId), inline = false}
+        {name = "Data e hora", value = os.date("%d/%m/%Y %H:%M:%S"), inline = false}
     }
     if detail and detail ~= "" then
-        table.insert(fields, {name = "Detalhes", value = tostring(detail):sub(1, 1000), inline = false})
+        table.insert(fields, {name = "Evento", value = tostring(detail):sub(1, 1000), inline = false})
     end
-    if State then
-        table.insert(fields, {name = "Tarefa atual", value = tostring(State.CurrentTask or "Desconhecida"):sub(1, 900), inline = true})
-        table.insert(fields, {name = "Alvo atual", value = tostring(State.CurrentTarget or "Nenhum"):sub(1, 900), inline = true})
-    end
-    WebhookSend("[" .. tostring(eventName) .. "]", "Evento registrado pelo cliente.", color, fields)
+    WebhookSend(tostring(eventName), "Registro de atividade do Desgraca Hub.", color, fields)
 end
+
+local function LogGameExit(reason)
+    if SessionEndLogged then return end
+    SessionEndLogged = true
+    WebhookLog("SAIU DO JOGO", reason or "O jogador saiu ou iniciou uma troca de servidor.", 15158332)
+end
+
+pcall(function()
+    Connections.WebhookTeleport = Player.OnTeleport:Connect(function(teleportState)
+        if teleportState == Enum.TeleportState.Started then
+            LogGameExit("O jogador iniciou um teleporte para outro servidor.")
+        end
+    end)
+end)
+
+Connections.WebhookRemoving = Players.PlayerRemoving:Connect(function(leavingPlayer)
+    if leavingPlayer == Player then
+        LogGameExit("O jogador saiu do servidor.")
+    end
+end)
+
+Connections.WebhookAncestry = Player.AncestryChanged:Connect(function(_, parent)
+    if parent == nil then
+        LogGameExit("O jogador foi removido da sessão.")
+    end
+end)
 
 ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
 Saved = {}
@@ -1523,7 +1546,10 @@ function Persist()
 end
 
 function Shutdown()
-    WebhookLog("SCRIPT_STOP", "O hub recebeu pedido de encerramento.", 15158332)
+    if FarmWasActive then
+        FarmWasActive = false
+        WebhookLog("FARM PAROU", "O farm foi encerrado junto com o hub.", 15158332)
+    end
     Running = false
     for key, value in pairs(State) do
         if value == true then State[key] = false end
@@ -1609,7 +1635,15 @@ Window.AddTab = function(self, info)
                 Persist()
                 callback(new)
                 if method == "AddToggle" then
-                    WebhookLog("FEATURE_" .. (new and "ENABLED" or "DISABLED"), tostring(name) .. " = " .. tostring(new), new and 5763719 or 9807270)
+                    local farmActive = Farming()
+                    if farmActive ~= FarmWasActive then
+                        FarmWasActive = farmActive
+                        WebhookLog(
+                            farmActive and "FARM INICIADO" or "FARM PAROU",
+                            farmActive and "O jogador iniciou o farm." or "O jogador parou o farm.",
+                            farmActive and 5763719 or 15158332
+                        )
+                    end
                 end
             end
             local option = original(owner, name, config)
@@ -2695,30 +2729,13 @@ for _, apply in ipairs(Restore) do
     task.spawn(apply)
 end
 
--- Libera o logger somente depois de restaurar as configuracoes salvas.
+-- Aguarda a restauracao dos toggles antes de registrar a sessao.
+task.wait()
+FarmWasActive = Farming()
 WebhookReady = true
-WebhookLog("SCRIPT_START", "SnowLib " .. tostring(SnowLib.Version) .. " inicializada. Sessao iniciada.", 5763719)
-
-task.spawn(function()
-    local lastError = nil
-    while Running do
-        task.wait(60)
-        if not Running then break end
-        local active = {}
-        for key, value in pairs(State) do
-            if value == true then table.insert(active, tostring(key)) end
-        end
-        table.sort(active)
-        WebhookLog("STATUS_UPDATE",
-            "Uptime: " .. tostring(math.floor(os.clock() - StartedAt)) .. "s"
-            .. "\\nRecursos ativos: " .. (#active > 0 and table.concat(active, ", ") or "nenhum")
-            .. "\\nÚltimo erro: " .. tostring(LastError or "nenhum"),
-            3447003)
-        if LastError and LastError ~= lastError then
-            lastError = LastError
-            WebhookLog("ERROR", tostring(LastError), 15158332)
-        end
-    end
-end)
+WebhookLog("EXECUTOU O HUB", "O jogador executou o Desgraca Hub.", 5763719)
+if FarmWasActive then
+    WebhookLog("FARM INICIADO", "O farm ja estava ativo ao executar o hub.", 5763719)
+end
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
