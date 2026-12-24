@@ -259,7 +259,7 @@ end
 
 local FruitFastCombo = 1
 local LastFruitAttack = 0
-local FRUIT_ATTACK_INTERVAL = 0.055
+local FRUIT_ATTACK_INTERVAL = 0.1
 
 local function HitNearby()
     local root = Root()
@@ -353,18 +353,32 @@ local function HitNearbyFruit(tool)
     end
 end
 task.spawn(function()
+    local virtual = game:GetService("VirtualUser")
     while Running do
-        task.wait(0.035)
+        task.wait(0.1)
         if State.FastAttack then
             local character = Character()
             local equipped = character and character:FindFirstChildOfClass("Tool")
             local fruitTool = FindFruitForFastAttack()
+
+            -- Ataque de fruta independente da ferramenta equipada.
             if fruitTool then
                 pcall(HitNearbyFruit, fruitTool)
-            elseif equipped and (equipped.ToolTip == "Melee" or equipped.ToolTip == "Sword") then
+            end
+
+            -- Mantém o ataque normal ativo; não deixa uma fruta guardada
+            -- na Backpack bloquear o FastAttack de Melee/Sword.
+            if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
                 pcall(HitNearby)
-            elseif equipped then
-                pcall(HitNearby)
+                pcall(function()
+                    virtual:CaptureController()
+                    virtual:ClickButton1(Vector2.new(851, 158))
+                end)
+            elseif equipped and equipped.ToolTip == "Blox Fruit" and not fruitTool then
+                pcall(function()
+                    virtual:CaptureController()
+                    virtual:ClickButton1(Vector2.new(851, 158))
+                end)
             end
         end
         if State.FastAttack or State.AutoCandy then
