@@ -908,7 +908,7 @@ end
 local guiParent = getHiddenParent()
 
 -- ========== ÍCONES INTERNOS (só os que a lib usa) ==========
-local LOGO = "rbxassetid://166133641"
+local LOGO = "rbxassetid://15816443492"
 
 local INTERNAL_ICONS = {
 	["sun"] = "rbxassetid://166133641",
