@@ -5,6 +5,7 @@ local SnowLib = loadstring(Source)()
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 
 local Player = Players.LocalPlayer
 local Window = SnowLib:CreateWindow({
@@ -22,7 +23,10 @@ local State = {
     FruitName = "Kitsune",
     Busy = false,
     BringNPC = false,
-    FastAttack = false
+    FastAttack = false,
+    AutoPirateRaid = false,
+    BringTargetName = nil,
+    BringPosition = nil
 }
 
 local function Character()
@@ -46,33 +50,30 @@ end
 
 local FlightSpeed = 300
 local FlightArrivalDistance = 5
-local ActiveFlightVelocity
-local ActiveFlightGyro
+local ActiveFlightTween
+local ActiveFlightNoclipConnection
 local FlightCollisionState = {}
 
 local function SetFlightNoclip(enabled)
     local character = Character()
-    if not character then return end
-    if enabled then
+    if enabled and character then
         for _, part in ipairs(character:GetDescendants()) do
             if part:IsA("BasePart") then
-                if FlightCollisionState[part] == nil then
-                    FlightCollisionState[part] = part.CanCollide
-                end
+                if FlightCollisionState[part] == nil then FlightCollisionState[part] = part.CanCollide end
                 part.CanCollide = false
             end
         end
     else
-        for part, canCollide in pairs(FlightCollisionState) do
-            if part and part.Parent then part.CanCollide = canCollide end
+        for part, original in pairs(FlightCollisionState) do
+            if part and part.Parent then part.CanCollide = original end
             FlightCollisionState[part] = nil
         end
     end
 end
 
 local function StopFlight()
-    if ActiveFlightVelocity then ActiveFlightVelocity:Destroy(); ActiveFlightVelocity = nil end
-    if ActiveFlightGyro then ActiveFlightGyro:Destroy(); ActiveFlightGyro = nil end
+    if ActiveFlightTween then pcall(function() ActiveFlightTween:Cancel() end); ActiveFlightTween = nil end
+    if ActiveFlightNoclipConnection then ActiveFlightNoclipConnection:Disconnect(); ActiveFlightNoclipConnection = nil end
     SetFlightNoclip(false)
 end
 
@@ -80,45 +81,31 @@ local function MoveTo(position)
     local root = Root()
     local character = Character()
     local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if not root or not humanoid then return false end
-
+    if not root or not humanoid or typeof(position) ~= "Vector3" then return false end
     StopFlight()
+    local distance = (position - root.Position).Magnitude
+    if distance <= FlightArrivalDistance then return true end
+
     SetFlightNoclip(true)
-
-    local velocity = Instance.new("BodyVelocity")
-    velocity.Name = "DesgracaFlightVelocity"
-    velocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
-    velocity.P = 5e4
-    velocity.Velocity = Vector3.zero
-    velocity.Parent = root
-    ActiveFlightVelocity = velocity
-
-    local gyro = Instance.new("BodyGyro")
-    gyro.Name = "DesgracaFlightGyro"
-    gyro.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
-    gyro.P = 2e4
-    gyro.D = 700
-    gyro.CFrame = root.CFrame
-    gyro.Parent = root
-    ActiveFlightGyro = gyro
-
-    local started = os.clock()
-    local distanceAtStart = (position - root.Position).Magnitude
-    local timeout = math.clamp(distanceAtStart / FlightSpeed + 8, 12, 35)
-    local reached = false
-    while root.Parent and humanoid.Health > 0 and os.clock() - started < timeout do
-        SetFlightNoclip(true)
-        local offset = position - root.Position
-        local distance = offset.Magnitude
-        if distance <= FlightArrivalDistance then reached = true; break end
-        local direction = offset.Unit
-        velocity.Velocity = direction * FlightSpeed
-        gyro.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
-        RunService.Heartbeat:Wait()
+    ActiveFlightNoclipConnection = RunService.Heartbeat:Connect(function()
+        if root.Parent and humanoid.Health > 0 then
+            SetFlightNoclip(true)
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+    end)
+    local duration = math.clamp(distance / math.max(FlightSpeed, 1), 0.05, 90)
+    local tween = TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
+        CFrame = CFrame.new(position)
+    })
+    ActiveFlightTween = tween
+    tween:Play()
+    local playbackState = tween.Completed:Wait()
+    if ActiveFlightTween == tween then
+        ActiveFlightTween = nil
+        if ActiveFlightNoclipConnection then ActiveFlightNoclipConnection:Disconnect(); ActiveFlightNoclipConnection = nil end
+        SetFlightNoclip(false)
     end
-    velocity.Velocity = Vector3.zero
-    StopFlight()
-    return reached
+    return playbackState == Enum.PlaybackState.Completed
 end
 
 local function EquipWeapon()
@@ -145,33 +132,84 @@ Player.CharacterAdded:Connect(function()
     StopFlight()
 end)
 
+local FastAttackHitId
+local FastAttackCombo = 0
+local FastAttackHooked = false
+local FastAttackRemotes
+
+local function GetFastAttackRemotes()
+    if FastAttackRemotes then return FastAttackRemotes[1], FastAttackRemotes[2] end
+    local replicated = game:GetService("ReplicatedStorage")
+    local modules = replicated:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
+    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+    if registerAttack and registerHit then FastAttackRemotes = {registerAttack, registerHit} end
+    return registerAttack, registerHit
+end
+
+local function InstallFastAttackCapture()
+    if FastAttackHooked then return end
+    if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function"
+        or type(checkcaller) ~= "function" or type(newcclosure) ~= "function" then return end
+    local _, registerHit = GetFastAttackRemotes()
+    if not registerHit then return end
+    local old
+    old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if self == registerHit and getnamecallmethod() == "FireServer" and not checkcaller() then
+            local args = table.pack(...)
+            if args[4] ~= nil then FastAttackHitId = args[4]
+            elseif args.n == 1 and type(args[1]) == "string" then FastAttackHitId = args[1] end
+        end
+        return old(self, ...)
+    end))
+    FastAttackHooked = true
+end
+
+local function FastAttackTarget(model, tool)
+    local targetRoot = model and (model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart)
+    if not targetRoot then return false end
+    local registerAttack, registerHit = GetFastAttackRemotes()
+    if not (registerAttack and registerHit and FastAttackHitId) then
+        if tool then pcall(function() tool:Activate() end) end
+        return false
+    end
+    FastAttackCombo = (FastAttackCombo % 4) + 1
+    local ok = pcall(function()
+        registerAttack:FireServer(0.4, FastAttackCombo)
+        registerHit:FireServer(targetRoot, {}, nil, FastAttackHitId)
+    end)
+    if not ok and tool then pcall(function() tool:Activate() end) end
+    return ok
+end
+
 local function Attack(model)
     if not Alive(model) then return false end
     State.CurrentTarget = model.Name
+    State.BringTargetName = model.Name
     local trackedHumanoid = Humanoid(model)
     if trackedHumanoid and not State.TrackedEnemies[trackedHumanoid] then
         State.TrackedEnemies[trackedHumanoid] = true
-        trackedHumanoid.Died:Connect(function()
-            State.NPCKillCount += 1
-        end)
+        trackedHumanoid.Died:Connect(function() State.NPCKillCount += 1 end)
     end
     local root = Root()
     local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
     if not root or not targetRoot then return false end
 
     local attackPosition = targetRoot.Position + Vector3.new(0, State.AttackDistance, 0)
-    if (root.Position - attackPosition).Magnitude > State.AttackDistance + 8 then
-        MoveTo(attackPosition)
-    end
+    State.BringPosition = attackPosition
+    if (root.Position - attackPosition).Magnitude > State.AttackDistance + 8 then MoveTo(attackPosition) end
+
     local tool = EquipWeapon()
     if tool then
         if State.FastAttack then
-            local started = os.clock()
-            repeat
-                if not Alive(model) or not tool.Parent then break end
-                pcall(function() tool:Activate() end)
-                task.wait(0.09)
-            until os.clock() - started >= 0.45
+            InstallFastAttackCapture()
+            if not FastAttackHitId then pcall(function() tool:Activate() end); task.wait(0.04) end
+            for _ = 1, 3 do
+                if not State.FastAttack or not Alive(model) then break end
+                if not FastAttackTarget(model, tool) then pcall(function() tool:Activate() end) end
+                task.wait(0.08)
+            end
         else
             pcall(function() tool:Activate() end)
         end
@@ -271,16 +309,22 @@ local function IsFruitName(name)
 end
 
 local function FindWorldFruit()
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Tool") and IsFruitName(obj.Name) then
-            local handle = obj:FindFirstChild("Handle")
-            if handle then return obj, handle end
-        elseif obj:IsA("Model") and IsFruitName(obj.Name) then
-            local part = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-            if part then return obj, part end
+    local root = Root()
+    local best, bestPart, bestDistance
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj:IsA("Tool") then
+            local originalName = tostring(obj:GetAttribute("OriginalName") or "")
+            local validName = IsFruitName(obj.Name) or originalName:find("%-") ~= nil or obj.Name:find("%-") ~= nil
+            local part = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+            if validName and part then
+                local distance = root and (part.Position - root.Position).Magnitude or 0
+                if not bestDistance or distance < bestDistance then
+                    best, bestPart, bestDistance = obj, part, distance
+                end
+            end
         end
     end
-    return nil
+    return best, bestPart
 end
 
 local function CollectFruit()
@@ -368,6 +412,7 @@ State.AutoLeftover = false
 State.ESPObjects = {}
 State.LastAction = 0
 State.LastRandom = 0
+State.RandomFruitCooldown = 90
 State.LastStore = 0
 State.LastChip = 0
 State.ActionDelay = 0.35
@@ -643,7 +688,8 @@ local KnownFruitNames = {
     "Rubber Fruit","Barrier Fruit","Ghost Fruit","Magma Fruit","Quake Fruit","Buddha Fruit","Love Fruit",
     "Spider Fruit","Sound Fruit","Phoenix Fruit","Portal Fruit","Rumble Fruit","Pain Fruit","Blizzard Fruit",
     "Gravity Fruit","Mammoth Fruit","T-Rex Fruit","Dough Fruit","Shadow Fruit","Venom Fruit","Control Fruit",
-    "Spirit Fruit","Leopard Fruit","Yeti Fruit","Kitsune Fruit","Dragon Fruit","Tiger Fruit","Creation Fruit"
+    "Spirit Fruit","Leopard Fruit","Yeti Fruit","Kitsune Fruit","Dragon Fruit","Tiger Fruit","Creation Fruit",
+    "Chop Fruit","Door Fruit","Falcon Fruit","Lightning Fruit","Paw Fruit","Revive Fruit","String Fruit"
 }
 for _, fruitName in ipairs(KnownFruitNames) do KnownFruitSet[fruitName] = true end
 local function IsFruitTool(tool)
@@ -778,7 +824,7 @@ local function RaidCombat()
             end
         end
     end
-    if State.AutoRaidFull then
+    if State.AutoRaidFull or State.AutoPirateRaid then
         local targetPos = center + Vector3.new(0, 35, 0)
         if (root.Position-targetPos).Magnitude > 80 then MoveTo(targetPos) end
     end
@@ -898,7 +944,7 @@ Fruits:AddToggle("AutoBringFruits", {
 Fruits:AddToggle("AutoPirateRaid", {
     Title = "Auto Pirate Raid",
     Default = false,
-    Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
+    Callback = function(v) State.AutoPirateRaid = v; State.Raid = v or State.AutoRaidFull end
 })
 Fruits:AddToggle("FruitsESP", {
     Title = "Fruits ESP",
@@ -927,7 +973,7 @@ Fruits:AddToggle("AutoBuySelectedChip", {
 Fruits:AddToggle("AutoRaidFull", {
     Title = "Auto Raid",
     Default = false,
-    Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
+    Callback = function(v) State.AutoRaidFull = v; State.Raid = v or State.AutoPirateRaid end
 })
 Fruits:AddToggle("RaidAura45", {
     Title = "Kill Aura 4-5 Island",
@@ -980,11 +1026,15 @@ Configs:AddButton("StopAll", {
         State.FruitESP = false
         State.AutoBuyChip = false
         State.AutoRaidFull = false
+        State.AutoPirateRaid = false
         State.RaidAura = false
         State.AutoUnstore = false
         State.AutoLeftover = false
         State.BringNPC = false
         State.FastAttack = false
+        State.BringTargetName = nil
+        State.BringPosition = nil
+        RestoreBroughtNPCs()
         StopFlight()
         SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
     end
@@ -1017,23 +1067,55 @@ Configs:AddButton("UnloadHub", {
 })
 
 
+local BringNPCOriginals = {}
+local function RestoreBroughtNPCs()
+    for npc, saved in pairs(BringNPCOriginals) do
+        if npc and npc.Parent then
+            local hum = npc:FindFirstChildOfClass("Humanoid")
+            local root = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
+            if hum and saved.WalkSpeed then hum.WalkSpeed = saved.WalkSpeed end
+            if hum and saved.JumpPower then hum.JumpPower = saved.JumpPower end
+            if root and saved.RootCanCollide ~= nil then root.CanCollide = saved.RootCanCollide end
+            if root and saved.RootSize then root.Size = saved.RootSize end
+            if root and saved.RootTransparency then root.Transparency = saved.RootTransparency end
+        end
+        BringNPCOriginals[npc] = nil
+    end
+end
+
 task.spawn(function()
-    while task.wait(0.12) do
-        if State.BringNPC then
+    while task.wait(0.08) do
+        if not State.BringNPC then
+            if next(BringNPCOriginals) then RestoreBroughtNPCs() end
+        else
             pcall(function()
                 local playerRoot = Root()
                 local enemies = Workspace:FindFirstChild("Enemies")
-                if playerRoot and enemies then
-                    local offsetIndex = 0
+                local targetName = State.BringTargetName
+                local bringPosition = State.BringPosition
+                if playerRoot and enemies and targetName and bringPosition then
+                    if type(sethiddenproperty) == "function" then
+                        pcall(function() sethiddenproperty(Player, "SimulationRadius", math.huge) end)
+                    end
                     for _, npc in ipairs(enemies:GetChildren()) do
-                        if npc:IsA("Model") and Alive(npc) then
-                            local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
-                            if npcRoot and (npcRoot.Position - playerRoot.Position).Magnitude <= 500 then
-                                offsetIndex += 1
-                                local angle = offsetIndex * 0.65
-                                local destination = playerRoot.CFrame * CFrame.new(math.cos(angle) * 7, 0, math.sin(angle) * 7)
-                                npc:PivotTo(CFrame.new(destination.Position, playerRoot.Position))
+                        local hum = npc:IsA("Model") and npc:FindFirstChildOfClass("Humanoid")
+                        local npcRoot = npc:IsA("Model") and (npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso"))
+                        if hum and npcRoot and hum.Health > 0 and npc.Name == targetName
+                            and (npcRoot.Position - playerRoot.Position).Magnitude <= 500 then
+                            if not BringNPCOriginals[npc] then
+                                BringNPCOriginals[npc] = {
+                                    WalkSpeed = hum.WalkSpeed,
+                                    JumpPower = hum.JumpPower,
+                                    RootCanCollide = npcRoot.CanCollide,
+                                    RootSize = npcRoot.Size,
+                                    RootTransparency = npcRoot.Transparency
+                                }
                             end
+                            hum.WalkSpeed = 0
+                            hum.JumpPower = 0
+                            npcRoot.CanCollide = false
+                            npcRoot.Size = Vector3.new(1, 1, 1)
+                            npcRoot.CFrame = CFrame.new(bringPosition)
                         end
                     end
                 end
@@ -1094,9 +1176,30 @@ task.spawn(function()
             if State.BringFruit then
                 CollectFruit()
             end
-            if State.AutoRandomFruit and os.clock() - State.LastRandom >= 8 then
+            if State.AutoRandomFruit and os.clock() - State.LastRandom >= State.RandomFruitCooldown then
                 State.LastRandom = os.clock()
-                Invoke("Cousin", "Buy")
+                local modules = ReplicatedStorage:FindFirstChild("Modules")
+                local net = modules and modules:FindFirstChild("Net")
+                local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
+                if gacha then
+                    local result = table.pack(pcall(function()
+                        return gacha:InvokeServer({Context = "Purchase", BoxName = "ZiolesGacha"})
+                    end))
+                    if result[1] then
+                        for i = 2, result.n do
+                            if type(result[i]) == "number" and result[i] > 3 then
+                                State.RandomFruitCooldown = math.clamp(math.floor(result[i]), 30, 300)
+                                break
+                            end
+                        end
+                        table.insert(State.FruitLog, 1, "Random fruit roll requested")
+                    else
+                        State.LastRandom = os.clock() - State.RandomFruitCooldown + 10
+                        State.CurrentTask = "Gacha request failed"
+                    end
+                else
+                    State.CurrentTask = "Gacha remote unavailable"
+                end
             end
             if State.AutoStore and os.clock() - State.LastStore >= 2 then
                 State.LastStore = os.clock()
@@ -1201,7 +1304,7 @@ task.spawn(function()
             if State.Katakuri then State.CurrentTask = "Farming Cake Island NPCs" end
             if State.Fruits then State.CurrentTask = "Collecting dropped fruits" end
             if State.AutoRandomFruit then State.CurrentTask = "Rolling random fruit" end
-            if State.AutoRaidFull then State.CurrentTask = "Running raid" end
+            if State.AutoRaidFull or State.AutoPirateRaid then State.CurrentTask = "Running raid" end
             if State.AutoUnstore then State.CurrentTask = "Checking stored fruits" end
 
             if os.clock() - State.LastStatusRefresh >= 2 then
