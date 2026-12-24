@@ -267,6 +267,9 @@ State.AutoUnstore = false
 State.AutoLeftover = false
 State.ESPObjects = {}
 State.LastAction = 0
+State.LastRandom = 0
+State.LastStore = 0
+State.LastChip = 0
 State.ActionDelay = 0.35
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -361,7 +364,7 @@ local function CakeQuest()
     local questGui = Player:FindFirstChild("PlayerGui")
     local main = questGui and questGui:FindFirstChild("Main")
     local quest = main and main:FindFirstChild("Quest")
-    if quest and quest.Visible then return end
+    local questTitle = quest and quest:FindFirstChild("Container") and quest.Container:FindFirstChild("QuestTitle") and quest.Container.QuestTitle:FindFirstChild("Title")
     local enemies = Workspace:FindFirstChild("Enemies")
     local cakeNames = {["Cookie Crafter"]=true,["Cake Guard"]=true,["Baking Staff"]=true,["Head Baker"]=true}
     local targetName = nil
@@ -370,12 +373,19 @@ local function CakeQuest()
             if cakeNames[enemy.Name] and Alive(enemy) then targetName = enemy.Name break end
         end
     end
-    if targetName == "Cookie Crafter" or targetName == "Cake Guard" then
-        Invoke("StartQuest", "CakeQuest1", targetName == "Cookie Crafter" and 1 or 2)
-    elseif targetName == "Baking Staff" or targetName == "Head Baker" then
-        Invoke("StartQuest", "CakeQuest2", targetName == "Baking Staff" and 1 or 2)
-    else
-        Invoke("StartQuest", "CakeQuest1", 1)
+    local questName, questLevel = "CakeQuest1", 1
+    if targetName == "Cake Guard" then
+        questName, questLevel = "CakeQuest1", 2
+    elseif targetName == "Baking Staff" then
+        questName, questLevel = "CakeQuest2", 1
+    elseif targetName == "Head Baker" then
+        questName, questLevel = "CakeQuest2", 2
+    end
+    if quest and quest.Visible and questTitle and not string.find(questTitle.Text, targetName or "Cookie Crafter", 1, true) then
+        Invoke("AbandonQuest")
+    end
+    if not (quest and quest.Visible and questTitle and string.find(questTitle.Text, targetName or "Cookie Crafter", 1, true)) then
+        Invoke("StartQuest", questName, questLevel)
     end
 end
 local function FindDoughBoss()
@@ -636,6 +646,12 @@ Fruits:AddToggle("AutoBringFruits", {
     Description = "Collects dropped fruit tools and models.",
     Default = false,
     Callback = function(v) State.BringFruit = v; State.Fruits = v end
+})
+Fruits:AddToggle("AutoPirateRaid", {
+    Title = "Auto Pirate Raid",
+    Description = "Enables automatic chip selection, raid summoning and combat.",
+    Default = false,
+    Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
 })
 Fruits:AddToggle("FruitsESP", {
     Title = "Fruits ESP",
@@ -924,11 +940,15 @@ task.spawn(function()
                     end
                 end
             end
-            if State.AutoRandomFruit then
+            if State.AutoRandomFruit and os.clock() - State.LastRandom >= 8 then
+                State.LastRandom = os.clock()
                 Invoke("Cousin", "Buy")
             end
-            if State.AutoStore then
-                for _, tool in ipairs(GetFruitTools()) do StoreFruitTool(tool) end
+            if State.AutoStore and os.clock() - State.LastStore >= 2 then
+                State.LastStore = os.clock()
+                for _, tool in ipairs(GetFruitTools()) do
+                    if StoreFruitTool(tool) then break end
+                end
             end
             if State.AutoUnstore then
                 local inventory = Invoke("getInventory")
@@ -947,10 +967,30 @@ task.spawn(function()
                     end
                 end
             end
-            if State.AutoLeftover and #GetFruitTools() > 0 and not ActiveRaidIsland() then
+            if State.AutoLeftover and #GetFruitTools() > 0 then
+                if os.clock() - State.LastChip >= 5 then
+                    State.LastChip = os.clock()
+                    BuyRaidChip()
+                end
+                local leftoverChip = (Player.Backpack and Player.Backpack:FindFirstChild("Special Microchip"))
+                    or (Character() and Character():FindFirstChild("Special Microchip"))
+                if leftoverChip then
+                    local map = Workspace:FindFirstChild("Map")
+                    local boat = map and map:FindFirstChild("Boat Castle")
+                    local summon = boat and boat:FindFirstChild("RaidSummon2")
+                    local button = summon and summon:FindFirstChild("Button")
+                    local mainButton = button and button:FindFirstChild("Main")
+                    local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
+                    if detector and typeof(fireclickdetector) == "function" and not ActiveRaidIsland() then
+                        pcall(fireclickdetector, detector)
+                    end
+                end
+                if ActiveRaidIsland() then RaidCombat() end
+            end
+            if State.AutoBuyChip and not ActiveRaidIsland() and os.clock() - State.LastChip >= 5 then
+                State.LastChip = os.clock()
                 BuyRaidChip()
             end
-            if State.AutoBuyChip and not ActiveRaidIsland() then BuyRaidChip() end
             if State.AutoRaidFull then
                 local raidTimer = Player:FindFirstChild("PlayerGui")
                 local main = raidTimer and raidTimer:FindFirstChild("Main")
