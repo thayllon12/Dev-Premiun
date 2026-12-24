@@ -404,9 +404,16 @@ CandyBroken = 0
 
 -- Parte que o servidor aceita: Model.GiftBox.BoxBody (igual ao código do Cobalt)
 function GiftPart(box)
+    if not box then return nil end
     local rig = box:FindFirstChild("GiftBox")
+    local ribbon = rig and rig:FindFirstChild("RibbonBody")
+    if ribbon and ribbon:IsA("BasePart") then return ribbon end
     local body = rig and rig:FindFirstChild("BoxBody")
     if body and body:IsA("BasePart") then return body end
+    local lid = rig and rig:FindFirstChild("BoxLid")
+    if lid and lid:IsA("BasePart") then return lid end
+    local core = rig and rig:FindFirstChild("Core")
+    if core and core:IsA("BasePart") then return core end
     return box:FindFirstChildWhichIsA("BasePart", true)
 end
 
@@ -497,8 +504,7 @@ function FarmCandy()
             local registerHit = net and net:FindFirstChild("RE/RegisterHit")
             if registerAttack and registerHit then
                 registerAttack:FireServer(0)
-                registerHit:FireServer(part)
-            end
+                registerHit:FireServer(part)            end
         end
         return
     end
@@ -997,8 +1003,7 @@ local function FarmDough()
         else
             FarmCake()
         end
-    end
-end
+    endend
 
 -- Usa o portal do Castelo quando estiver longe (Sea 3)
 function EnterCastle()
@@ -1497,8 +1502,7 @@ function Toggle(tab, name, title, key)
 end
 
 Toggle(Katakuri, "AutoWeapon", "Auto Weapon", "AutoWeapon")
-Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")
-Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
+Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
 Toggle(Katakuri, "AutoSpawnCakePrince", "Auto Open Katakuri", "AutoSpawnCake")
 Toggle(Katakuri, "AutoKillCakePrince", "Auto Kill Katakuri", "AutoKillCake")
 Toggle(Katakuri, "AutoDoughKingFarm", "Auto Dough King", "DoughFarm")
@@ -1567,7 +1571,6 @@ Toggle(XMas, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf")
 Toggle(XMas, "AutoSleigh", "Auto Trenó", "AutoSleigh")
 Toggle(XMas, "AutoChimney", "Auto Chaminé", "AutoChimney")
 State.AutoChimney = false
-State.AutoChimneyOld = false
 Toggle(XMas, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress")
 Toggle(XMas, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate")
 Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
@@ -1788,7 +1791,7 @@ function ChimneyListen(cmd, a, b, c, d)
         ChimneyBusy = false
         ChimneyStatus = "Terminou"
     end
-    if not State.AutoChimneyOld then return end
+    if not State.AutoChimney then return end
     if cmd == "RoomHouse" and typeof(c) == "number" then
         -- o servidor pediu a casa: responde com o ID dela
         task.wait(0.5)
@@ -1914,6 +1917,13 @@ do
         local cam = Workspace.CurrentCamera
         local cx = x or (cam and math.floor(cam.ViewportSize.X / 2) or 500)
         local cy = y or (cam and math.floor(cam.ViewportSize.Y / 2) or 500)
+        if UIS.TouchEnabled then
+            pcall(function()
+                VIM:SendTouchEvent(1, 0, cx, cy)
+                task.wait(0.02)
+                VIM:SendTouchEvent(1, 2, cx, cy)
+            end)
+        end
         pcall(function()
             VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
             task.wait(0.02)
@@ -1997,18 +2007,13 @@ do
 
     local function nearestOpenChimney(origin)
         local now = os.clock()
-        local candidates, all = {}, {}
-        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
+        local candidates, all = {}, {}        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
             if m:IsA("BasePart") and m:IsDescendantOf(Workspace) and m:GetAttribute("Open") == true then
                 table.insert(all, m)
-                local exp = visitedChimneys[m]
-                if not exp or now >= exp then table.insert(candidates, m) end
+                if not visitedChimneys[m] then table.insert(candidates, m) end
             end
         end
-        if #candidates == 0 and #all > 0 then
-            table.clear(visitedChimneys)
-            candidates = all
-        end
+        -- Não reutiliza chaminés já tentadas/concluídas. O cache só é limpo após Restock.
         local best, bd = nil, math.huge
         for _, m in ipairs(candidates) do
             local d = (m.Position - origin).Magnitude
@@ -2048,6 +2053,9 @@ do
         if currentRoom ~= room then
             currentRoom = room
             roomEnteredAt = os.clock()
+            State.CurrentTask = "XMas: processando sala"
+            State.CurrentTarget = tostring(room:GetAttribute("House") or room.Name)
+            ChimneyStatus = "Dentro da sala"
         end
         if dialogue() then return true end
         if (char:GetAttribute("DisableMovement") or 0) > 0 then
@@ -2113,7 +2121,7 @@ do
                 end
             end
         end
-        if Workspace:FindFirstChild("ChimneyPointer") or os.clock() - roomEnteredAt > 60 then
+        if Workspace:FindFirstChild("ChimneyPointer") then
             local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
             if ez and ez:IsA("BasePart") then
                 tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
@@ -2159,6 +2167,8 @@ do
     local function farmStockings(hrp)
         local mob = nearestGiftMob(hrp.Position)
         if mob then
+            State.CurrentTask = "XMas: farmando Christmas Gift Mob"
+            State.CurrentTarget = mob.Name
             local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
             local h = mob:FindFirstChildOfClass("Humanoid")
             while Running and State.AutoChimney and mob.Parent and h and h.Health > 0 and r do
@@ -2175,6 +2185,8 @@ do
         end
         local box = nearestGiftBox(hrp.Position)
         if box then
+            State.CurrentTask = "XMas: farmando presentes para Stockings"
+            State.CurrentTarget = box.Name
             local p = GiftPart(box)
             while Running and State.AutoChimney and box.Parent and box:GetAttribute("GiftBoxState") ~= "Broken" do
                 local stand = p.Position + Vector3.new(0, 2, 4)
@@ -2198,6 +2210,9 @@ do
         local npcs = Workspace:FindFirstChild("NPCs")
         local santa = npcs and npcs:FindFirstChild("Santa Claus")
         local pos = santa and santa:GetPivot().Position or SANTA_FALLBACK_POS
+        State.CurrentTask = "XMas: indo ao Papai Noel"
+        State.CurrentTarget = "Santa Claus"
+        ChimneyStatus = "Restock no Papai Noel"
         tweenTo(CFrame.new(pos + Vector3.new(0, 2, 5)))
         release(hrp, hum)
         local ok, res = pcall(function() return santaRemote:InvokeServer("Restock") end)
@@ -2219,6 +2234,7 @@ do
         if not ok or type(status) ~= "table" then return false end
         ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
         if (status.Left or 0) == 0 then
+            State.CurrentTask = "XMas: sem entregas"
             if CHIM.AutoRestockSanta and status.Round and (status.Owned or 0) >= 10 then
                 return restock(hrp, hum, santaRemote)
             end
@@ -2226,6 +2242,8 @@ do
             return false
         end
         if status.Round and (status.Left or 0) > 0 then
+            State.CurrentTask = "XMas: procurando chaminé"
+            State.CurrentTarget = "Candy Cane Island"
             local mouth = nearestOpenChimney(hrp.Position)
             if not mouth then
                 ChimneyStatus = "Indo até as chaminés"
@@ -2233,7 +2251,9 @@ do
                 mouth = nearestOpenChimney(hrp.Position)
             end
             if mouth then
-                visitedChimneys[mouth] = os.clock() + 300
+                visitedChimneys[mouth] = true
+                State.CurrentTask = "XMas: indo até a chaminé"
+                State.CurrentTarget = mouth.Name
                 ChimneyStatus = "Indo até a chaminé"
                 tweenTo(mouth.CFrame * CFrame.new(0, 6, 4), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
                 if not Running or not State.AutoChimney then return false end
@@ -2257,7 +2277,7 @@ do
     if ChimneyRest then
         Connections.ChimneyRest = ChimneyRest.OnClientEvent:Connect(function(cmd, arg1)
             if cmd == "ChimneyRest" and typeof(arg1) == "Instance" then
-                visitedChimneys[arg1] = os.clock() + 300
+                visitedChimneys[arg1] = true
             end
         end)
     end
@@ -2265,6 +2285,8 @@ do
     task.spawn(function()
         while Running do
             if not State.AutoChimney then
+                local _, hrp, hum = parts()
+                release(hrp, hum)
                 task.wait(0.25)
             else
                 local char, hrp, hum = parts()
