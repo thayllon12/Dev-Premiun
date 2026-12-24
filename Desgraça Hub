@@ -1430,7 +1430,7 @@ HttpService = game:GetService("HttpService")
 
 -- ===== WEBHOOK LOGGER (DIRETO PARA O DISCORD) =====
 -- Cole a URL do webhook abaixo. Nao publique essa URL em repositorio publico.
-local WEBHOOK_URL = "COLE_AQUI_A_URL_DO_WEBHOOK"
+local WEBHOOK_URL = "https://discord.com/api/webhooks/1585795857549365313/z39m0P9Ega6BRNCcO575dIICbrO9WUa90nVRLJ_gCcQieDGQB3C5gCzt6r6AwEpi1zy7"
 local WEBHOOK_ENABLED = true
 local WebhookReady = false
 local WebhookWarned = false
