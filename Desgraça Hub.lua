@@ -1085,6 +1085,42 @@ Configs:AddSlider("ActionDelay", {
     Callback = function(v) State.ActionDelay = v end
 })
 Configs:AddDivider()
+Configs:AddSection("Configuration")
+Configs:AddButton("SaveHubConfig", {
+    Title = "Save Settings",
+    Description = "Saves sliders and selections on this executor.",
+    ButtonTitle = "Save",
+    Callback = function()
+        local ok, err = SnowLib:SaveConfig("DesgracaHub_Config.json")
+        if ok then
+            SnowLib:NotifySuccess("Desgraca Hub", "Settings saved.")
+        else
+            SnowLib:NotifyError("Desgraca Hub", tostring(err))
+        end
+    end
+})
+Configs:AddButton("LoadHubConfig", {
+    Title = "Load Settings",
+    Description = "Restores saved sliders and selections.",
+    ButtonTitle = "Load",
+    Callback = function()
+        local ok, err = SnowLib:LoadConfig("DesgracaHub_Config.json")
+        if ok then
+            local function optionValue(name, fallback)
+                local option = SnowLib:GetOption(name)
+                return option and option.Value or fallback
+            end
+            FlightSpeed = optionValue("FlightSpeed", 300)
+            State.AttackDistance = optionValue("FarmAttackHeight", 12)
+            State.ActionDelay = optionValue("ActionDelay", 0.35)
+            State.ManualWeapon = optionValue("SelectWeapon", nil)
+            State.SelectedChip = optionValue("SelectChip", "Flame")
+            SnowLib:NotifySuccess("Desgraca Hub", "Settings loaded. Automations remain off for safety.")
+        else
+            SnowLib:NotifyError("Desgraca Hub", tostring(err))
+        end
+    end
+})
 Configs:AddSection("Hub Controls")
 Configs:AddButton("StopAll", {
     Title = "Stop All Automation",
@@ -1152,6 +1188,41 @@ Configs:AddButton("UnloadHub", {
         SnowLib:Unload()
     end
 })
+
+
+local CONFIG_FILE = "DesgracaHub_Config.json"
+local AUTOMATION_OPTIONS = {
+    "BringNPC", "FastAttack", "AutoKatakuri", "AutoQuestCake",
+    "AutoSpawnCakePrince", "AutoKillCakePrince", "AutoDoughKingFarm",
+    "AutoKillDoughKing", "AutoWeapon", "AutoRandomFruits",
+    "AutoStorageFruits", "AutoBringFruits", "AutoPirateRaid", "FruitsESP",
+    "AutoBuySelectedChip", "AutoRaidFull", "RaidAura45",
+    "AutoUnstorageFruits", "AutoUseLeftoverFruits"
+}
+
+local loadedConfig, loadError = SnowLib:LoadConfig(CONFIG_FILE)
+if loadedConfig then
+    for _, optionName in ipairs(AUTOMATION_OPTIONS) do
+        SnowLib:SetOption(optionName, false)
+    end
+    local function loadedValue(name, fallback)
+        local option = SnowLib:GetOption(name)
+        return option and option.Value or fallback
+    end
+    FlightSpeed = loadedValue("FlightSpeed", 300)
+    State.AttackDistance = loadedValue("FarmAttackHeight", 12)
+    State.ActionDelay = loadedValue("ActionDelay", 0.35)
+    State.ManualWeapon = loadedValue("SelectWeapon", nil)
+    State.SelectedChip = loadedValue("SelectChip", "Flame")
+end
+
+for optionName, option in pairs(SnowLib.Options) do
+    option:OnChanged(function()
+        task.defer(function()
+            pcall(function() SnowLib:SaveConfig(CONFIG_FILE) end)
+        end)
+    end)
+end
 
 
 local BringNPCOriginals = {}
