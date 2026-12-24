@@ -844,10 +844,61 @@ local function RaidIslandPosition()
     return nil
 end
 
-local function BuyRaidChip()
-    if State.SelectedChip ~= "" then
-        Invoke("RaidsNpc", "Select", State.SelectedChip)
+local function FindNilFruitForRaid()
+    -- O DebugId do GetNil muda entre sessões; procura a instância pelo nome em runtime.
+    if type(getnilinstances) == "function" then
+        local ok, objects = pcall(getnilinstances)
+        if ok and type(objects) == "table" then
+            for _, object in ipairs(objects) do
+                local valid = pcall(function()
+                    return object.Name == "Rocket Fruit" and object:IsA("Tool")
+                end)
+                if valid then
+                    local match = false
+                    pcall(function() match = object.Name == "Rocket Fruit" and object:IsA("Tool") end)
+                    if match then return object end
+                end
+            end
+        end
     end
+    -- Fallback: fruta física que esteja visível na mochila/personagem.
+    return FindTool(function(item) return item.Name == "Rocket Fruit" end)
+end
+
+local function HasRaidChip()
+    return FindTool(function(item)
+        return item.Name == "Special Microchip" or item.Name == "Microchip"
+    end) ~= nil
+end
+
+local function BuyRaidChip()
+    if State.SelectedChip == "" or HasRaidChip() then return HasRaidChip() end
+
+    -- Método 1: compra normal usando Beli/cooldown do NPC.
+    local beliOK, beliResult = Invoke("RaidsNpc", "Select", State.SelectedChip)
+    task.wait(0.45)
+    if HasRaidChip() then
+        State.RaidChipStatus = "Microchip comprado com Beli"
+        return true
+    end
+
+    -- Método 2: troca uma Rocket Fruit física pelo chip.
+    -- Só tenta se a fruta realmente existir; não usa DebugId fixo de outra sessão.
+    local fruit = FindNilFruitForRaid()
+    if fruit then
+        local fruitOK, fruitResult = Invoke("RaidsNpc", "Select", State.SelectedChip, "Fruit", fruit)
+        task.wait(0.6)
+        if HasRaidChip() then
+            State.RaidChipStatus = "Microchip comprado com Rocket Fruit"
+            return true
+        end
+        State.RaidChipStatus = "Troca por fruta recusada: " .. tostring(fruitResult):sub(1, 70)
+        return false
+    end
+
+    State.RaidChipStatus = beliOK and ("NPC: " .. tostring(beliResult):sub(1, 70))
+        or ("Falha no NPC: " .. tostring(beliResult):sub(1, 70))
+    return false
 end
 
 local function GetRaidSummonDetector()
