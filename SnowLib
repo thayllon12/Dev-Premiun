@@ -1511,6 +1511,7 @@ function SnowLib:Dialog(config)
 			LayoutOrder = i,
 			Size = UDim2.fromOffset(100, 28),
 			BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 			AutoButtonColor = false,
 			Font = Enum.Font.GothamMedium,
 			TextSize = 12,
@@ -1577,6 +1578,7 @@ local function makeRow(parent, order, iconName, titleText, descText)
 		Position = UDim2.fromOffset(6, 7),
 		Size = UDim2.fromOffset(28, 28),
 		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 		Parent = row,
 	})
 	addCorner(box, 4)
@@ -1673,7 +1675,7 @@ function Tab:AddParagraph(config)
 		Size = UDim2.new(1, -8, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = PANEL,
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = 0.48,
 		Parent = self._list,
 	})
 	addCorner(box, 5)
@@ -1744,6 +1746,7 @@ function Tab:AddButton(name, config)
 		Position = UDim2.new(1, -120, 0.5, -13),
 		Size = UDim2.fromOffset(114, 26),
 		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 		AutoButtonColor = false,
 		Image = "",
 		Parent = row,
@@ -1979,6 +1982,7 @@ function Tab:AddDropdown(name, config)
 		Position = UDim2.new(1, -120, 0.5, -13),
 		Size = UDim2.fromOffset(114, 26),
 		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 		AutoButtonColor = false,
 		Text = "",
 		Parent = row,
@@ -2087,7 +2091,7 @@ function Tab:AddDropdown(name, config)
 		local menuShade = new("Frame", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = DARK,
-			BackgroundTransparency = 0.18,
+			BackgroundTransparency = 0.58,
 			Parent = menu,
 		})
 		addCorner(menuShade, px(7))
@@ -2245,6 +2249,7 @@ function Tab:AddKeybind(name, config)
 		Position = UDim2.new(1, -120, 0.5, -13),
 		Size = UDim2.fromOffset(114, 26),
 		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 		AutoButtonColor = false,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 11,
@@ -2295,6 +2300,7 @@ function Tab:AddInput(name, config)
 		Position = UDim2.new(1, -120, 0.5, -13),
 		Size = UDim2.fromOffset(114, 26),
 		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.38,
 		Parent = row,
 	})
 	addCorner(box, 6)
@@ -2801,7 +2807,7 @@ function SnowLib:CreateWindow(config)
 	new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = DARK,
-		BackgroundTransparency = 0.08,
+		BackgroundTransparency = 0.62,
 		Parent = window,
 	})
 
@@ -2968,7 +2974,7 @@ function SnowLib:CreateWindow(config)
 		new("Frame", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = DARK,
-			BackgroundTransparency = 0.3,
+			BackgroundTransparency = 0.55,
 			Parent = toggleButton,
 		})
 		new("ImageLabel", {
