@@ -1894,9 +1894,13 @@ do
         if not hrp then return false end
         if keepGoing and not keepGoing() then return false end
         local reached = MoveTo(target.Position)
-        if not reached then return false end
+        if not reached then
+            StopFlight()
+            return false
+        end
+        StopFlight()
         if keepGoing and not keepGoing() then return false end
-        local char, currentRoot = Character(), Root()
+        local currentRoot = Root()
         if currentRoot and hum and hum.Health > 0 then
             currentRoot.CFrame = CFrame.new(currentRoot.Position) * target.Rotation
         end
