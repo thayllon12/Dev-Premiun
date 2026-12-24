@@ -26,7 +26,8 @@ local State = {
     AutoUnstore = false, AutoLeftover = false, AutoFarmCandy = false, AutoRandomXMas = false, ESPObjects = {},
     LastAction = 0, LastRandom = 0, RandomFruitCooldown = 90,
     LastChip = 0, LastSummon = 0, ActionDelay = 0.35, LeftoverFruits = {},
-    CurrentTask = "Parado", CurrentTarget = "Nenhum", FruitStoredCount = 0,
+    CurrentTask = "Parado", CurrentTarget = "Nenhum", XMasStatus = "Desligado",
+    XMasBoxName = "Nenhum", XMasHits = 0, FruitStoredCount = 0,
     FruitPickupCount = 0, NPCKillCount = 0, FruitLog = {},
     TrackedEnemies = setmetatable({}, {__mode = "k"}),
     LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false
@@ -73,6 +74,8 @@ Running = true
 StartedAt = os.clock()
 
 local function Farming()
+    -- O evento XMas tem prioridade e pausa as rotinas de farm/voo do Katakuri.
+    if State.AutoFarmCandy then return false end
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
 end
@@ -144,7 +147,6 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
             limit = 1000
         end
     end
-    -- parou ou desacelerou: zera o contador
     if os.clock() - TurboLastFast >= TurboPause then TurboUsed = 0 end
     local dt = math.min(delta, 0.1)
     if limit > 0 and TurboUsed < TurboMax and offset.Magnitude > speed * dt then
@@ -152,11 +154,16 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
         TurboLastFast = os.clock()
         speed = 300 + (limit - 300) * math.min(TurboUsed / 0.5, 1)
     end
-    local step = speed * dt
-    local position = offset.Magnitude <= step and Goal or root.Position + offset.Unit * step
-    root.CFrame = CFrame.new(position) * root.CFrame.Rotation
-    LastPosition = position
-    root.AssemblyLinearVelocity = Vector3.zero
+
+    -- Movimento físico contínuo: não reposiciona o HumanoidRootPart por CFrame a cada frame.
+    if offset.Magnitude <= 5 then
+        clip.Velocity = Vector3.zero
+        Goal = nil
+        LastPosition = nil
+        return
+    end
+    clip.Velocity = offset.Unit * speed
+    LastPosition = root.Position
 end)
 
 local function MoveTo(position)
@@ -279,7 +286,7 @@ end
 task.spawn(function()
     while Running do
         task.wait(0.1)
-        if State.FastAttack then
+        if State.FastAttack and not State.AutoFarmCandy then
             local character = Character()
             if character and character:FindFirstChildOfClass("Tool") then
                 pcall(HitNearby)
@@ -1010,7 +1017,12 @@ end
 task.spawn(function()
     while Running do
         task.wait(0.25)
-        if Farming() then
+        if State.AutoFarmCandy then
+            Priority = 1
+            StopFlight()
+            State.CurrentTask = State.XMasStatus
+            State.CurrentTarget = State.XMasBoxName
+        elseif Farming() then
             pcall(function() Priority = GetPriority() end)
         else
             Priority = 1
@@ -1290,6 +1302,9 @@ function UpdateStatus()
         "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
             .. "  (" .. Short(State.NPCKillCount * 3600 / math.max(elapsed, 60)) .. "/h)",
         "Frutas recebidas: " .. Color("FFD36E", State.FruitPickupCount) .. "   Guardadas: " .. Color("6EE678", State.FruitStoredCount),
+        "XMas: " .. Color(State.AutoFarmCandy and "6EE678" or "8296AA", State.XMasStatus)
+            .. "   Caixa: " .. Color("70E2DA", State.XMasBoxName)
+            .. "   Hits: " .. Color("FFD36E", State.XMasHits .. "/3"),
         "Katakuri " .. OnOff(State.Katakuri) .. "   Raid " .. OnOff(State.AutoRaidFull) .. "   Fast " .. OnOff(State.FastAttack)
     })
     local _, island = RaidIslandPosition()
@@ -1459,6 +1474,7 @@ Configs:AddButton("UnloadHub", {
 local XMasLastGacha = 0
 local XMasGachaCooldown = 8
 local XMasCurrentBox = nil
+local XMasLastHitAt = 0
 
 local function GiftBoxRibbon(box)
     if not box then return nil end
@@ -1470,6 +1486,7 @@ local function FindChristmasBox()
     local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
     local root = Root()
     if not folder or not root then return nil end
+
     local nearest, nearestDistance
     for _, box in ipairs(folder:GetChildren()) do
         local hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
@@ -1485,16 +1502,16 @@ local function FindChristmasBox()
 end
 
 task.spawn(function()
-    local lastHit = 0
     while Running do
         task.wait(0.12)
         if State.AutoFarmCandy then
-            pcall(function()
+            local ok, err = pcall(function()
                 local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
                 local root = Root()
                 local humanoid = Humanoid(Character())
                 if not folder or not root or not humanoid then
-                    State.CurrentTask = "Aguardando presentes"
+                    State.XMasStatus = "Waiting for character/event"
+                    State.CurrentTask = State.XMasStatus
                     return
                 end
 
@@ -1503,33 +1520,67 @@ task.spawn(function()
                 if not box or not box.Parent or hits >= 3 or not GiftBoxRibbon(box) then
                     XMasCurrentBox = FindChristmasBox()
                     box = XMasCurrentBox
+                    State.XMasHits = 0
                 end
 
                 local ribbon = GiftBoxRibbon(box)
                 if not box or not ribbon or not ribbon:IsA("BasePart") then
-                    State.CurrentTask = "Procurando presente"
+                    State.XMasStatus = "Searching for gift box"
+                    State.XMasBoxName = "Nenhum"
+                    State.XMasHits = 0
+                    State.CurrentTask = State.XMasStatus
                     return
                 end
 
+                hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
+                State.XMasBoxName = box.Name
+                State.XMasHits = hits
                 State.CurrentTarget = box.Name
-                State.CurrentTask = "Farm Candy: " .. box.Name
 
-                -- Caminha normalmente; o evento XMas não ativa o sistema de voo.
+                if hits >= 3 then
+                    XMasCurrentBox = nil
+                    State.XMasStatus = "Switching gift box"
+                    State.CurrentTask = State.XMasStatus
+                    return
+                end
+
                 local distance = (root.Position - ribbon.Position).Magnitude
-                if distance > 12 then
-                    humanoid:MoveTo(ribbon.Position + Vector3.new(0, 0, 4))
-                elseif os.clock() - lastHit >= 0.22 then
-                    local net = ReplicatedStorage:FindFirstChild("Modules")
-                    net = net and net:FindFirstChild("Net")
-                    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
-                    if registerHit then
-                        registerHit:FireServer(ribbon)
-                        lastHit = os.clock()
-                    end
+                if distance > 7 then
+                    State.XMasStatus = "Approaching " .. box.Name
+                    State.CurrentTask = State.XMasStatus
+                    local direction = (root.Position - ribbon.Position)
+                    direction = Vector3.new(direction.X, 0, direction.Z)
+                    if direction.Magnitude < 0.1 then direction = Vector3.new(0, 0, 1) end
+                    humanoid:MoveTo(ribbon.Position + direction.Unit * 4)
+                    return
+                end
+
+                local modules = ReplicatedStorage:FindFirstChild("Modules")
+                local net = modules and modules:FindFirstChild("Net")
+                local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+                if not registerHit then
+                    State.XMasStatus = "RE/RegisterHit unavailable"
+                    State.CurrentTask = State.XMasStatus
+                    return
+                end
+
+                if os.clock() - XMasLastHitAt >= 0.25 then
+                    -- O alvo enviado é o mesmo caminho do exemplo: GiftBox.RibbonBody.
+                    registerHit:FireServer(ribbon)
+                    XMasLastHitAt = os.clock()
+                    State.XMasStatus = "Sending hit to " .. box.Name
+                    State.CurrentTask = State.XMasStatus
                 end
             end)
+            if not ok then
+                State.XMasStatus = "XMas error: " .. tostring(err):sub(-70)
+                State.CurrentTask = State.XMasStatus
+            end
         else
             XMasCurrentBox = nil
+            State.XMasStatus = "Desligado"
+            State.XMasBoxName = "Nenhum"
+            State.XMasHits = 0
         end
     end
 end)
@@ -1550,13 +1601,16 @@ task.spawn(function()
                     })
                 end)
                 if ok then
-                    State.CurrentTask = "XMas Gacha: " .. tostring(result or "Pedido enviado")
+                    State.XMasStatus = "XMas Gacha: " .. tostring(result or "Pedido enviado")
+                    if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
                 else
-                    State.CurrentTask = "XMas Gacha: falhou"
+                    State.XMasStatus = "XMas Gacha failed"
+                    if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
                     XMasLastGacha = os.clock() - XMasGachaCooldown + 3
                 end
             else
-                State.CurrentTask = "XMas Gacha indisponível"
+                State.XMasStatus = "XMas Gacha unavailable"
+                if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
             end
         end
     end
