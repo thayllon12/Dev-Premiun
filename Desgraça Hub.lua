@@ -114,16 +114,27 @@ local function EquipWeapon()
     local backpack = Player:FindFirstChildOfClass("Backpack")
     if not character or not backpack then return nil end
 
+    local function IsUsableWeapon(item)
+        if not item or not item:IsA("Tool") then return false end
+        local name = string.lower(item.Name)
+        local tip = string.lower(tostring(item.ToolTip or ""))
+        if name:find("microchip") or name:find("rod") or tip:find("fishing") or tip:find("rod") then
+            return false
+        end
+        return true
+    end
+
     local tool = character:FindFirstChildOfClass("Tool")
-    if tool then return tool end
+    if IsUsableWeapon(tool) then return tool end
+
+    local hum = character:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    if tool then pcall(function() hum:UnequipTools() end) end
 
     for _, item in ipairs(backpack:GetChildren()) do
-        if item:IsA("Tool") then
-            local hum = character:FindFirstChildOfClass("Humanoid")
-            if hum then
-                hum:EquipTool(item)
-                return item
-            end
+        if IsUsableWeapon(item) then
+            hum:EquipTool(item)
+            return item
         end
     end
     return nil
@@ -134,6 +145,7 @@ Player.CharacterAdded:Connect(function()
 end)
 
 local FastAttackHitId
+local FastAttackLastTarget
 local FastAttackCombo = 0
 local FastAttackHooked = false
 local FastAttackRemotes
@@ -224,7 +236,12 @@ local function Attack(model)
     if tool and Alive(model) then
         if State.FastAttack then
             InstallFastAttackCapture()
-            if not FastAttackHitId then
+            if FastAttackLastTarget ~= model then
+                FastAttackLastTarget = model
+                FastAttackHitId = nil
+                pcall(function() tool:Activate() end)
+                task.wait(0.18)
+            elseif not FastAttackHitId then
                 pcall(function() tool:Activate() end)
                 task.wait(0.12)
             end
@@ -1097,6 +1114,8 @@ Configs:AddButton("StopAll", {
         State.BringTargetName = nil
         State.BringTarget = nil
         State.BringPosition = nil
+        FastAttackLastTarget = nil
+        FastAttackHitId = nil
         StopFlight()
         SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
     end
