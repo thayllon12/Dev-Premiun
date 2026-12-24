@@ -976,19 +976,19 @@ local BACKGROUNDS = { SNOWLIB_BACKGROUND }
 local BG_TRANSPARENCY = 0
 
 -- ========== CORES E TWEENS ==========
-local GOLD = Color3.fromRGB(235, 248, 255)
-local ORANGE = Color3.fromRGB(190, 228, 250)
-local CREAM = Color3.fromRGB(255, 255, 255)
-local MUTED = Color3.fromRGB(205, 225, 240)
-local DARK = Color3.fromRGB(5, 12, 24)
-local PANEL = Color3.fromRGB(17, 35, 55)
-local INNER = Color3.fromRGB(12, 27, 44)
-local HOVER = Color3.fromRGB(34, 65, 91)
-local MENU_BG = Color3.fromRGB(8, 19, 32)
-local OFF = Color3.fromRGB(75, 101, 125)
-local BORDER = Color3.fromRGB(185, 225, 248)
-local FIRE_YELLOW = Color3.fromRGB(255, 255, 255)
-local FIRE_ORANGE = Color3.fromRGB(190, 228, 250)
+local GOLD = Color3.fromRGB(112, 226, 218)
+local ORANGE = Color3.fromRGB(177, 165, 255)
+local CREAM = Color3.fromRGB(250, 253, 255)
+local MUTED = Color3.fromRGB(194, 210, 229)
+local DARK = Color3.fromRGB(9, 18, 32)
+local PANEL = Color3.fromRGB(25, 44, 65)
+local INNER = Color3.fromRGB(18, 34, 52)
+local HOVER = Color3.fromRGB(43, 72, 96)
+local MENU_BG = Color3.fromRGB(13, 25, 42)
+local OFF = Color3.fromRGB(66, 88, 110)
+local BORDER = Color3.fromRGB(122, 198, 210)
+local FIRE_YELLOW = Color3.fromRGB(112, 226, 218)
+local FIRE_ORANGE = Color3.fromRGB(177, 165, 255)
 local SUCCESS = Color3.fromRGB(110, 230, 120)
 local ERROR_RED = Color3.fromRGB(235, 70, 60)
 
@@ -1282,7 +1282,7 @@ function SnowLib:Notify(config)
 		BackgroundTransparency = 1,
 		Image = randomBg(),
 		ScaleType = Enum.ScaleType.Crop,
-		ImageTransparency = 0.7,
+		ImageTransparency = 0.18,
 		Parent = card,
 	})
 	addCorner(bgImg, 8)
@@ -1290,7 +1290,7 @@ function SnowLib:Notify(config)
 	local shade = new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = DARK,
-		BackgroundTransparency = 0.25,
+		BackgroundTransparency = 0.78,
 		Parent = card,
 	})
 	addCorner(shade, 8)
@@ -1568,7 +1568,7 @@ local function makeRow(parent, order, iconName, titleText, descText)
 		LayoutOrder = order,
 		Size = UDim2.new(1, -8, 0, 42),
 		BackgroundColor3 = PANEL,
-		BackgroundTransparency = 0.1,
+		BackgroundTransparency = 0.46,
 		Parent = parent,
 	})
 	addCorner(row, 5)
@@ -1578,7 +1578,7 @@ local function makeRow(parent, order, iconName, titleText, descText)
 		Position = UDim2.fromOffset(6, 7),
 		Size = UDim2.fromOffset(28, 28),
 		BackgroundColor3 = INNER,
-		BackgroundTransparency = 0.38,
+		BackgroundTransparency = 0.58,
 		Parent = row,
 	})
 	addCorner(box, 4)
@@ -2091,7 +2091,7 @@ function Tab:AddDropdown(name, config)
 		local menuShade = new("Frame", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = DARK,
-			BackgroundTransparency = 0.58,
+			BackgroundTransparency = 0.86,
 			Parent = menu,
 		})
 		addCorner(menuShade, px(7))
@@ -2300,7 +2300,7 @@ function Tab:AddInput(name, config)
 		Position = UDim2.new(1, -120, 0.5, -13),
 		Size = UDim2.fromOffset(114, 26),
 		BackgroundColor3 = INNER,
-		BackgroundTransparency = 0.38,
+		BackgroundTransparency = 0.58,
 		Parent = row,
 	})
 	addCorner(box, 6)
@@ -2807,7 +2807,7 @@ function SnowLib:CreateWindow(config)
 	new("Frame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = DARK,
-		BackgroundTransparency = 0.62,
+		BackgroundTransparency = 0.94,
 		Parent = window,
 	})
 
@@ -2819,6 +2819,54 @@ function SnowLib:CreateWindow(config)
 		BackgroundTransparency = 1,
 		Parent = gui,
 	})
+
+	-- ========== NEVE CONTÍNUA SOBRE A JANELA ==========
+	local snowLayer = new("Frame", {
+		Name = "SnowfallLayer",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = 30,
+		Parent = window,
+	})
+	local snowAlive = true
+	gui.Destroying:Connect(function() snowAlive = false end)
+	local snowCount = CAP.mobile and 24 or 38
+	for snowIndex = 1, snowCount do
+		task.spawn(function()
+			local flake = new("Frame", {
+				Name = "Snowflake",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(math.random(2, 5), math.random(2, 5)),
+				Position = UDim2.fromScale(math.random(), math.random()),
+				BackgroundColor3 = Color3.fromRGB(245, 252, 255),
+				BackgroundTransparency = math.random(10, 35) / 100,
+				BorderSizePixel = 0,
+				Rotation = math.random(0, 360),
+				ZIndex = 30,
+				Parent = snowLayer,
+			})
+			addCorner(flake, 10)
+			while snowAlive and flake.Parent do
+				local duration = math.random(55, 95) / 10
+				flake.Position = UDim2.new(math.random(), 0, -0.04, 0)
+				flake.Rotation = math.random(0, 360)
+				local drift = (math.random(-80, 80) / 1000)
+				local goalX = math.clamp(flake.Position.X.Scale + drift, 0.01, 0.99)
+				local fall = TweenService:Create(
+					flake,
+					TweenInfo.new(duration, Enum.EasingStyle.Linear),
+					{
+						Position = UDim2.new(goalX, 0, 1.06, 0),
+						Rotation = flake.Rotation + math.random(90, 240),
+					}
+				)
+				fall:Play()
+				fall.Completed:Wait()
+			end
+			if flake.Parent then flake:Destroy() end
+		end)
+	end
 
 	local titleBar = new("TextButton", {
 		Size = UDim2.new(1, 0, 0, 34),
@@ -2974,7 +3022,7 @@ function SnowLib:CreateWindow(config)
 		new("Frame", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = DARK,
-			BackgroundTransparency = 0.55,
+			BackgroundTransparency = 0.86,
 			Parent = toggleButton,
 		})
 		new("ImageLabel", {
