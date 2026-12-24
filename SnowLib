@@ -2741,7 +2741,7 @@ function Window:SetBackground(index, animate)
 	end
 
 function Window:NextBackground()
-	self:SetBackground(self._bgIndex % #BACKGROUNDS + 1, true)
+	self:SetBackground(1, true)
 end
 
 function Window:GetTab(name)
@@ -2920,7 +2920,7 @@ function SnowLib:CreateWindow(config)
 		_winH = winH,
 		_curW = winW,
 		_curH = winH,
-		_autoBg = config.AutoBackground ~= false,
+		_autoBg = false,
 		_toggleKey = config.MinimizeKey or Enum.KeyCode.RightShift,
 		_titleLabel = titleLabel,
 		_config = config,
@@ -3120,9 +3120,8 @@ end
 -- ========== BACKGROUNDS ==========
 function SnowLib:AddBackground(id)
 	local digits = tostring(id or ""):match("(%d+)")
-	if not digits then return nil end
-	table.insert(BACKGROUNDS, "rbxassetid://" .. digits)
-	return #BACKGROUNDS
+	if digits == "104668671634115" then return 1 end
+	return nil
 end
 
 function SnowLib:SetBackground(index, animate)
@@ -3134,9 +3133,7 @@ function SnowLib:GetBackgroundIndex()
 end
 
 function SnowLib:SetAutoBackground(v)
-	if self._currentWindow then self._currentWindow._autoBg = v == true end
-	local opt = self.Options["Fundo automático"]
-	if opt then opt:Set(v == true) end
+	if self._currentWindow then self._currentWindow._autoBg = false end
 end
 
 -- ========== JANELA (API EXTRA) ==========
