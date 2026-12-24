@@ -11,7 +11,7 @@ local Player = Players.LocalPlayer
 local Window = SnowLib:CreateWindow({
     Title = "DESGRACA HUB",
     SubTitle = "Blox Fruits | Snow Edition",
-    Size = UDim2.fromOffset(500, 380),
+    Size = UDim2.fromOffset(600, 400),
     ShowToggle = true
 })
 
@@ -23,11 +23,10 @@ local State = {
     AutoRandomFruit = false, AutoStore = false, BringFruit = false,
     TweenFruit = false, FruitESP = false, SelectedChip = "Flame",
     AutoBuyChip = false, AutoRaidFull = false, RaidAura = false,
-    AutoUnstore = false, AutoLeftover = false, AutoFarmCandy = false, AutoRandomXMas = false, ESPObjects = {},
+    AutoUnstore = false, AutoLeftover = false, ESPObjects = {},
     LastAction = 0, LastRandom = 0, RandomFruitCooldown = 90,
     LastChip = 0, LastSummon = 0, ActionDelay = 0.35, LeftoverFruits = {},
-    CurrentTask = "Parado", CurrentTarget = "Nenhum", XMasStatus = "Desligado",
-    XMasBoxName = "Nenhum", XMasHits = 0, FruitStoredCount = 0,
+    CurrentTask = "Parado", CurrentTarget = "Nenhum", FruitStoredCount = 0,
     FruitPickupCount = 0, NPCKillCount = 0, FruitLog = {},
     TrackedEnemies = setmetatable({}, {__mode = "k"}),
     LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false
@@ -74,10 +73,9 @@ Running = true
 StartedAt = os.clock()
 
 local function Farming()
-    -- O evento XMas tem prioridade e pausa as rotinas de farm/voo do Katakuri.
-    if State.AutoFarmCandy then return false end
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
+        or State.AutoCandy
 end
 
 local function ReleaseFlight()
@@ -147,6 +145,7 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
             limit = 1000
         end
     end
+    -- parou ou desacelerou: zera o contador
     if os.clock() - TurboLastFast >= TurboPause then TurboUsed = 0 end
     local dt = math.min(delta, 0.1)
     if limit > 0 and TurboUsed < TurboMax and offset.Magnitude > speed * dt then
@@ -154,17 +153,11 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
         TurboLastFast = os.clock()
         speed = 300 + (limit - 300) * math.min(TurboUsed / 0.5, 1)
     end
-
-    -- Movimento físico contínuo: não reposiciona o HumanoidRootPart por CFrame a cada frame.
-    if offset.Magnitude <= 5 then
-        clip.Velocity = Vector3.zero
-        Goal = nil
-        LastPosition = nil
-        ReleaseFlight()
-        return
-    end
-    clip.Velocity = offset.Unit * speed
-    LastPosition = root.Position
+    local step = speed * dt
+    local position = offset.Magnitude <= step and Goal or root.Position + offset.Unit * step
+    root.CFrame = CFrame.new(position) * root.CFrame.Rotation
+    LastPosition = position
+    root.AssemblyLinearVelocity = Vector3.zero
 end)
 
 local function MoveTo(position)
@@ -287,11 +280,14 @@ end
 task.spawn(function()
     while Running do
         task.wait(0.1)
-        if State.FastAttack and not State.AutoFarmCandy then
+        if State.FastAttack then
             local character = Character()
             if character and character:FindFirstChildOfClass("Tool") then
                 pcall(HitNearby)
             end
+        end
+        if State.FastAttack or State.AutoCandy then
+            pcall(HitGift)
         end
     end
 end)
@@ -397,6 +393,136 @@ local function CollectFruit()
     if not fruit or not part then return false end
     if MoveTo(part.Position) then TouchFruit(part) end
     return true
+end
+
+-- ===== NATAL: caixas de presente =====
+GIFT_FOLDER = "ChristmasGiftBoxes"
+GIFT_HITS_TO_BREAK = 3
+GIFT_RANGE = 60
+GIFT_HOVER = Vector3.new(0, 6, 0)
+CandyBroken = 0
+
+-- Parte que o servidor aceita: Model.GiftBox.BoxBody (igual ao código do Cobalt)
+function GiftPart(box)
+    local rig = box:FindFirstChild("GiftBox")
+    local body = rig and rig:FindFirstChild("BoxBody")
+    if body and body:IsA("BasePart") then return body end
+    return box:FindFirstChildWhichIsA("BasePart", true)
+end
+
+-- Caixa mais perto que ainda não quebrou e tem menos de 3 hits
+function GiftTarget()
+    local root = Root()
+    local folder = Workspace:FindFirstChild(GIFT_FOLDER)
+    if not root or not folder then return nil end
+    local best, bestDistance = nil, math.huge
+    for _, box in ipairs(folder:GetChildren()) do
+        if box:IsA("Model") and box:GetAttribute("GiftBoxState") ~= "Broken"
+            and (box:GetAttribute("GiftBoxHits") or 0) < GIFT_HITS_TO_BREAK then
+            local part = GiftPart(box)
+            if part then
+                local distance = (part.Position - root.Position).Magnitude
+                if distance < bestDistance then best, bestDistance = box, distance end
+            end
+        end
+    end
+    return best
+end
+
+-- Bate na caixa igual ao código do Cobalt: RE/RegisterHit:FireServer(BoxBody)
+function HitGift()
+    local box = GiftTarget()
+    local part = box and GiftPart(box)
+    local root = Root()
+    if not part or not root or (root.Position - part.Position).Magnitude > GIFT_RANGE then return false end
+    local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+    local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
+    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+    if not registerAttack or not registerHit then return false end
+    -- mesmo fluxo de bater no NPC: RegisterAttack e depois RegisterHit
+    registerAttack:FireServer(0)
+    registerHit:FireServer(part)
+    return true
+end
+
+-- Melee ou Sword, o que tiver mais nível (usado no auto box)
+function EquipCandyWeapon()
+    local humanoid = Humanoid(Character())
+    if not humanoid then return nil end
+    local melee, sword = ToolByTip("Melee"), ToolByTip("Sword")
+    local tool = melee or sword
+    if melee and sword then
+        tool = StatLevel("Sword") > StatLevel("Melee") and sword or melee
+    end
+    if tool and tool.Parent ~= Character() then humanoid:EquipTool(tool) end
+    return tool
+end
+
+-- NPCs que nascem das caixas (tag ChristmasGiftMob)
+CollectionService = game:GetService("CollectionService")
+function GiftMob()
+    local root = Root()
+    if not root then return nil, nil end
+    local best, bestDistance = nil, math.huge
+    for _, mob in ipairs(CollectionService:GetTagged("ChristmasGiftMob")) do
+        local part = mob:IsA("Model") and mob:FindFirstChild("HumanoidRootPart")
+        local hum = part and Humanoid(mob)
+        if part and mob:IsDescendantOf(Workspace) and (not hum or hum.Health > 0) then
+            local distance = (part.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = mob, distance end
+        end
+    end
+    return best, bestDistance
+end
+
+-- Farm de candy: vai até a caixa e bate até quebrar, depois troca
+CandyBroken = 0
+LastGiftBox = nil
+XmasRolls = 0
+SantaStatus = "-"
+function FarmCandy()
+    EquipCandyWeapon()
+    local mob, mobDistance = GiftMob()
+    if mob and mobDistance <= 250 then
+        local part = mob:FindFirstChild("HumanoidRootPart")
+        State.CurrentTarget = mob.Name
+        if Humanoid(mob) then
+            State.CurrentTask = "Matando NPC da caixa"
+            Attack(mob)
+        else
+            State.CurrentTask = "Atacando NPC da caixa"
+            MoveTo(part.Position + GIFT_HOVER)
+            local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+            local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
+            local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+            if registerAttack and registerHit then
+                registerAttack:FireServer(0)
+                registerHit:FireServer(part)
+            end
+        end
+        return
+    end
+    local box = GiftTarget()
+    if LastGiftBox and LastGiftBox ~= box and LastGiftBox:GetAttribute("GiftBoxState") == "Broken" then
+        CandyBroken += 1
+    end
+    LastGiftBox = box
+    local part = box and GiftPart(box)
+    local root = Root()
+    if not part or not root then
+        State.CurrentTask = "Procurando caixas de presente"
+        return
+    end
+    local hover = part.Position + GIFT_HOVER
+    State.CurrentTarget = box.Name
+    if (root.Position - part.Position).Magnitude > GIFT_RANGE / 2 then
+        State.CurrentTask = "Indo até a caixa de presente"
+        MoveTo(hover)
+        return
+    end
+    State.CurrentTask = "Batendo na caixa (" .. tostring(box:GetAttribute("GiftBoxHits") or 0) .. "/" .. GIFT_HITS_TO_BREAK .. ")"
+    Goal = hover
+    HitGift()
 end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -996,6 +1122,10 @@ local function Think()
         CollectFruit()
         return
     end
+    if State.AutoCandy then
+        FarmCandy()
+        return
+    end
     local boss = State.AutoKillDough and FindMob({"Dough King"}, true)
         or State.AutoKillCake and FindMob({"Cake Prince"}, true)
     if boss then
@@ -1018,12 +1148,7 @@ end
 task.spawn(function()
     while Running do
         task.wait(0.25)
-        if State.AutoFarmCandy then
-            Priority = 1
-            StopFlight()
-            State.CurrentTask = State.XMasStatus
-            State.CurrentTarget = State.XMasBoxName
-        elseif Farming() then
+        if Farming() then
             pcall(function() Priority = GetPriority() end)
         else
             Priority = 1
@@ -1182,6 +1307,9 @@ Details = {
     FarmAttackHeight = {"upload", "Altura acima dos NPCs."},
     ActionDelay = {"settings", "Intervalo entre as ações do farm."},
     AutoV3 = {"user", "Ativa a habilidade da raça V3."},
+    AutoCandy = {"gift", "Bate nas caixas, mata os NPCs que nascem e equipa Melee ou Sword."},
+    AutoSanta = {"star", "Invoca o Papai Noel a cada 60s (Summon)."},
+    AutoXmasRoll = {"star", "Gira a roleta de Natal (Winter26Gacha). Gasta moeda!"},
     AutoV4 = {"charge", "Transforma na V4 com a barra cheia."},
     StopAll = {"x-circle", "Desliga todas as automações."},
     UnloadHub = {"x", "Fecha o hub."}
@@ -1253,6 +1381,7 @@ SessionCard = Card("📊 Sessão")
 Status:AddSection("Raid e frutas")
 RaidCard = Card("🌀 Raid")
 InventoryCard = Card("🎒 Inventário de frutas")
+XmasCard = Card("🎄 Natal")
 LogCard = Card("📜 Últimas atividades")
 
 function Color(hex, text)
@@ -1303,9 +1432,6 @@ function UpdateStatus()
         "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
             .. "  (" .. Short(State.NPCKillCount * 3600 / math.max(elapsed, 60)) .. "/h)",
         "Frutas recebidas: " .. Color("FFD36E", State.FruitPickupCount) .. "   Guardadas: " .. Color("6EE678", State.FruitStoredCount),
-        "XMas: " .. Color(State.AutoFarmCandy and "6EE678" or "8296AA", State.XMasStatus)
-            .. "   Caixa: " .. Color("70E2DA", State.XMasBoxName)
-            .. "   Hits: " .. Color("FFD36E", State.XMasHits .. "/3"),
         "Katakuri " .. OnOff(State.Katakuri) .. "   Raid " .. OnOff(State.AutoRaidFull) .. "   Fast " .. OnOff(State.FastAttack)
     })
     local _, island = RaidIslandPosition()
@@ -1331,6 +1457,11 @@ function UpdateStatus()
     end
     if not ready then table.insert(lines, "Inventário ainda carregando...") end
     InventoryCard(lines)
+    XmasCard({
+        "Caixas quebradas: " .. Color("70E2DA", CandyBroken) .. "   Roletas: " .. Color("FFD36E", XmasRolls),
+        "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
+        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog)
+    })
     LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
 end
 
@@ -1419,10 +1550,20 @@ Fruits:AddToggle("AutoUnstorageFruits", {
 Toggle(Fruits, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover")
 
 -- ===== XMAS =====
-local XMas = Window:AddTab({Title = "XMas", Icon = "snowflake"})
-XMas:AddSection("Christmas Event")
-Toggle(XMas, "AutoFarmCandy", "Auto Farm Candy", "AutoFarmCandy")
-Toggle(XMas, "AutoRandomXMas", "Auto Random XMas", "AutoRandomXMas")
+State.AutoSanta = false
+LastSanta = 0
+SantaLog = "Desligado"
+local XMas = Window:AddTab({Title = "XMas", Icon = "gift"})
+XMas:AddSection("Natal")
+Toggle(XMas, "AutoSanta", "Auto Summon Santa", "AutoSanta")
+Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
+Toggle(XMas, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll")
+XMas:AddDropdown("XmasDelay", {
+    Title = "Intervalo do Random XMas",
+    Values = {"5s", "10s", "30s"},
+    Default = "10s",
+    Callback = function(v) XmasDelay = tonumber(v:match("%d+")) or 10 end
+})
 
 -- ===== CONFIGS =====
 local Configs = Window:AddTab({Title = "Configs", Icon = "settings"})
@@ -1471,152 +1612,6 @@ Configs:AddButton("UnloadHub", {
     Callback = function() Shutdown() end
 })
 
-
-local XMasLastGacha = 0
-local XMasGachaCooldown = 8
-local XMasCurrentBox = nil
-local XMasLastHitAt = 0
-
-local function GiftBoxRibbon(box)
-    if not box then return nil end
-    local gift = box:FindFirstChild("GiftBox")
-    return gift and gift:FindFirstChild("RibbonBody")
-end
-
-local function FindChristmasBox()
-    local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
-    local root = Root()
-    if not folder or not root then return nil end
-
-    local nearest, nearestDistance
-    for _, box in ipairs(folder:GetChildren()) do
-        local hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
-        local ribbon = GiftBoxRibbon(box)
-        if ribbon and ribbon:IsA("BasePart") and hits < 3 then
-            local distance = (ribbon.Position - root.Position).Magnitude
-            if not nearestDistance or distance < nearestDistance then
-                nearest, nearestDistance = box, distance
-            end
-        end
-    end
-    return nearest
-end
-
-task.spawn(function()
-    while Running do
-        task.wait(0.12)
-        if State.AutoFarmCandy then
-            local ok, err = pcall(function()
-                local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
-                local root = Root()
-                local humanoid = Humanoid(Character())
-                if not folder or not root or not humanoid then
-                    State.XMasStatus = "Waiting for character/event"
-                    State.CurrentTask = State.XMasStatus
-                    return
-                end
-
-                local box = XMasCurrentBox
-                local hits = box and tonumber(box:GetAttribute("GiftBoxHits")) or 0
-                if not box or not box.Parent or hits >= 3 or not GiftBoxRibbon(box) then
-                    XMasCurrentBox = FindChristmasBox()
-                    box = XMasCurrentBox
-                    State.XMasHits = 0
-                end
-
-                local ribbon = GiftBoxRibbon(box)
-                if not box or not ribbon or not ribbon:IsA("BasePart") then
-                    State.XMasStatus = "Searching for gift box"
-                    State.XMasBoxName = "Nenhum"
-                    State.XMasHits = 0
-                    State.CurrentTask = State.XMasStatus
-                    return
-                end
-
-                hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
-                State.XMasBoxName = box.Name
-                State.XMasHits = hits
-                State.CurrentTarget = box.Name
-
-                if hits >= 3 then
-                    XMasCurrentBox = nil
-                    State.XMasStatus = "Switching gift box"
-                    State.CurrentTask = State.XMasStatus
-                    return
-                end
-
-                local distance = (root.Position - ribbon.Position).Magnitude
-                if distance > 7 then
-                    State.XMasStatus = "Approaching " .. box.Name
-                    State.CurrentTask = State.XMasStatus
-                    local direction = (root.Position - ribbon.Position)
-                    direction = Vector3.new(direction.X, 0, direction.Z)
-                    if direction.Magnitude < 0.1 then direction = Vector3.new(0, 0, 1) end
-                    humanoid:MoveTo(ribbon.Position + direction.Unit * 4)
-                    return
-                end
-
-                local modules = ReplicatedStorage:FindFirstChild("Modules")
-                local net = modules and modules:FindFirstChild("Net")
-                local registerHit = net and net:FindFirstChild("RE/RegisterHit")
-                if not registerHit then
-                    State.XMasStatus = "RE/RegisterHit unavailable"
-                    State.CurrentTask = State.XMasStatus
-                    return
-                end
-
-                if os.clock() - XMasLastHitAt >= 0.25 then
-                    -- O alvo enviado é o mesmo caminho do exemplo: GiftBox.RibbonBody.
-                    registerHit:FireServer(ribbon)
-                    XMasLastHitAt = os.clock()
-                    State.XMasStatus = "Sending hit to " .. box.Name
-                    State.CurrentTask = State.XMasStatus
-                end
-            end)
-            if not ok then
-                State.XMasStatus = "XMas error: " .. tostring(err):sub(-70)
-                State.CurrentTask = State.XMasStatus
-            end
-        else
-            XMasCurrentBox = nil
-            State.XMasStatus = "Desligado"
-            State.XMasBoxName = "Nenhum"
-            State.XMasHits = 0
-        end
-    end
-end)
-
-task.spawn(function()
-    while Running do
-        task.wait(0.5)
-        if State.AutoRandomXMas and os.clock() - XMasLastGacha >= XMasGachaCooldown then
-            XMasLastGacha = os.clock()
-            local modules = ReplicatedStorage:FindFirstChild("Modules")
-            local net = modules and modules:FindFirstChild("Net")
-            local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
-            if gacha then
-                local ok, result = pcall(function()
-                    return gacha:InvokeServer({
-                        Context = "Purchase",
-                        BoxName = "Winter26Gacha"
-                    })
-                end)
-                if ok then
-                    State.XMasStatus = "XMas Gacha: " .. tostring(result or "Pedido enviado")
-                    if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
-                else
-                    State.XMasStatus = "XMas Gacha failed"
-                    if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
-                    XMasLastGacha = os.clock() - XMasGachaCooldown + 3
-                end
-            else
-                State.XMasStatus = "XMas Gacha unavailable"
-                if not State.AutoFarmCandy then State.CurrentTask = State.XMasStatus end
-            end
-        end
-    end
-end)
-
 local BringNPCOriginals = {}
 local function RestoreBroughtNPCs()
     for npc, saved in pairs(BringNPCOriginals) do
@@ -1659,6 +1654,55 @@ task.spawn(function()
                     end
                 end
             end)
+        end
+    end
+end)
+
+-- Roleta do gacha de natal (Winter26Gacha)
+XmasDelay = 10
+LastXmas = 0
+task.spawn(function()
+    while Running do
+        task.wait(1)
+        if State.AutoXmasRoll and os.clock() - LastXmas >= XmasDelay then
+            LastXmas = os.clock()
+            local gacha = ReplicatedStorage:FindFirstChild("Modules")
+                and ReplicatedStorage.Modules:FindFirstChild("Net")
+                and ReplicatedStorage.Modules.Net:FindFirstChild("RF/GachaNetworkRF")
+            if gacha then
+                local ok = pcall(function()
+                    gacha:InvokeServer({Context = "Purchase", BoxName = "Winter26Gacha"})
+                end)
+                if ok then XmasRolls += 1 end
+                table.insert(State.FruitLog, 1, ok and "🎄 Roleta de Natal pedida" or "⚠️ Roleta de Natal falhou")
+            end
+        end
+    end
+end)
+
+-- Status do Papai Noel e invocação (ChristmasSanta)
+task.spawn(function()
+    while Running do
+        task.wait(30)
+        local remote = Remotes:FindFirstChild("ChristmasSanta")
+        if remote then
+            local ok, result = pcall(function() return remote:InvokeServer("Status") end)
+            if ok then SantaStatus = tostring(result) end
+        end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(5)
+        if State.AutoSanta and os.clock() - LastSanta >= 60 then
+            LastSanta = os.clock()
+            local remote = Remotes:FindFirstChild("ChristmasSanta")
+            if remote then
+                local ok, result = pcall(function() return remote:InvokeServer("Summon") end)
+                SantaLog = ok and tostring(result) or "erro"
+                table.insert(State.FruitLog, 1, "🎅 Papai Noel: " .. SantaLog)
+            end
         end
     end
 end)
