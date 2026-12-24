@@ -504,7 +504,8 @@ function FarmCandy()
             local registerHit = net and net:FindFirstChild("RE/RegisterHit")
             if registerAttack and registerHit then
                 registerAttack:FireServer(0)
-                registerHit:FireServer(part)            end
+                registerHit:FireServer(part)
+            end
         end
         return
     end
@@ -1003,7 +1004,8 @@ local function FarmDough()
         else
             FarmCake()
         end
-    endend
+    end
+end
 
 -- Usa o portal do Castelo quando estiver longe (Sea 3)
 function EnterCastle()
@@ -1502,7 +1504,8 @@ function Toggle(tab, name, title, key)
 end
 
 Toggle(Katakuri, "AutoWeapon", "Auto Weapon", "AutoWeapon")
-Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
+Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")
+Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
 Toggle(Katakuri, "AutoSpawnCakePrince", "Auto Open Katakuri", "AutoSpawnCake")
 Toggle(Katakuri, "AutoKillCakePrince", "Auto Kill Katakuri", "AutoKillCake")
 Toggle(Katakuri, "AutoDoughKingFarm", "Auto Dough King", "DoughFarm")
@@ -2007,7 +2010,8 @@ do
 
     local function nearestOpenChimney(origin)
         local now = os.clock()
-        local candidates, all = {}, {}        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
+        local candidates, all = {}, {}
+        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
             if m:IsA("BasePart") and m:IsDescendantOf(Workspace) and m:GetAttribute("Open") == true then
                 table.insert(all, m)
                 if not visitedChimneys[m] then table.insert(candidates, m) end
