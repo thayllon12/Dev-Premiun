@@ -250,6 +250,8 @@ local function GetHitSender()
     return nil
 end
 
+local FruitFastCombo = 1
+
 local function HitNearby()
     local root = Root()
     local enemies = Workspace:FindFirstChild("Enemies")
@@ -258,22 +260,59 @@ local function HitNearby()
     local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
     local registerHit = net and net:FindFirstChild("RE/RegisterHit")
     if not root or not enemies or not registerAttack or not registerHit then return end
-    local first
-    local others = {}
+
+    -- A lista precisa conter somente os alvos secundários.
+    -- O alvo principal vai no primeiro argumento do SendHitsToServer/RegisterHit.
+    local hits = {}
     for _, model in ipairs(enemies:GetChildren()) do
         local part = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
         if part and Alive(model) and (part.Position - root.Position).Magnitude <= 60 then
-            if not first then first = part end
-            table.insert(others, {model, part})
+            table.insert(hits, {model, part})
         end
     end
-    if not first then return end
+    if #hits == 0 then return end
+
+    local primaryEntry = table.remove(hits)
+    local primaryPart = primaryEntry and primaryEntry[2]
+    if not primaryPart then return end
+
     registerAttack:FireServer(0)
     local sender = GetHitSender()
     if sender then
-        sender(first, others)
+        local ok = pcall(sender, primaryPart, hits)
+        if not ok then
+            registerHit:FireServer(primaryPart, hits)
+        end
     else
-        registerHit:FireServer(first, others)
+        registerHit:FireServer(primaryPart, hits)
+    end
+end
+
+local function HitNearbyFruit(tool)
+    local root = Root()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local clickRemote = tool and tool:FindFirstChild("LeftClickRemote")
+    if not root or not enemies or not clickRemote then return end
+
+    local targets = {}
+    for _, model in ipairs(enemies:GetChildren()) do
+        local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
+        if part and Alive(model) then
+            local offset = part.Position - root.Position
+            if offset.Magnitude <= 55 then
+                table.insert(targets, offset.Unit)
+            end
+        end
+    end
+    if #targets == 0 then return end
+
+    -- Frutas usam LeftClickRemote e combo próprio; não passam pelo RegisterHit da espada.
+    local combo = FruitFastCombo
+    FruitFastCombo = FruitFastCombo % 4 + 1
+    for _, direction in ipairs(targets) do
+        pcall(function()
+            clickRemote:FireServer(direction, combo)
+        end)
     end
 end
 
@@ -282,8 +321,13 @@ task.spawn(function()
         task.wait(0.1)
         if State.FastAttack then
             local character = Character()
-            if character and character:FindFirstChildOfClass("Tool") then
-                pcall(HitNearby)
+            local tool = character and character:FindFirstChildOfClass("Tool")
+            if tool then
+                if tool.ToolTip == "Blox Fruit" and tool:FindFirstChild("LeftClickRemote") then
+                    pcall(HitNearbyFruit, tool)
+                else
+                    pcall(HitNearby)
+                end
             end
         end
         if State.FastAttack or State.AutoCandy then
@@ -325,7 +369,7 @@ local function Attack(model)
 
     local tool = EquipWeapon()
     local click = tool and tool:FindFirstChild("LeftClickRemote")
-    if click and tool.ToolTip == "Blox Fruit" then
+    if click and tool.ToolTip == "Blox Fruit" and not State.FastAttack then
         click:FireServer((targetRoot.Position - root.Position).Unit, 1)
     elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
         local virtual = game:GetService("VirtualUser")
