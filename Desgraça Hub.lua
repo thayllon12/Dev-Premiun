@@ -170,16 +170,12 @@ local function FastAttackTarget(model, tool)
     local targetRoot = model and (model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart)
     if not targetRoot then return false end
     local registerAttack, registerHit = GetFastAttackRemotes()
-    if not (registerAttack and registerHit and FastAttackHitId) then
-        if tool then pcall(function() tool:Activate() end) end
-        return false
-    end
+    if not (registerAttack and registerHit and FastAttackHitId) then return false end
     FastAttackCombo = (FastAttackCombo % 4) + 1
     local ok = pcall(function()
         registerAttack:FireServer(0.4, FastAttackCombo)
         registerHit:FireServer(targetRoot, {}, nil, FastAttackHitId)
     end)
-    if not ok and tool then pcall(function() tool:Activate() end) end
     return ok
 end
 
@@ -619,33 +615,46 @@ local function ApplyWeaponChoice()
     end
 end
 local function CakeQuest()
-    local questGui = Player:FindFirstChild("PlayerGui")
-    local main = questGui and questGui:FindFirstChild("Main")
+    local data = Player:FindFirstChild("Data")
+    local levelValue = data and data:FindFirstChild("Level")
+    local level = levelValue and tonumber(levelValue.Value) or 2200
+    local questName, questLevel, targetName
+
+    if level >= 2375 then
+        questName, questLevel, targetName = "ChocQuest2", 2, "Candy Rebel"
+    elseif level >= 2350 then
+        questName, questLevel, targetName = "ChocQuest2", 1, "Sweet Thief"
+    elseif level >= 2325 then
+        questName, questLevel, targetName = "ChocQuest1", 2, "Chocolate Bar Battler"
+    elseif level >= 2300 then
+        questName, questLevel, targetName = "ChocQuest1", 1, "Cocoa Warrior"
+    elseif level >= 2275 then
+        questName, questLevel, targetName = "CakeQuest2", 2, "Head Baker"
+    elseif level >= 2250 then
+        questName, questLevel, targetName = "CakeQuest2", 1, "Baking Staff"
+    elseif level >= 2225 then
+        questName, questLevel, targetName = "CakeQuest1", 2, "Cake Guard"
+    else
+        questName, questLevel, targetName = "CakeQuest1", 1, "Cookie Crafter"
+    end
+
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    local main = playerGui and playerGui:FindFirstChild("Main")
     local quest = main and main:FindFirstChild("Quest")
-    local questTitle = quest and quest:FindFirstChild("Container") and quest.Container:FindFirstChild("QuestTitle") and quest.Container.QuestTitle:FindFirstChild("Title")
-    local enemies = Workspace:FindFirstChild("Enemies")
-    local cakeNames = {["Cookie Crafter"]=true,["Cake Guard"]=true,["Baking Staff"]=true,["Head Baker"]=true}
-    local targetName = nil
-    if enemies then
-        for _, enemy in ipairs(enemies:GetChildren()) do
-            if cakeNames[enemy.Name] and Alive(enemy) then targetName = enemy.Name break end
-        end
-    end
-    local questName, questLevel = "CakeQuest1", 1
-    if targetName == "Cake Guard" then
-        questName, questLevel = "CakeQuest1", 2
-    elseif targetName == "Baking Staff" then
-        questName, questLevel = "CakeQuest2", 1
-    elseif targetName == "Head Baker" then
-        questName, questLevel = "CakeQuest2", 2
-    end
-    if quest and quest.Visible and questTitle and not string.find(questTitle.Text, targetName or "Cookie Crafter", 1, true) then
+    local title = quest and quest:FindFirstChild("Container")
+        and quest.Container:FindFirstChild("QuestTitle")
+        and quest.Container.QuestTitle:FindFirstChild("Title")
+    local hasCorrectQuest = quest and quest.Visible and title
+        and string.find(title.Text, targetName, 1, true)
+
+    if quest and quest.Visible and title and not hasCorrectQuest then
         Invoke("AbandonQuest")
     end
-    if not (quest and quest.Visible and questTitle and string.find(questTitle.Text, targetName or "Cookie Crafter", 1, true)) then
+    if not hasCorrectQuest then
         Invoke("StartQuest", questName, questLevel)
     end
 end
+
 local function FindDoughBoss()
     local enemies = Workspace:FindFirstChild("Enemies")
     if not enemies then return nil end
@@ -720,7 +729,9 @@ local function StoreFruitTool(tool)
         return false, "CAP_REACHED"
     end
     local base = tool.Name:gsub(" Fruit$", "")
-    local ok, result = Invoke("StoreFruit", base .. "-" .. base, tool)
+    local originalName = tool:GetAttribute("OriginalName")
+    local storageKey = type(originalName) == "string" and originalName ~= "" and originalName or (base .. "-" .. base)
+    local ok, result = Invoke("StoreFruit", storageKey, tool)
     if not ok or result == false then
         State.LeftoverFruits[tool.Name] = true
         return false, "STORE_FAILED"
@@ -807,6 +818,19 @@ local function BuyRaidChip()
         Invoke("RaidsNpc", "Select", State.SelectedChip)
     end
 end
+
+local function GetRaidSummonDetector()
+    local map = Workspace:FindFirstChild("Map")
+    if not map then return nil end
+    local circle = map:FindFirstChild("CircleIsland")
+    local boat = map:FindFirstChild("Boat Castle")
+    local summon = (circle and circle:FindFirstChild("RaidSummon2"))
+        or (boat and boat:FindFirstChild("RaidSummon2"))
+    local button = summon and summon:FindFirstChild("Button")
+    local main = button and button:FindFirstChild("Main")
+    return main and main:FindFirstChildOfClass("ClickDetector")
+end
+
 local function RaidCombat()
     local island, index = ActiveRaidIsland()
     if not island then return end
@@ -815,14 +839,17 @@ local function RaidCombat()
     if not root or not enemies then return end
     local center = island:GetPivot().Position
     if index == 4 or index == 5 or not State.RaidAura then
+        local nearest, nearestDistance
         for _, enemy in ipairs(enemies:GetChildren()) do
-            if Alive(enemy) then
-                local part = enemy:FindFirstChild("HumanoidRootPart")
-                if part and (part.Position-center).Magnitude < 700 then
-                    Attack(enemy)
+            local part = enemy:IsA("Model") and (enemy:FindFirstChild("HumanoidRootPart") or enemy.PrimaryPart)
+            if part and Alive(enemy) then
+                local distance = (part.Position - center).Magnitude
+                if distance <= 700 and (not nearestDistance or distance < nearestDistance) then
+                    nearest, nearestDistance = enemy, distance
                 end
             end
         end
+        if nearest then Attack(nearest) end
     end
     if State.AutoRaidFull or State.AutoPirateRaid then
         local targetPos = center + Vector3.new(0, 35, 0)
@@ -1034,7 +1061,6 @@ Configs:AddButton("StopAll", {
         State.FastAttack = false
         State.BringTargetName = nil
         State.BringPosition = nil
-        RestoreBroughtNPCs()
         StopFlight()
         SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
     end
@@ -1058,9 +1084,14 @@ Configs:AddButton("UnloadHub", {
         State.FruitESP = false
         State.AutoBuyChip = false
         State.AutoRaidFull = false
+        State.AutoPirateRaid = false
         State.RaidAura = false
         State.AutoUnstore = false
         State.AutoLeftover = false
+        State.BringNPC = false
+        State.FastAttack = false
+        State.BringTargetName = nil
+        State.BringPosition = nil
         StopFlight()
         SnowLib:Unload()
     end
@@ -1077,7 +1108,9 @@ local function RestoreBroughtNPCs()
             if hum and saved.JumpPower then hum.JumpPower = saved.JumpPower end
             if root and saved.RootCanCollide ~= nil then root.CanCollide = saved.RootCanCollide end
             if root and saved.RootSize then root.Size = saved.RootSize end
-            if root and saved.RootTransparency then root.Transparency = saved.RootTransparency end
+            if root and saved.RootTransparency ~= nil then root.Transparency = saved.RootTransparency end
+            local head = npc:FindFirstChild("Head")
+            if head and saved.HeadCanCollide ~= nil then head.CanCollide = saved.HeadCanCollide end
         end
         BringNPCOriginals[npc] = nil
     end
@@ -1108,13 +1141,16 @@ task.spawn(function()
                                     JumpPower = hum.JumpPower,
                                     RootCanCollide = npcRoot.CanCollide,
                                     RootSize = npcRoot.Size,
-                                    RootTransparency = npcRoot.Transparency
+                                    RootTransparency = npcRoot.Transparency,
+                                    HeadCanCollide = npc:FindFirstChild("Head") and npc.Head.CanCollide
                                 }
                             end
                             hum.WalkSpeed = 0
                             hum.JumpPower = 0
                             npcRoot.CanCollide = false
                             npcRoot.Size = Vector3.new(1, 1, 1)
+                            local head = npc:FindFirstChild("Head")
+                            if head then head.CanCollide = false end
                             npcRoot.CFrame = CFrame.new(bringPosition)
                         end
                     end
@@ -1251,12 +1287,7 @@ task.spawn(function()
                         local base = leftoverTool.Name:gsub(" Fruit$", "")
                         Invoke("RaidsNpc", "Select", base)
                         task.wait(0.35)
-                        local map = Workspace:FindFirstChild("Map")
-                        local boat = map and map:FindFirstChild("Boat Castle")
-                        local summon = boat and boat:FindFirstChild("RaidSummon2")
-                        local button = summon and summon:FindFirstChild("Button")
-                        local mainButton = button and button:FindFirstChild("Main")
-                        local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
+                        local detector = GetRaidSummonDetector()
                         if detector and typeof(fireclickdetector) == "function" then
                             pcall(fireclickdetector, detector)
                         end
@@ -1286,12 +1317,7 @@ task.spawn(function()
                     local chip = (Player.Backpack and Player.Backpack:FindFirstChild("Special Microchip"))
                         or (Character() and Character():FindFirstChild("Special Microchip"))
                     if chip then
-                        local map = Workspace:FindFirstChild("Map")
-                        local boat = map and map:FindFirstChild("Boat Castle")
-                        local summon = boat and boat:FindFirstChild("RaidSummon2")
-                        local button = summon and summon:FindFirstChild("Button")
-                        local mainButton = button and button:FindFirstChild("Main")
-                        local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
+                        local detector = GetRaidSummonDetector()
                         if detector and typeof(fireclickdetector) == "function" then
                             pcall(fireclickdetector, detector)
                         end
