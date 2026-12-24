@@ -1848,12 +1848,14 @@ do
     local UIS = game:GetService("UserInputService")
     local VIM = game:GetService("VirtualInputManager")
     local VU = game:GetService("VirtualUser")
-    local CHIM = { TweenSpeed = 180, AttackDelay = 0.12, WeaponCategory = "Melee",
-        AutoRestockSanta = true, AutoFarmStockings = true }
+    -- Auto Chimney fica restrito às entregas. Restock e Stockings têm automações próprias no hub.
+    local CHIM = { AttackDelay = 0.12, WeaponCategory = "Melee",
+        AutoRestockSanta = false, AutoFarmStockings = false }
     local visitedChimneys = {}
     local talkedRingKeys = {}
     local usedRoomPrompts = {}
     local currentRoom, roomEnteredAt = nil, 0
+    local exitStartedRoom = nil
     local SANTA_FALLBACK_POS = Vector3.new(-1042, 22.3, -14511)
     local CANDY_CANE_POS = Vector3.new(-1070, 97, -14570)
 
@@ -1886,34 +1888,19 @@ do
         if hum then hum.PlatformStand = false end
     end
 
+    -- Usa o motor GLOBAL de voo do hub (300 studs/s + noclip), sem criar um voo paralelo.
     local function tweenTo(target, keepGoing)
         local _, hrp, hum = parts()
         if not hrp then return false end
-        ensureBV(hrp)
-        hum.PlatformStand = true
-        local expected = hrp.Position
-        while Running and State.AutoChimney do
-            if not hrp.Parent or hum.Health <= 0 then return false end
-            if keepGoing and not keepGoing() then return false end
-            local dt = math.min(RS2.Heartbeat:Wait(), 0.05)
-            if (hrp.Position - expected).Magnitude > 25 then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                task.wait(0.25)
-                expected = hrp.Position
-                continue
-            end
-            local offset = target.Position - hrp.Position
-            local dist = offset.Magnitude
-            if dist <= 6 then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                return true
-            end
-            local nextPos = hrp.Position + offset.Unit * math.min(dist, CHIM.TweenSpeed * dt)
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.CFrame = CFrame.new(nextPos) * target.Rotation
-            expected = nextPos
+        if keepGoing and not keepGoing() then return false end
+        local reached = MoveTo(target.Position)
+        if not reached then return false end
+        if keepGoing and not keepGoing() then return false end
+        local char, currentRoot = Character(), Root()
+        if currentRoot and hum and hum.Health > 0 then
+            currentRoot.CFrame = CFrame.new(currentRoot.Position) * target.Rotation
         end
-        return false
+        return true
     end
 
     local function click(x, y)
@@ -2125,14 +2112,30 @@ do
                 end
             end
         end
+        -- A saída pode permanecer ativa por alguns segundos. Só inicia o trajeto uma vez
+        -- por sala; nunca volta a perseguir o ExitZone enquanto o servidor conclui a transição.
         if Workspace:FindFirstChild("ChimneyPointer") then
-            local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
-            if ez and ez:IsA("BasePart") then
-                tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
-                release(hrp, hum)
-                task.wait(0.5)
-                return true
+            if not exitStartedRoom or exitStartedRoom ~= room then
+                exitStartedRoom = room
+                local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
+                if ez and ez:IsA("BasePart") then
+                    State.CurrentTask = "XMas: saindo da chaminé"
+                    State.CurrentTarget = "Exit"
+                    ChimneyStatus = "Saindo da sala"
+                    tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
+                    release(hrp, hum)
+                end
             end
+            task.wait(0.25)
+            return true
+        elseif exitStartedRoom == room then
+            -- O ponteiro sumiu: servidor concluiu a saída; libera o próximo ciclo.
+            exitStartedRoom = nil
+            currentRoom, roomEnteredAt = nil, 0
+        exitStartedRoom = nil
+            release(hrp, hum)
+            ChimneyStatus = "Saída concluída"
+            return true
         end
         release(hrp, hum)
         task.wait(0.25)
@@ -2239,10 +2242,7 @@ do
         ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
         if (status.Left or 0) == 0 then
             State.CurrentTask = "XMas: sem entregas"
-            if CHIM.AutoRestockSanta and status.Round and (status.Owned or 0) >= 10 then
-                return restock(hrp, hum, santaRemote)
-            end
-            if CHIM.AutoFarmStockings then return farmStockings(hrp) end
+            -- Não mistura tarefas: Auto Chimney não farma caixas/meias nem faz restock automático.
             return false
         end
         if status.Round and (status.Left or 0) > 0 then
