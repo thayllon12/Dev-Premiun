@@ -259,6 +259,254 @@ local function AutoFarmKatakuri()
     end
 end
 
+
+State.AutoQuest = false
+State.AutoSpawnCake = false
+State.AutoKillCake = false
+State.DoughFarm = false
+State.AutoKillDough = false
+State.AutoWeapon = false
+State.ManualWeapon = ""
+State.AutoRandomFruit = false
+State.AutoStore = false
+State.BringFruit = false
+State.FruitESP = false
+State.SelectedChip = "Flame"
+State.AutoBuyChip = false
+State.AutoRaidFull = false
+State.RaidAura = false
+State.AutoUnstore = false
+State.AutoLeftover = false
+State.ESPObjects = {}
+State.LastAction = 0
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local CommF = Remotes:WaitForChild("CommF_")
+local RarityValues = {
+    ["Rocket Fruit"] = 5000, ["Spin Fruit"] = 7500, ["Blade Fruit"] = 30000,
+    ["Spring Fruit"] = 60000, ["Bomb Fruit"] = 80000, ["Smoke Fruit"] = 100000,
+    ["Spike Fruit"] = 180000, ["Flame Fruit"] = 250000, ["Eagle Fruit"] = 550000,
+    ["Ice Fruit"] = 350000, ["Sand Fruit"] = 420000, ["Diamond Fruit"] = 600000,
+    ["Dark Fruit"] = 500000, ["Light Fruit"] = 650000, ["Rubber Fruit"] = 750000,
+    ["Barrier Fruit"] = 800000, ["Ghost Fruit"] = 800000, ["Magma Fruit"] = 960000
+}
+local function Invoke(...)
+    local ok, result = pcall(function() return CommF:InvokeServer(...) end)
+    return ok, result
+end
+local function GetTools()
+    local list, seen = {}, {}
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({backpack, Character()}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and not seen[tool.Name] then
+                    seen[tool.Name] = true
+                    table.insert(list, tool.Name)
+                end
+            end
+        end
+    end
+    table.sort(list)
+    return list
+end
+local function EquipNamed(name)
+    if not name or name == "" then return false end
+    local char, backpack = Character(), Player:FindFirstChildOfClass("Backpack")
+    if not char or not backpack then return false end
+    local tool = char:FindFirstChild(name) or backpack:FindFirstChild(name)
+    if tool and tool:IsA("Tool") then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then hum:EquipTool(tool) return true end
+    end
+    return false
+end
+local function GetWeaponStats()
+    local melee = 0
+    local data = Player:FindFirstChild("Data")
+    local meleeValue = data and data:FindFirstChild("Melee")
+    if meleeValue then melee = meleeValue.Value end
+    local inventory = {}
+    local ok, result = Invoke("getInventory")
+    if ok and type(result) == "table" then inventory = result end
+    local bestSword, bestSwordMastery = nil, -1
+    for _, item in ipairs(inventory) do
+        if item.Type == "Sword" then
+            local mastery = tonumber(item.Mastery) or 0
+            if mastery > bestSwordMastery then
+                bestSword, bestSwordMastery = item.Name, mastery
+            end
+        end
+    end
+    return melee, bestSword, bestSwordMastery
+end
+local function ApplyWeaponChoice()
+    if State.AutoWeapon then
+        local melee, sword, swordMastery = GetWeaponStats()
+        if sword and math.abs(melee - swordMastery) <= 250 then
+            EquipNamed(sword)
+        elseif sword and swordMastery > melee then
+            EquipNamed(sword)
+        else
+            local char, backpack = Character(), Player:FindFirstChildOfClass("Backpack")
+            for _, container in ipairs({char, backpack}) do
+                if container then
+                    for _, tool in ipairs(container:GetChildren()) do
+                        if tool:IsA("Tool") and (tool.ToolTip == "Melee" or tool.ToolTip == "Fighting Style") then
+                            EquipNamed(tool.Name)
+                            return
+                        end
+                    end
+                end
+            end
+        end
+    elseif State.ManualWeapon ~= "" then
+        EquipNamed(State.ManualWeapon)
+    end
+end
+local function CakeQuest()
+    local questGui = Player:FindFirstChild("PlayerGui")
+    local main = questGui and questGui:FindFirstChild("Main")
+    local quest = main and main:FindFirstChild("Quest")
+    if quest and quest.Visible then return end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local cakeNames = {["Cookie Crafter"]=true,["Cake Guard"]=true,["Baking Staff"]=true,["Head Baker"]=true}
+    local targetName = nil
+    if enemies then
+        for _, enemy in ipairs(enemies:GetChildren()) do
+            if cakeNames[enemy.Name] and Alive(enemy) then targetName = enemy.Name break end
+        end
+    end
+    if targetName == "Cookie Crafter" or targetName == "Cake Guard" then
+        Invoke("StartQuest", "CakeQuest1", targetName == "Cookie Crafter" and 1 or 2)
+    elseif targetName == "Baking Staff" or targetName == "Head Baker" then
+        Invoke("StartQuest", "CakeQuest2", targetName == "Baking Staff" and 1 or 2)
+    else
+        Invoke("StartQuest", "CakeQuest1", 1)
+    end
+end
+local function FindDoughBoss()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    for _, name in ipairs({"Dough King","Cake Prince"}) do
+        local boss = enemies:FindFirstChild(name)
+        if boss and Alive(boss) then return boss end
+    end
+    return nil
+end
+local function FindCocoaMob()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local root = Root()
+    local best, bestDistance = nil, math.huge
+    for _, name in ipairs({"Cocoa Warrior","Chocolate Bar Battler"}) do
+        for _, mob in ipairs(enemies:GetChildren()) do
+            if mob.Name == name and Alive(mob) then
+                local part = mob:FindFirstChild("HumanoidRootPart")
+                if part and root then
+                    local d = (part.Position-root.Position).Magnitude
+                    if d < bestDistance then best, bestDistance = mob, d end
+                end
+            end
+        end
+    end
+    return best
+end
+local function FindElite()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    for _, name in ipairs({"Deandre","Diablo","Urban"}) do
+        local mob = enemies:FindFirstChild(name)
+        if mob and Alive(mob) then return mob end
+    end
+    return nil
+end
+local function IsFruitTool(tool)
+    if not tool or not tool:IsA("Tool") then return false end
+    local n = tool.Name
+    return n:match("^[%w%s%-]+ Fruit$") ~= nil and RarityValues[n] ~= nil
+end
+local function GetFruitTools()
+    local found = {}
+    for _, container in ipairs({Player:FindFirstChildOfClass("Backpack"), Character()}) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if IsFruitTool(item) then table.insert(found, item) end
+            end
+        end
+    end
+    return found
+end
+local function StoreFruitTool(tool)
+    if not IsFruitTool(tool) then return false end
+    local base = tool.Name:gsub(" Fruit$", "")
+    local ok = Invoke("StoreFruit", base, tool)
+    return ok
+end
+local function FruitESP()
+    local found = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Tool") and IsFruitName(obj.Name) then
+            local part = obj:FindFirstChild("Handle")
+            if part then
+                found[part] = true
+                if not State.ESPObjects[part] then
+                    local h = Instance.new("Highlight")
+                    h.Name = "DesgracaFruitESP"
+                    h.FillTransparency = 0.65
+                    h.OutlineColor = Color3.fromRGB(235,245,255)
+                    h.Parent = obj
+                    State.ESPObjects[part] = h
+                end
+            end
+        end
+    end
+    for part, highlight in pairs(State.ESPObjects) do
+        if not State.FruitESP or not part or not part.Parent then
+            if highlight then highlight:Destroy() end
+            State.ESPObjects[part] = nil
+        end
+    end
+end
+local function ActiveRaidIsland()
+    local map = Workspace:FindFirstChild("Map")
+    local raidMap = map and map:FindFirstChild("RaidMap")
+    if not raidMap then return nil end
+    for i = 5, 1, -1 do
+        local island = raidMap:FindFirstChild("RaidIsland"..i)
+        if island then return island, i end
+    end
+    return nil
+end
+local function BuyRaidChip()
+    if State.SelectedChip ~= "" then
+        Invoke("RaidsNpc", "Select", State.SelectedChip)
+    end
+end
+local function RaidCombat()
+    local island, index = ActiveRaidIsland()
+    if not island then return end
+    local root = Root()
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not root or not enemies then return end
+    local center = island:GetPivot().Position
+    if index == 4 or index == 5 or not State.RaidAura then
+        for _, enemy in ipairs(enemies:GetChildren()) do
+            if Alive(enemy) then
+                local part = enemy:FindFirstChild("HumanoidRootPart")
+                if part and (part.Position-center).Magnitude < 700 then
+                    Attack(enemy)
+                end
+            end
+        end
+    end
+    if State.AutoRaidFull then
+        local targetPos = center + Vector3.new(0, 35, 0)
+        if (root.Position-targetPos).Magnitude > 80 then MoveTo(targetPos) end
+    end
+end
+
 local Main = Window:AddTab({Title = "Home", Icon = "house"})
 Main:AddSection("Desgraca Hub")
 Main:AddParagraph({
@@ -283,6 +531,55 @@ Katakuri:AddToggle("AutoKatakuri", {
         end
     end
 })
+
+Katakuri:AddToggle("AutoQuestCake", {
+    Title = "Auto Quest",
+    Description = "Accepts the matching Cake Island quest automatically.",
+    Default = false,
+    Callback = function(v) State.AutoQuest = v end
+})
+Katakuri:AddToggle("AutoSpawnCakePrince", {
+    Title = "Auto Open Katakuri",
+    Description = "Requests the Cake Prince spawn when the server allows it.",
+    Default = false,
+    Callback = function(v) State.AutoSpawnCake = v end
+})
+Katakuri:AddToggle("AutoKillCakePrince", {
+    Title = "Auto Kill Katakuri",
+    Description = "Attacks Cake Prince when he appears.",
+    Default = false,
+    Callback = function(v) State.AutoKillCake = v end
+})
+Katakuri:AddToggle("AutoDoughKingFarm", {
+    Title = "Auto Dough King",
+    Description = "Farms Cocoa Warriors for Conjured Cocoa, then searches for Elite bosses.",
+    Default = false,
+    Callback = function(v) State.DoughFarm = v end
+})
+Katakuri:AddToggle("AutoKillDoughKing", {
+    Title = "Auto Kill Dough King",
+    Description = "Attacks Dough King when he is spawned.",
+    Default = false,
+    Callback = function(v) State.AutoKillDough = v end
+})
+Katakuri:AddToggle("AutoWeapon", {
+    Title = "Auto Weapon",
+    Description = "Chooses between Melee stat and highest Sword mastery; Sword wins within 250.",
+    Default = false,
+    Callback = function(v) State.AutoWeapon = v end
+})
+local weaponOptions = GetTools()
+if #weaponOptions == 0 then weaponOptions = {"No tools found"} end
+Katakuri:AddDropdown("SelectWeapon", {
+    Title = "Select Weapon",
+    Description = "Manual selection is applied only while Auto Weapon is OFF.",
+    Values = weaponOptions,
+    Default = weaponOptions[1],
+    Callback = function(v)
+        if not State.AutoWeapon then State.ManualWeapon = v end
+    end
+})
+
 Katakuri:AddSlider("AttackDistance", {
     Title = "Attack Height",
     Description = "Distance above the boss while attacking.",
@@ -329,6 +626,32 @@ Fruits:AddToggle("AutoCollectFruits", {
         end
     end
 })
+
+Fruits:AddToggle("AutoRandomFruits", {
+    Title = "Auto Random Fruits",
+    Description = "Uses the Blox Fruit Cousin gacha when available.",
+    Default = false,
+    Callback = function(v) State.AutoRandomFruit = v end
+})
+Fruits:AddToggle("AutoStorageFruits", {
+    Title = "Auto Storage Fruits",
+    Description = "Stores supported fruit tools from your inventory.",
+    Default = false,
+    Callback = function(v) State.AutoStore = v end
+})
+Fruits:AddToggle("AutoBringFruits", {
+    Title = "Auto Bring Fruits",
+    Description = "Collects dropped fruit tools and models.",
+    Default = false,
+    Callback = function(v) State.BringFruit = v; State.Fruits = v end
+})
+Fruits:AddToggle("FruitsESP", {
+    Title = "Fruits ESP",
+    Description = "Highlights fruit drops in the world.",
+    Default = false,
+    Callback = function(v) State.FruitESP = v end
+})
+
 Fruits:AddButton("FindFruit", {
     Title = "Locate Dropped Fruit",
     ButtonTitle = "Find",
@@ -364,6 +687,38 @@ Raid:AddToggle("AutoRaid", {
         end
     end
 })
+
+Raid:AddSection("Raids")
+Raid:AddDropdown("SelectChip", {
+    Title = "Select Chip",
+    Description = "Choose the raid fruit chip.",
+    Values = {"Flame","Ice","Quake","Light","Dark","Spider","Magma","Buddha","Sand","Phoenix","Dough"},
+    Default = "Flame",
+    Callback = function(v) State.SelectedChip = v end
+})
+Raid:AddButton("BuySelectedChip", {
+    Title = "Buy Selected Chip",
+    ButtonTitle = "Buy",
+    Callback = function() BuyRaidChip() end
+})
+Raid:AddToggle("AutoBuySelectedChip", {
+    Title = "Auto Buy Selected Chip",
+    Default = false,
+    Callback = function(v) State.AutoBuyChip = v end
+})
+Raid:AddToggle("AutoRaidFull", {
+    Title = "Auto Raid",
+    Description = "Selects chip, attempts to summon and fights active raid enemies.",
+    Default = false,
+    Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
+})
+Raid:AddToggle("RaidAura45", {
+    Title = "Kill Aura 4-5 Island",
+    Description = "Attacks enemies around islands 4 and 5 while a raid is active.",
+    Default = false,
+    Callback = function(v) State.RaidAura = v end
+})
+
 Raid:AddButton("FindRaidEnemy", {
     Title = "Find Nearest Raid Enemy",
     ButtonTitle = "Locate",
@@ -396,6 +751,20 @@ Storage:AddInput("FruitToStore", {
         State.FruitName = tostring(value or "")
     end
 })
+
+Storage:AddToggle("AutoUnstorageFruits", {
+    Title = "Auto Unstorage Fruits",
+    Description = "Only known fruit items valued at or below 1M; fruit skins are excluded by strict item-name/type filtering.",
+    Default = false,
+    Callback = function(v) State.AutoUnstore = v end
+})
+Storage:AddToggle("AutoUseLeftoverFruits", {
+    Title = "Auto Use Leftover Fruits",
+    Description = "Starts a raid only when a fruit item is available and a raid is not already active.",
+    Default = false,
+    Callback = function(v) State.AutoLeftover = v end
+})
+
 Storage:AddButton("StoreFruit", {
     Title = "Store Selected Fruit",
     ButtonTitle = "Store",
@@ -433,6 +802,33 @@ Storage:AddButton("StoreFruit", {
 
 local Settings = Window:AddTab({Title = "Settings", Icon = "settings"})
 Settings:AddSection("Automation")
+
+Settings:AddSection("Weapon & Farm")
+Settings:AddSlider("FarmAttackHeight", {
+    Title = "Farm Height",
+    Description = "Height above the target while attacking.",
+    Min = 5, Max = 40, Default = 12, Rounding = 0,
+    Callback = function(v) State.AttackDistance = v end
+})
+Settings:AddSlider("ActionDelay", {
+    Title = "Action Delay",
+    Description = "Delay between automation cycles.",
+    Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
+    Callback = function(v) State.ActionDelay = v end
+})
+Settings:AddButton("RefreshWeaponList", {
+    Title = "Refresh Weapon List",
+    ButtonTitle = "Refresh",
+    Callback = function()
+        local list = GetTools()
+        SnowLib:NotifySuccess("Weapon", "Found "..tostring(#list).." tools. Reopen the hub to refresh dropdown options.")
+    end
+})
+Settings:AddParagraph({
+    Title = "Weapon selection rule",
+    Content = "Auto Weapon compares the Melee stat with the highest owned Sword mastery. If their difference is 250 or less, it equips the Sword. The manual dropdown is ignored while Auto Weapon is enabled."
+})
+
 Settings:AddButton("StopAll", {
     Title = "Stop All Automation",
     Description = "Stops Katakuri, fruit collection and raid combat.",
@@ -441,6 +837,22 @@ Settings:AddButton("StopAll", {
         State.Katakuri = false
         State.Fruits = false
         State.Raid = false
+        State.AutoQuest = false
+        State.AutoSpawnCake = false
+        State.AutoKillCake = false
+        State.DoughFarm = false
+        State.AutoKillDough = false
+        State.AutoWeapon = false
+        State.AutoRandomFruit = false
+        State.AutoStore = false
+        State.BringFruit = false
+        State.Fruits = false
+        State.FruitESP = false
+        State.AutoBuyChip = false
+        State.AutoRaidFull = false
+        State.RaidAura = false
+        State.AutoUnstore = false
+        State.AutoLeftover = false
         SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
     end
 })
@@ -452,8 +864,122 @@ Settings:AddButton("UnloadHub", {
         State.Katakuri = false
         State.Fruits = false
         State.Raid = false
+        State.AutoQuest = false
+        State.AutoSpawnCake = false
+        State.AutoKillCake = false
+        State.DoughFarm = false
+        State.AutoKillDough = false
+        State.AutoWeapon = false
+        State.AutoRandomFruit = false
+        State.AutoStore = false
+        State.BringFruit = false
+        State.Fruits = false
+        State.FruitESP = false
+        State.AutoBuyChip = false
+        State.AutoRaidFull = false
+        State.RaidAura = false
+        State.AutoUnstore = false
+        State.AutoLeftover = false
+        State.FruitESP = false
         SnowLib:Unload()
     end
 })
+
+
+task.spawn(function()
+    while task.wait(0.35) do
+        pcall(function()
+            if State.AutoWeapon then ApplyWeaponChoice()
+            elseif State.ManualWeapon ~= "" then EquipNamed(State.ManualWeapon) end
+            if State.AutoQuest then CakeQuest() end
+            if State.AutoSpawnCake and os.clock() - State.LastAction > 2 then
+                State.LastAction = os.clock()
+                Invoke("CakePrinceSpawner", true)
+            end
+            if State.AutoKillCake then
+                local boss = Workspace:FindFirstChild("Enemies") and Workspace.Enemies:FindFirstChild("Cake Prince")
+                if boss and Alive(boss) then Attack(boss) end
+            end
+            if State.AutoKillDough then
+                local boss = Workspace:FindFirstChild("Enemies") and Workspace.Enemies:FindFirstChild("Dough King")
+                if boss and Alive(boss) then Attack(boss) end
+            end
+            if State.DoughFarm then
+                local inventory = Invoke("getInventory")
+                local cocoaCount = 0
+                if type(inventory) == "table" then
+                    for _, item in ipairs(inventory) do
+                        if item.Name == "Conjured Cocoa" then cocoaCount = item.Count or 1 end
+                    end
+                end
+                if cocoaCount < 10 then
+                    local cocoaMob = FindCocoaMob()
+                    if cocoaMob then Attack(cocoaMob) else MoveTo(Vector3.new(231, 23, -12200)) end
+                else
+                    local elite = FindElite()
+                    if elite then
+                        Attack(elite)
+                    else
+                        Invoke("EliteHunter")
+                        MoveTo(Vector3.new(-5420, 314, -2828))
+                    end
+                end
+            end
+            if State.AutoRandomFruit then
+                Invoke("Cousin", "Buy")
+            end
+            if State.AutoStore then
+                for _, tool in ipairs(GetFruitTools()) do StoreFruitTool(tool) end
+            end
+            if State.AutoUnstore then
+                local inventory = Invoke("getInventory")
+                if type(inventory) == "table" and #GetFruitTools() == 0 then
+                    for _, item in ipairs(inventory) do
+                        local displayName = tostring(item.Name or "")
+                        local fruitBase = displayName:match("^([%w%s]+)%-[%w%s]+$")
+                        if fruitBase then
+                            local fruitName = fruitBase .. " Fruit"
+                            local value = RarityValues[fruitName]
+                            if value and value <= 1000000 and item.Type == "Blox Fruit" then
+                                Invoke("LoadFruit", displayName)
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            if State.AutoLeftover and #GetFruitTools() > 0 and not ActiveRaidIsland() then
+                BuyRaidChip()
+            end
+            if State.AutoBuyChip and not ActiveRaidIsland() then BuyRaidChip() end
+            if State.AutoRaidFull then
+                local raidTimer = Player:FindFirstChild("PlayerGui")
+                local main = raidTimer and raidTimer:FindFirstChild("Main")
+                local hud = main and main:FindFirstChild("TopHUDList")
+                local timer = hud and hud:FindFirstChild("RaidTimer")
+                if timer and timer.Visible then
+                    RaidCombat()
+                else
+                    local chip = (Player.Backpack and Player.Backpack:FindFirstChild("Special Microchip"))
+                        or (Character() and Character():FindFirstChild("Special Microchip"))
+                    if chip then
+                        local map = Workspace:FindFirstChild("Map")
+                        local boat = map and map:FindFirstChild("Boat Castle")
+                        local summon = boat and boat:FindFirstChild("RaidSummon2")
+                        local button = summon and summon:FindFirstChild("Button")
+                        local mainButton = button and button:FindFirstChild("Main")
+                        local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
+                        if detector and typeof(fireclickdetector) == "function" then
+                            pcall(fireclickdetector, detector)
+                        end
+                    else
+                        BuyRaidChip()
+                    end
+                end
+            end
+            FruitESP()
+        end)
+    end
+end)
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
