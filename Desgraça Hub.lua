@@ -71,6 +71,7 @@ end
 
 local function Attack(model)
     if not Alive(model) then return false end
+    State.CurrentTarget = model.Name
     local trackedHumanoid = Humanoid(model)
     if trackedHumanoid and not State.TrackedEnemies[trackedHumanoid] then
         State.TrackedEnemies[trackedHumanoid] = true
@@ -287,6 +288,11 @@ State.NPCKillCount = 0
 State.FruitLog = {}
 State.TrackedEnemies = {}
 State.LastFruitSnapshot = {}
+State.LastBackpackSnapshot = {}
+State.LastStoredSnapshot = {}
+State.FruitSnapshotReady = false
+State.CurrentTarget = "None"
+State.LastStatusRefresh = 0
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -591,27 +597,34 @@ end
 
 local function RefreshFruitEvents()
     local storedCounts, cap, _, _, _, _, ready = GetFruitCapSnapshot()
-    local current = {}
-    for name, quantity in pairs(storedCounts) do current[name] = quantity end
-    for name, quantity in pairs(GetBackpackFruitCounts()) do
-        local previous = State.LastFruitSnapshot[name] or 0
+    local backpackCounts = GetBackpackFruitCounts()
+    if not State.FruitSnapshotReady then
+        for name, quantity in pairs(storedCounts) do State.LastStoredSnapshot[name] = quantity end
+        for name, quantity in pairs(backpackCounts) do State.LastBackpackSnapshot[name] = quantity end
+        State.FruitSnapshotReady = ready
+        return storedCounts, cap, ready
+    end
+
+    for name, quantity in pairs(backpackCounts) do
+        local previous = State.LastBackpackSnapshot[name] or 0
         if quantity > previous then
             State.FruitPickupCount += quantity - previous
             table.insert(State.FruitLog, 1, name .. " x" .. tostring(quantity - previous) .. " (Backpack)")
         end
-        current[name] = (current[name] or 0) + quantity
     end
     for name, quantity in pairs(storedCounts) do
-        local previous = State.LastFruitSnapshot[name] or 0
+        local previous = State.LastStoredSnapshot[name] or 0
         if quantity > previous then
-            table.insert(State.FruitLog, 1, name .. " +" .. tostring(quantity - previous) .. " (Stored)")
+            table.insert(State.FruitLog, 1, name .. " +" .. tostring(quantity - previous) .. " (Stored inventory)")
         end
     end
+    State.LastBackpackSnapshot = {}
+    State.LastStoredSnapshot = {}
+    for name, quantity in pairs(backpackCounts) do State.LastBackpackSnapshot[name] = quantity end
+    for name, quantity in pairs(storedCounts) do State.LastStoredSnapshot[name] = quantity end
     while #State.FruitLog > 8 do table.remove(State.FruitLog) end
-    State.LastFruitSnapshot = current
     return storedCounts, cap, ready
 end
-
 local function FruitESP()
     local found = {}
     for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -1237,28 +1250,32 @@ task.spawn(function()
             if State.AutoRaidFull then State.CurrentTask = "Running raid" end
             if State.AutoUnstore then State.CurrentTask = "Checking stored fruits" end
 
-            local storedCounts, fruitCap, cacheReady = RefreshFruitEvents()
-            local typeCount, atLimit, belowLimit, aboveLimit = 0, 0, 0, 0
-            local inventoryLines = {}
-            for fruitName, quantity in pairs(storedCounts) do
-                typeCount += 1
-                local limitText = fruitCap > 0 and (tostring(quantity) .. "/" .. tostring(fruitCap)) or tostring(quantity)
-                table.insert(inventoryLines, fruitName .. ": " .. limitText)
-                if quantity == fruitCap then atLimit += 1 elseif quantity > fruitCap then aboveLimit += 1 else belowLimit += 1 end
+            if os.clock() - State.LastStatusRefresh >= 2 then
+                State.LastStatusRefresh = os.clock()
+                local storedCounts, fruitCap, cacheReady = RefreshFruitEvents()
+                local typeCount, atLimit, belowLimit, aboveLimit, totalQuantity = 0, 0, 0, 0, 0
+                local inventoryLines = {}
+                for fruitName, quantity in pairs(storedCounts) do
+                    typeCount += 1
+                    totalQuantity += quantity
+                    local limitText = fruitCap > 0 and (tostring(quantity) .. "/" .. tostring(fruitCap)) or tostring(quantity)
+                    table.insert(inventoryLines, fruitName .. ": " .. limitText)
+                    if quantity == fruitCap then atLimit += 1 elseif quantity > fruitCap then aboveLimit += 1 else belowLimit += 1 end
+                end
+                table.sort(inventoryLines)
+                local backpackCounts = GetBackpackFruitCounts()
+                for fruitName, quantity in pairs(backpackCounts) do
+                    table.insert(inventoryLines, fruitName .. " (Backpack): " .. tostring(quantity))
+                end
+                if #inventoryLines == 0 then table.insert(inventoryLines, cacheReady and "No physical fruits stored yet." or "Fruit cache is still loading or unavailable.") end
+                StatusTaskLabel.Text = "Current task: " .. tostring(State.CurrentTask or "Idle")
+                StatusFruitCapLabel.Text = "FruitCap per type: " .. tostring(fruitCap)
+                StatusFruitCountLabel.Text = "Stored types: " .. tostring(typeCount) .. " | Total stored: " .. tostring(totalQuantity) .. " | At limit: " .. tostring(atLimit) .. " | Below: " .. tostring(belowLimit) .. " | Above: " .. tostring(aboveLimit)
+                StatusFarmLabel.Text = "NPCs farmed: " .. tostring(State.NPCKillCount) .. " | Fruits received: " .. tostring(State.FruitPickupCount) .. " | Fruits stored by hub: " .. tostring(State.FruitStoredCount)
+                StatusNowLabel.Text = "Farming now: " .. tostring(State.CurrentTask or "Idle") .. " | Target: " .. tostring(State.CurrentTarget or "None")
+                StatusInventoryLabel.Text = table.concat(inventoryLines, " | ")
+                StatusLogLabel.Text = #State.FruitLog > 0 and table.concat(State.FruitLog, " | ") or "No fruit activity yet."
             end
-            table.sort(inventoryLines)
-            local backpackCounts = GetBackpackFruitCounts()
-            for fruitName, quantity in pairs(backpackCounts) do
-                table.insert(inventoryLines, fruitName .. " (Backpack): " .. tostring(quantity))
-            end
-            if #inventoryLines == 0 then table.insert(inventoryLines, cacheReady and "No physical fruits stored yet." or "Fruit cache is still loading or unavailable.") end
-            StatusTaskLabel.Text = "Current task: " .. tostring(State.CurrentTask or "Idle")
-            StatusFruitCapLabel.Text = "FruitCap per type: " .. tostring(fruitCap)
-            StatusFruitCountLabel.Text = "Stored fruit types: " .. tostring(typeCount) .. " | At limit: " .. tostring(atLimit) .. " | Below: " .. tostring(belowLimit) .. " | Above: " .. tostring(aboveLimit)
-            StatusFarmLabel.Text = "NPCs farmed: " .. tostring(State.NPCKillCount) .. " | Fruits received: " .. tostring(State.FruitPickupCount) .. " | Fruits stored: " .. tostring(State.FruitStoredCount)
-            StatusNowLabel.Text = "Farming now: " .. tostring(State.CurrentTask or "Idle")
-            StatusInventoryLabel.Text = table.concat(inventoryLines, " | ")
-            StatusLogLabel.Text = #State.FruitLog > 0 and table.concat(State.FruitLog, " | ") or "No fruit activity yet."
             FruitESP()
         end)
     end
