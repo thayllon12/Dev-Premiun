@@ -20,7 +20,9 @@ local State = {
     Raid = false,
     AttackDistance = 12,
     FruitName = "Kitsune",
-    Busy = false
+    Busy = false,
+    BringNPC = false,
+    FastAttack = false
 }
 
 local function Character()
@@ -42,14 +44,36 @@ local function Alive(model)
     return hum and hum.Health > 0 and root
 end
 
-local FlightSpeed = 165
+local FlightSpeed = 300
 local FlightArrivalDistance = 5
 local ActiveFlightVelocity
 local ActiveFlightGyro
+local FlightCollisionState = {}
+
+local function SetFlightNoclip(enabled)
+    local character = Character()
+    if not character then return end
+    if enabled then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if FlightCollisionState[part] == nil then
+                    FlightCollisionState[part] = part.CanCollide
+                end
+                part.CanCollide = false
+            end
+        end
+    else
+        for part, canCollide in pairs(FlightCollisionState) do
+            if part and part.Parent then part.CanCollide = canCollide end
+            FlightCollisionState[part] = nil
+        end
+    end
+end
 
 local function StopFlight()
     if ActiveFlightVelocity then ActiveFlightVelocity:Destroy(); ActiveFlightVelocity = nil end
     if ActiveFlightGyro then ActiveFlightGyro:Destroy(); ActiveFlightGyro = nil end
+    SetFlightNoclip(false)
 end
 
 local function MoveTo(position)
@@ -59,31 +83,36 @@ local function MoveTo(position)
     if not root or not humanoid then return false end
 
     StopFlight()
+    SetFlightNoclip(true)
+
     local velocity = Instance.new("BodyVelocity")
     velocity.Name = "DesgracaFlightVelocity"
-    velocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
-    velocity.P = 2e4
+    velocity.MaxForce = Vector3.new(1e7, 1e7, 1e7)
+    velocity.P = 5e4
     velocity.Velocity = Vector3.zero
     velocity.Parent = root
     ActiveFlightVelocity = velocity
 
     local gyro = Instance.new("BodyGyro")
     gyro.Name = "DesgracaFlightGyro"
-    gyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-    gyro.P = 1e4
-    gyro.D = 500
+    gyro.MaxTorque = Vector3.new(1e7, 1e7, 1e7)
+    gyro.P = 2e4
+    gyro.D = 700
     gyro.CFrame = root.CFrame
     gyro.Parent = root
     ActiveFlightGyro = gyro
 
     local started = os.clock()
+    local distanceAtStart = (position - root.Position).Magnitude
+    local timeout = math.clamp(distanceAtStart / FlightSpeed + 8, 12, 35)
     local reached = false
-    while root.Parent and os.clock() - started < 12 do
+    while root.Parent and humanoid.Health > 0 and os.clock() - started < timeout do
+        SetFlightNoclip(true)
         local offset = position - root.Position
         local distance = offset.Magnitude
         if distance <= FlightArrivalDistance then reached = true; break end
         local direction = offset.Unit
-        velocity.Velocity = direction * math.min(FlightSpeed, math.max(35, distance * 2))
+        velocity.Velocity = direction * FlightSpeed
         gyro.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
         RunService.Heartbeat:Wait()
     end
@@ -130,10 +159,22 @@ local function Attack(model)
     local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
     if not root or not targetRoot then return false end
 
-    MoveTo(targetRoot.Position + Vector3.new(0, State.AttackDistance, 0))
+    local attackPosition = targetRoot.Position + Vector3.new(0, State.AttackDistance, 0)
+    if (root.Position - attackPosition).Magnitude > State.AttackDistance + 8 then
+        MoveTo(attackPosition)
+    end
     local tool = EquipWeapon()
     if tool then
-        pcall(function() tool:Activate() end)
+        if State.FastAttack then
+            local started = os.clock()
+            repeat
+                if not Alive(model) or not tool.Parent then break end
+                pcall(function() tool:Activate() end)
+                task.wait(0.09)
+            until os.clock() - started >= 0.45
+        else
+            pcall(function() tool:Activate() end)
+        end
     end
     return true
 end
@@ -765,6 +806,24 @@ local function SetStatusParagraph(box, value)
 end
 
 local Katakuri = Window:AddTab({Title = "Katakuri", Icon = "swords"})
+Katakuri:AddSection("Movement & Combat")
+Katakuri:AddSlider("FlightSpeed", {
+    Title = "Flight Speed",
+    Min = 50, Max = 300, Default = 300, Rounding = 0,
+    Callback = function(v) FlightSpeed = v end
+})
+Katakuri:AddToggle("BringNPC", {
+    Title = "Bring NPC",
+    Description = "Pulls nearby enemies toward your character (client-side).",
+    Default = false,
+    Callback = function(v) State.BringNPC = v end
+})
+Katakuri:AddToggle("FastAttack", {
+    Title = "Fast Attack",
+    Description = "Repeats the equipped weapon activation while attacking.",
+    Default = false,
+    Callback = function(v) State.FastAttack = v end
+})
 Katakuri:AddSection("Katakuri / Dough King")
 Katakuri:AddToggle("AutoKatakuri", {
     Title = "Auto Farm Katakuri",
@@ -924,6 +983,8 @@ Configs:AddButton("StopAll", {
         State.RaidAura = false
         State.AutoUnstore = false
         State.AutoLeftover = false
+        State.BringNPC = false
+        State.FastAttack = false
         StopFlight()
         SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
     end
@@ -955,6 +1016,31 @@ Configs:AddButton("UnloadHub", {
     end
 })
 
+
+task.spawn(function()
+    while task.wait(0.12) do
+        if State.BringNPC then
+            pcall(function()
+                local playerRoot = Root()
+                local enemies = Workspace:FindFirstChild("Enemies")
+                if playerRoot and enemies then
+                    local offsetIndex = 0
+                    for _, npc in ipairs(enemies:GetChildren()) do
+                        if npc:IsA("Model") and Alive(npc) then
+                            local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
+                            if npcRoot and (npcRoot.Position - playerRoot.Position).Magnitude <= 500 then
+                                offsetIndex += 1
+                                local angle = offsetIndex * 0.65
+                                local destination = playerRoot.CFrame * CFrame.new(math.cos(angle) * 7, 0, math.sin(angle) * 7)
+                                npc:PivotTo(CFrame.new(destination.Position, playerRoot.Position))
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
 
 task.spawn(function()
     while task.wait(State.ActionDelay or 0.35) do
