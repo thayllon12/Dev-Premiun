@@ -26,6 +26,7 @@ local State = {
     FastAttack = false,
     AutoPirateRaid = false,
     BringTargetName = nil,
+    BringTarget = nil,
     BringPosition = nil
 }
 
@@ -181,30 +182,64 @@ end
 
 local function Attack(model)
     if not Alive(model) then return false end
+    local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
+    local playerRoot = Root()
+    if not targetRoot or not playerRoot then return false end
+
     State.CurrentTarget = model.Name
     State.BringTargetName = model.Name
+    State.BringTarget = model
+
     local trackedHumanoid = Humanoid(model)
     if trackedHumanoid and not State.TrackedEnemies[trackedHumanoid] then
         State.TrackedEnemies[trackedHumanoid] = true
-        trackedHumanoid.Died:Connect(function() State.NPCKillCount += 1 end)
+        trackedHumanoid.Died:Connect(function()
+            State.NPCKillCount += 1
+            if State.BringTarget == model then
+                State.BringTarget = nil
+                State.BringPosition = nil
+            end
+        end)
     end
-    local root = Root()
-    local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
-    if not root or not targetRoot then return false end
 
-    local attackPosition = targetRoot.Position + Vector3.new(0, State.AttackDistance, 0)
-    State.BringPosition = attackPosition
-    if (root.Position - attackPosition).Magnitude > State.AttackDistance + 8 then MoveTo(attackPosition) end
+    local attackHeight = math.max(5, tonumber(State.AttackDistance) or 12)
+    local attackPosition = targetRoot.Position + Vector3.new(0, attackHeight, 0)
+    State.BringPosition = targetRoot.Position
+
+    if (playerRoot.Position - attackPosition).Magnitude > 4 then
+        MoveTo(attackPosition)
+    end
+
+    playerRoot = Root()
+    if playerRoot and targetRoot.Parent and Alive(model) then
+        playerRoot.CFrame = CFrame.lookAt(
+            attackPosition,
+            targetRoot.Position
+        )
+        playerRoot.AssemblyLinearVelocity = Vector3.zero
+        State.BringPosition = playerRoot.Position - Vector3.new(0, attackHeight, 0)
+    end
 
     local tool = EquipWeapon()
-    if tool then
+    if tool and Alive(model) then
         if State.FastAttack then
             InstallFastAttackCapture()
-            if not FastAttackHitId then pcall(function() tool:Activate() end); task.wait(0.04) end
+            if not FastAttackHitId then
+                pcall(function() tool:Activate() end)
+                task.wait(0.12)
+            end
             for _ = 1, 3 do
                 if not State.FastAttack or not Alive(model) then break end
-                if not FastAttackTarget(model, tool) then pcall(function() tool:Activate() end) end
-                task.wait(0.08)
+                local currentRoot = Root()
+                local currentTargetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
+                if not currentRoot or not currentTargetRoot then break end
+                if (currentRoot.Position - currentTargetRoot.Position).Magnitude > attackHeight + 12 then
+                    break
+                end
+                if not FastAttackTarget(model, tool) then
+                    pcall(function() tool:Activate() end)
+                end
+                task.wait(0.1)
             end
         else
             pcall(function() tool:Activate() end)
@@ -1060,6 +1095,7 @@ Configs:AddButton("StopAll", {
         State.BringNPC = false
         State.FastAttack = false
         State.BringTargetName = nil
+        State.BringTarget = nil
         State.BringPosition = nil
         StopFlight()
         SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
@@ -1091,6 +1127,7 @@ Configs:AddButton("UnloadHub", {
         State.BringNPC = false
         State.FastAttack = false
         State.BringTargetName = nil
+        State.BringTarget = nil
         State.BringPosition = nil
         StopFlight()
         SnowLib:Unload()
@@ -1117,41 +1154,68 @@ local function RestoreBroughtNPCs()
 end
 
 task.spawn(function()
-    while task.wait(0.08) do
+    while task.wait(0.05) do
         if not State.BringNPC then
             if next(BringNPCOriginals) then RestoreBroughtNPCs() end
         else
             pcall(function()
                 local playerRoot = Root()
                 local enemies = Workspace:FindFirstChild("Enemies")
+                local targetModel = State.BringTarget
                 local targetName = State.BringTargetName
-                local bringPosition = State.BringPosition
-                if playerRoot and enemies and targetName and bringPosition then
-                    if type(sethiddenproperty) == "function" then
-                        pcall(function() sethiddenproperty(Player, "SimulationRadius", math.huge) end)
-                    end
+                if not playerRoot or not enemies or not targetName then return end
+                if not targetModel or not targetModel.Parent or not Alive(targetModel) then
+                    targetModel = nil
+                    local nearest, nearestDistance = nil, math.huge
                     for _, npc in ipairs(enemies:GetChildren()) do
                         local hum = npc:IsA("Model") and npc:FindFirstChildOfClass("Humanoid")
                         local npcRoot = npc:IsA("Model") and (npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso"))
-                        if hum and npcRoot and hum.Health > 0 and npc.Name == targetName
+                        if hum and npcRoot and hum.Health > 0 and npc.Name == targetName then
+                            local distance = (npcRoot.Position - playerRoot.Position).Magnitude
+                            if distance < nearestDistance then
+                                nearest, nearestDistance = npc, distance
+                            end
+                        end
+                    end
+                    targetModel = nearest
+                    State.BringTarget = nearest
+                end
+                if not targetModel then return end
+
+                local targetRoot = targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("Torso")
+                if not targetRoot then return end
+
+                local attackHeight = math.max(5, tonumber(State.AttackDistance) or 12)
+                local bringPosition = playerRoot.Position - Vector3.new(0, attackHeight, 0)
+                State.BringPosition = bringPosition
+
+                if type(sethiddenproperty) == "function" then
+                    pcall(function() sethiddenproperty(Player, "SimulationRadius", math.huge) end)
+                end
+
+                for _, npc in ipairs(enemies:GetChildren()) do
+                    if npc:IsA("Model") and npc.Name == targetName and npc ~= targetModel then
+                        local hum = npc:FindFirstChildOfClass("Humanoid")
+                        local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
+                        if hum and npcRoot and hum.Health > 0
                             and (npcRoot.Position - playerRoot.Position).Magnitude <= 500 then
                             if not BringNPCOriginals[npc] then
+                                local head = npc:FindFirstChild("Head")
                                 BringNPCOriginals[npc] = {
                                     WalkSpeed = hum.WalkSpeed,
                                     JumpPower = hum.JumpPower,
                                     RootCanCollide = npcRoot.CanCollide,
                                     RootSize = npcRoot.Size,
                                     RootTransparency = npcRoot.Transparency,
-                                    HeadCanCollide = npc:FindFirstChild("Head") and npc.Head.CanCollide
+                                    HeadCanCollide = head and head.CanCollide
                                 }
                             end
                             hum.WalkSpeed = 0
                             hum.JumpPower = 0
                             npcRoot.CanCollide = false
-                            npcRoot.Size = Vector3.new(1, 1, 1)
+                            npcRoot.CFrame = CFrame.new(bringPosition)
                             local head = npc:FindFirstChild("Head")
                             if head then head.CanCollide = false end
-                            npcRoot.CFrame = CFrame.new(bringPosition)
                         end
                     end
                 end
