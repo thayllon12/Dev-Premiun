@@ -259,7 +259,36 @@ end
 
 local FruitFastCombo = 1
 local LastFruitAttack = 0
-local FRUIT_ATTACK_INTERVAL = 0.1
+local BASE_FRUIT_ATTACK_INTERVAL = 0.1
+
+-- Usa o mesmo multiplicador de cooldown do controlador oficial de M1 de frutas.
+local FruitM1Speed
+do
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local moduleScript = modules and modules:FindFirstChild("FruitM1Speed")
+    if moduleScript and moduleScript:IsA("ModuleScript") then
+        local ok, result = pcall(require, moduleScript)
+        if ok and type(result) == "table"
+            and type(result.getWeaponCooldownScale) == "function" then
+            FruitM1Speed = result
+        end
+    end
+end
+
+local function GetFruitAttackInterval()
+    local scale = 1
+    if FruitM1Speed then
+        local ok, result = pcall(
+            FruitM1Speed.getWeaponCooldownScale,
+            Player,
+            "Demon Fruit"
+        )
+        if ok and type(result) == "number" then
+            scale = math.clamp(result, 0.05, 1)
+        end
+    end
+    return math.max(0.01, BASE_FRUIT_ATTACK_INTERVAL * scale)
+end
 
 local function HitNearby()
     local root = Root()
@@ -322,7 +351,7 @@ local function HitNearbyFruit(tool)
     if not root or not remote or not remote:IsA("RemoteEvent") then return end
 
     local now = os.clock()
-    if now - LastFruitAttack < FRUIT_ATTACK_INTERVAL then return end
+    if now - LastFruitAttack < GetFruitAttackInterval() then return end
     LastFruitAttack = now
 
     local fruitName = tool.Name
