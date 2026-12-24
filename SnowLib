@@ -1,11 +1,11 @@
--- GodLib v2.2.0
-local GodLib = {}
-GodLib.Version = "BETA"
-GodLib.Lang = "Português"
-GodLib.Options = {}
-GodLib.Flags = {}
-GodLib.Connections = {}
-GodLib.Icons = {
+-- SnowLib v2.2.0
+local SnowLib = {}
+SnowLib.Version = "BETA"
+SnowLib.Lang = "Português"
+SnowLib.Options = {}
+SnowLib.Flags = {}
+SnowLib.Connections = {}
+SnowLib.Icons = {
 		["accessibility"] = "rbxassetid://10709751939",
 		["activity"] = "rbxassetid://10709752035",
 		["air-vent"] = "rbxassetid://10709752131",
@@ -851,7 +851,7 @@ end
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 
 local function log(msg)
-	warn("[GodLib] " .. tostring(msg))
+	warn("[SnowLib] " .. tostring(msg))
 end
 
 -- ========== CAPACIDADES DO EXECUTOR ==========
@@ -957,8 +957,8 @@ local function icon(name)
 	if typeof(name) == "string" then
 		if string.find(name, "^rbxasset") then return name end
 		local id = INTERNAL_ICONS[name]
-		if not id and typeof(GodLib.Icons) == "table" then
-			id = GodLib.Icons[name]
+		if not id and typeof(SnowLib.Icons) == "table" then
+			id = SnowLib.Icons[name]
 		end
 		if typeof(id) == "number" then id = "rbxassetid://" .. id end
 		if typeof(id) == "string" then return id end
@@ -971,39 +971,24 @@ local function icon(name)
 end
 
 -- ========== FUNDOS ==========
-local BACKGROUNDS = {
-	"rbxassetid://5595738029",
-	"rbxassetid://4761953158",
-	"rbxassetid://100252278606449",
-	"rbxassetid://78671610226040",
-	"rbxassetid://16726506425",
-	"rbxassetid://118091585697830",
-	"rbxassetid://70682649577851",
-	"rbxassetid://16411136712",
-	"rbxassetid://95932195257481",
-	"rbxassetid://102938950108872",
-	"rbxassetid://12179284868",
-	"rbxassetid://139354331846940",
-	"rbxassetid://5001311860",
-	"rbxassetid://102236823562204",
-}
-local BG_TRANSPARENCY = 0.2
-local AUTO_BG_TIME = 8
+local SNOWLIB_BACKGROUND = "rbxassetid://104668671634115"
+local BACKGROUNDS = { SNOWLIB_BACKGROUND }
+local BG_TRANSPARENCY = 0.08
 
 -- ========== CORES E TWEENS ==========
-local GOLD = Color3.fromRGB(255, 196, 0)
-local ORANGE = Color3.fromRGB(255, 120, 0)
-local CREAM = Color3.fromRGB(255, 242, 210)
-local MUTED = Color3.fromRGB(200, 165, 100)
-local DARK = Color3.fromRGB(14, 9, 3)
-local PANEL = Color3.fromRGB(38, 25, 8)
-local INNER = Color3.fromRGB(22, 14, 4)
-local HOVER = Color3.fromRGB(60, 40, 10)
-local MENU_BG = Color3.fromRGB(16, 10, 3)
-local OFF = Color3.fromRGB(70, 50, 22)
-local BORDER = Color3.fromRGB(125, 88, 22)
-local FIRE_YELLOW = Color3.fromRGB(255, 244, 150)
-local FIRE_ORANGE = Color3.fromRGB(255, 140, 0)
+local GOLD = Color3.fromRGB(125, 220, 255)
+local ORANGE = Color3.fromRGB(72, 155, 225)
+local CREAM = Color3.fromRGB(242, 250, 255)
+local MUTED = Color3.fromRGB(155, 190, 215)
+local DARK = Color3.fromRGB(7, 16, 30)
+local PANEL = Color3.fromRGB(15, 34, 56)
+local INNER = Color3.fromRGB(10, 24, 42)
+local HOVER = Color3.fromRGB(25, 58, 86)
+local MENU_BG = Color3.fromRGB(8, 19, 34)
+local OFF = Color3.fromRGB(49, 76, 99)
+local BORDER = Color3.fromRGB(88, 170, 215)
+local FIRE_YELLOW = Color3.fromRGB(220, 245, 255)
+local FIRE_ORANGE = Color3.fromRGB(95, 190, 245)
 local SUCCESS = Color3.fromRGB(110, 230, 120)
 local ERROR_RED = Color3.fromRGB(235, 70, 60)
 
@@ -1058,7 +1043,7 @@ local function addStroke(obj, color, thickness, transparency)
 end
 
 local function track(conn)
-	table.insert(GodLib.Connections, conn)
+	table.insert(SnowLib.Connections, conn)
 	return conn
 end
 
@@ -1222,9 +1207,9 @@ function Option:OnChanged(cb)
 end
 
 local function registerOption(name, default)
-	if GodLib.Options[name] then return GodLib.Options[name] end
+	if SnowLib.Options[name] then return SnowLib.Options[name] end
 	local opt = Option.new(name, default)
-	GodLib.Options[name] = opt
+	SnowLib.Options[name] = opt
 	return opt
 end
 
@@ -1243,7 +1228,7 @@ local notifContainer
 local activeNotifs = {}
 
 local function randomBg()
-	return BACKGROUNDS[math.random(1, #BACKGROUNDS)]
+	return SNOWLIB_BACKGROUND
 end
 
 local function ensureNotifContainer(gui)
@@ -1268,7 +1253,7 @@ local function ensureNotifContainer(gui)
 	return notifContainer
 end
 
-function GodLib:Notify(config)
+function SnowLib:Notify(config)
 	if type(config) ~= "table" then return log("Notify: config inválido") end
 	local gui = self._gui
 	if not gui then return log("Notify: nenhuma janela criada") end
@@ -1417,24 +1402,24 @@ function GodLib:Notify(config)
 	end)
 end
 
-function GodLib:NotifyInfo(title, content, duration)
+function SnowLib:NotifyInfo(title, content, duration)
 	self:Notify({ Type = "info", Title = title or "Info", Content = content or "", Duration = duration or 4 })
 end
 
-function GodLib:NotifySuccess(title, content, duration)
+function SnowLib:NotifySuccess(title, content, duration)
 	self:Notify({ Type = "success", Title = title or "Sucesso", Content = content or "", Duration = duration or 4 })
 end
 
-function GodLib:NotifyWarn(title, content, duration)
+function SnowLib:NotifyWarn(title, content, duration)
 	self:Notify({ Type = "warn", Title = title or "Aviso", Content = content or "", Duration = duration or 4 })
 end
 
-function GodLib:NotifyError(title, content, duration)
+function SnowLib:NotifyError(title, content, duration)
 	self:Notify({ Type = "error", Title = title or "Erro", Content = content or "", Duration = duration or 5 })
 end
 
 -- ========== DIALOG ==========
-function GodLib:Dialog(config)
+function SnowLib:Dialog(config)
 	if type(config) ~= "table" then return log("Dialog: config inválido") end
 	local gui = self._gui
 	if not gui then return log("Dialog: nenhuma janela criada") end
@@ -1551,25 +1536,25 @@ function GodLib:Dialog(config)
 	end)
 end
 
-GodLib.AddDialog = GodLib.Dialog
+SnowLib.AddDialog = SnowLib.Dialog
 
-function GodLib:GetOption(name)
+function SnowLib:GetOption(name)
 	local opt = self.Options[name]
 	if not opt then log("opção não encontrada: " .. tostring(name)) end
 	return opt
 end
 
-function GodLib:SetOption(name, value)
+function SnowLib:SetOption(name, value)
 	local opt = self:GetOption(name)
 	if opt then opt:Set(value) end
 end
 
-function GodLib:ResetOption(name)
+function SnowLib:ResetOption(name)
 	local opt = self.Options[name]
 	if opt then opt:Set(opt.Default) end
 end
 
-function GodLib:ResetOptions()
+function SnowLib:ResetOptions()
 	for _, opt in pairs(self.Options) do opt:Set(opt.Default) end
 end
 
@@ -2746,16 +2731,14 @@ function Window:Maximize() self:SetVisible(true) end
 function Window:Toggle() self:SetVisible(not self._window.Visible) end
 
 function Window:SetBackground(index, animate)
-	if type(index) ~= "number" or index < 1 or index > #BACKGROUNDS then
+	if type(index) ~= "number" or index ~= 1 then
 		log("SetBackground: índice inválido")
 		return
 	end
 	self._bgIndex = index
 	self._bgHost:Set(index, animate ~= false)
 	if self._toggleHost then self._toggleHost:Set(index, animate ~= false) end
-	local tema = GodLib.Options["Tema"]
-	if tema then tema:Set("Fundo " .. index) end
-end
+	end
 
 function Window:NextBackground()
 	self:SetBackground(self._bgIndex % #BACKGROUNDS + 1, true)
@@ -2772,10 +2755,10 @@ end
 function Window:Destroy()
 	self:_closePopupNow()
 	if self._gui then pcall(function() self._gui:Destroy() end) end
-	if GodLib._currentWindow == self then GodLib._currentWindow = nil end
+	if SnowLib._currentWindow == self then SnowLib._currentWindow = nil end
 end
 
-function GodLib:CreateWindow(config)
+function SnowLib:CreateWindow(config)
 	config = config or {}
 	if type(config) ~= "table" then
 		log("CreateWindow: config deve ser uma tabela")
@@ -2787,7 +2770,7 @@ function GodLib:CreateWindow(config)
 	end
 
 	local gui = Instance.new("ScreenGui")
-	gui.Name = "GodLib"
+	gui.Name = "SnowLib"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -3007,15 +2990,6 @@ function GodLib:CreateWindow(config)
 		if input.KeyCode == self._toggleKey then self:Toggle() end
 	end))
 
-	task.spawn(function()
-		while gui.Parent do
-			task.wait(AUTO_BG_TIME)
-			if not gui.Parent then break end
-			if self._autoBg and self._window.Visible then
-				pcall(function() self:NextBackground() end)
-			end
-		end
-	end)
 
 	self:_fitScale()
 	local cam = getCamera()
@@ -3039,14 +3013,7 @@ function GodLib:CreateWindow(config)
 		Icon = "languages",
 		Values = { "Português", "English" },
 		Default = "Português",
-		Callback = function(v) GodLib.Lang = v end,
-	})
-	cfg:AddToggle("Fundo automático", {
-		Title = "Trocar fundo sozinho",
-		Description = "Troca o fundo a cada " .. AUTO_BG_TIME .. " segundos",
-		Icon = "toggle-right",
-		Default = self._autoBg,
-		Callback = function(v) self._autoBg = v end,
+		Callback = function(v) SnowLib.Lang = v end,
 	})
 	cfg:AddKeybind("Tecla do menu", {
 		Title = "Tecla do menu",
@@ -3054,45 +3021,8 @@ function GodLib:CreateWindow(config)
 		Icon = "keyboard",
 		Default = self._toggleKey,
 	})
-	GodLib.Options["Tecla do menu"]:OnChanged(function(v) self._toggleKey = v end)
+	SnowLib.Options["Tecla do menu"]:OnChanged(function(v) self._toggleKey = v end)
 
-	cfg:AddSection("Fundo")
-	local themeNames = {}
-	for i = 1, #BACKGROUNDS do table.insert(themeNames, "Fundo " .. i) end
-	cfg:AddDropdown("Tema", {
-		Title = "Tema de fundo",
-		Description = "Escolha um fundo da lib",
-		Icon = "image",
-		Values = themeNames,
-		Default = "Fundo 1",
-		MenuWidth = 190,
-		ImageOf = function(o)
-			local n = tonumber(tostring(o):match("(%d+)$"))
-			return n and BACKGROUNDS[n] or nil
-		end,
-		Callback = function(v)
-			local n = tonumber(tostring(v):match("(%d+)$"))
-			if n then self:SetBackground(n, true) end
-		end,
-	})
-	cfg:AddInput("NovoFundo", {
-		Title = "Adicionar ID",
-		Description = "Cole um rbxassetid e aplica",
-		Icon = "box",
-		Placeholder = "rbxassetid://...",
-		Callback = function(txt)
-			txt = tostring(txt or "")
-			if txt == "" then return end
-			local idx = GodLib:AddBackground(txt)
-			if idx then
-				table.insert(themeNames, "Fundo " .. idx)
-				self:SetBackground(idx, true)
-				GodLib:NotifySuccess("Fundo adicionado", "Fundo " .. idx .. " aplicado")
-			else
-				GodLib:NotifyError("Erro", "ID inválido")
-			end
-		end,
-	})
 
 	cfg:AddSection("Discord")
 	cfg:AddInput("DiscordWebhook", {
@@ -3101,11 +3031,11 @@ function GodLib:CreateWindow(config)
 		Icon = "send",
 		Placeholder = "https://discord.com/api/webhooks/...",
 		Callback = function(txt)
-			local ok2, err = GodLib.Discord:SetWebhook(txt)
+			local ok2, err = SnowLib.Discord:SetWebhook(txt)
 			if ok2 then
-				GodLib:NotifySuccess("Discord", "Webhook configurado")
+				SnowLib:NotifySuccess("Discord", "Webhook configurado")
 			else
-				GodLib:NotifyError("Discord", err or "Falha")
+				SnowLib:NotifyError("Discord", err or "Falha")
 			end
 		end,
 	})
@@ -3115,11 +3045,11 @@ function GodLib:CreateWindow(config)
 		Icon = "send",
 		ButtonTitle = "Enviar",
 		Callback = function()
-			local ok2, code = GodLib.Discord:Send({ Content = "Teste da GodLib " .. GodLib.Version })
+			local ok2, code = SnowLib.Discord:Send({ Content = "Teste da SnowLib " .. SnowLib.Version })
 			if ok2 then
-				GodLib:NotifySuccess("Discord", "Mensagem enviada")
+				SnowLib:NotifySuccess("Discord", "Mensagem enviada")
 			else
-				GodLib:NotifyError("Discord", "Falha: " .. tostring(code))
+				SnowLib:NotifyError("Discord", "Falha: " .. tostring(code))
 			end
 		end,
 	})
@@ -3131,9 +3061,9 @@ function GodLib:CreateWindow(config)
 		Icon = "save",
 		ButtonTitle = "Salvar",
 		Callback = function()
-			local ok2, err = GodLib:SaveConfig()
-			if ok2 then GodLib:NotifySuccess("Config", "Configuração salva")
-			else GodLib:NotifyError("Config", tostring(err)) end
+			local ok2, err = SnowLib:SaveConfig()
+			if ok2 then SnowLib:NotifySuccess("Config", "Configuração salva")
+			else SnowLib:NotifyError("Config", tostring(err)) end
 		end,
 	})
 	cfg:AddButton("Carregar config", {
@@ -3142,15 +3072,15 @@ function GodLib:CreateWindow(config)
 		Icon = "download",
 		ButtonTitle = "Carregar",
 		Callback = function()
-			local ok2, err = GodLib:LoadConfig()
-			if ok2 then GodLib:NotifySuccess("Config", "Configuração carregada")
-			else GodLib:NotifyError("Config", tostring(err)) end
+			local ok2, err = SnowLib:LoadConfig()
+			if ok2 then SnowLib:NotifySuccess("Config", "Configuração carregada")
+			else SnowLib:NotifyError("Config", tostring(err)) end
 		end,
 	})
 
 	cfg:AddSection("Sobre")
 	cfg:AddParagraph({
-		Title = "GodLib " .. GodLib.Version,
+		Title = "SnowLib " .. SnowLib.Version,
 		Content = "Controles, notificações, diálogos, fundos animados, integração com Discord e "
 			.. "sistema de opções (GetOption, SetOption, LoadOptions, GetAllOptions, SaveConfig, LoadConfig).",
 	})
@@ -3159,95 +3089,95 @@ function GodLib:CreateWindow(config)
 		Description = "Remove a interface e limpa conexões",
 		Icon = "x",
 		ButtonTitle = "Descarregar",
-		Callback = function() GodLib:Unload() end,
+		Callback = function() SnowLib:Unload() end,
 	})
 
-	GodLib._currentWindow = self
-	GodLib._gui = gui
-	genv.GodLib = GodLib
+	SnowLib._currentWindow = self
+	SnowLib._gui = gui
+	genv.SnowLib = SnowLib
 
 	return self
 end
 
-function GodLib:AddWindow() log("AddWindow múltiplas janelas: use CreateWindow") end
+function SnowLib:AddWindow() log("AddWindow múltiplas janelas: use CreateWindow") end
 
-function GodLib:Unload()
+function SnowLib:Unload()
 	if self._currentWindow then pcall(function() self._currentWindow:Destroy() end) end
 	self:Cleanup()
 	if self._gui then pcall(function() self._gui:Destroy() end) end
 	self._gui = nil
 	self._currentWindow = nil
-	genv.GodLib = nil
+	genv.SnowLib = nil
 end
 
-function GodLib:Cleanup()
-	for _, c in ipairs(GodLib.Connections) do
+function SnowLib:Cleanup()
+	for _, c in ipairs(SnowLib.Connections) do
 		pcall(function() c:Disconnect() end)
 	end
-	table.clear(GodLib.Connections)
+	table.clear(SnowLib.Connections)
 end
 
 -- ========== BACKGROUNDS ==========
-function GodLib:AddBackground(id)
+function SnowLib:AddBackground(id)
 	local digits = tostring(id or ""):match("(%d+)")
 	if not digits then return nil end
 	table.insert(BACKGROUNDS, "rbxassetid://" .. digits)
 	return #BACKGROUNDS
 end
 
-function GodLib:SetBackground(index, animate)
+function SnowLib:SetBackground(index, animate)
 	if self._currentWindow then self._currentWindow:SetBackground(index, animate) end
 end
 
-function GodLib:GetBackgroundIndex()
+function SnowLib:GetBackgroundIndex()
 	return self._currentWindow and self._currentWindow._bgIndex or nil
 end
 
-function GodLib:SetAutoBackground(v)
+function SnowLib:SetAutoBackground(v)
 	if self._currentWindow then self._currentWindow._autoBg = v == true end
 	local opt = self.Options["Fundo automático"]
 	if opt then opt:Set(v == true) end
 end
 
 -- ========== JANELA (API EXTRA) ==========
-function GodLib:GetVersion() return self.Version end
+function SnowLib:GetVersion() return self.Version end
 
-function GodLib:IsVisible()
+function SnowLib:IsVisible()
 	return self._currentWindow and self._currentWindow._window.Visible or false
 end
 
-function GodLib:SetVisible(v)
+function SnowLib:SetVisible(v)
 	if self._currentWindow then self._currentWindow:SetVisible(v and true or false) end
 end
 
-function GodLib:Toggle()
+function SnowLib:Toggle()
 	if self._currentWindow then self._currentWindow:Toggle() end
 end
 
-function GodLib:Center()
+function SnowLib:Center()
 	if self._currentWindow then
 		self._currentWindow._window.Position = UDim2.fromScale(0.5, 0.5)
 	end
 end
 
-function GodLib:SetTitle(title)
+function SnowLib:SetTitle(title)
 	if self._currentWindow and self._currentWindow._titleLabel then
 		self._currentWindow._titleLabel.Text = tostring(title or "")
 	end
 end
 
-function GodLib:SetUIScale(percent)
+function SnowLib:SetUIScale(percent)
 	if self._currentWindow then self._currentWindow:SetUIScale((tonumber(percent) or 100) / 100) end
 end
 
 -- ========== UTILITÁRIOS ==========
-function GodLib:GetCapabilities()
+function SnowLib:GetCapabilities()
 	local copy = {}
 	for k, v in pairs(CAP) do copy[k] = v and true or false end
 	return copy
 end
 
-function GodLib:GetExecutor()
+function SnowLib:GetExecutor()
 	if CAP.identify then
 		local ok, name, ver = pcall(identifyexecutor)
 		if ok and name then return tostring(name) .. (ver and (" " .. tostring(ver)) or "") end
@@ -3255,15 +3185,15 @@ function GodLib:GetExecutor()
 	return "Desconhecido"
 end
 
-function GodLib:IsMobile()
+function SnowLib:IsMobile()
 	return CAP.mobile
 end
 
-function GodLib:GetUptime()
+function SnowLib:GetUptime()
 	return os.clock() - startClock
 end
 
-function GodLib:Clamp(v, min, max)
+function SnowLib:Clamp(v, min, max)
 	return math.clamp(tonumber(v) or min, min, max)
 end
 
@@ -3289,10 +3219,10 @@ local function decodeValue(v)
 	return v
 end
 
-function GodLib:SaveConfig(file)
+function SnowLib:SaveConfig(file)
 	if not CAP.fs then return false, "executor sem writefile" end
 	if not HttpService then return false, "HttpService indisponível" end
-	file = file or "GodLib_Config.json"
+	file = file or "SnowLib_Config.json"
 	local data = {}
 	for k, opt in pairs(self.Options) do
 		if not SECRET_OPTIONS[k] then data[k] = encodeValue(opt.Value) end
@@ -3304,10 +3234,10 @@ function GodLib:SaveConfig(file)
 	return true
 end
 
-function GodLib:LoadConfig(file)
+function SnowLib:LoadConfig(file)
 	if not CAP.fs then return false, "executor sem readfile" end
 	if not HttpService then return false, "HttpService indisponível" end
-	file = file or "GodLib_Config.json"
+	file = file or "SnowLib_Config.json"
 	if not isfile(file) then return false, "arquivo não encontrado" end
 	local okR, raw = pcall(readfile, file)
 	if not okR then return false, "falha ao ler" end
@@ -3445,17 +3375,17 @@ function Discord:Event(eventName, data, color)
 		Title = "Evento: " .. tostring(eventName),
 		Color = color or GOLD,
 		Fields = fields,
-		Footer = "GodLib " .. GodLib.Version,
+		Footer = "SnowLib " .. SnowLib.Version,
 		Timestamp = true,
-	}, "GodLib")
+	}, "SnowLib")
 end
 
-GodLib.Discord = setmetatable({ _url = nil }, Discord)
+SnowLib.Discord = setmetatable({ _url = nil }, Discord)
 
 -- ========== FIM ==========
-genv.GodLib = GodLib
+genv.SnowLib = SnowLib
 
-return GodLib
+return SnowLib
 end
 
 return buildLibrary()
