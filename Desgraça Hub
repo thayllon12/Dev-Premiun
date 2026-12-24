@@ -301,14 +301,14 @@ local function FindFruitForFastAttack()
     -- Prioriza a fruta que já está equipada; se não houver, usa a da mochila.
     if character then
         for _, tool in ipairs(character:GetChildren()) do
-            if IsFruitTool(tool) and tool:FindFirstChild("LeftClickRemote") then
+            if tool:IsA("Tool") and (tool.ToolTip == "Blox Fruit" or tool.Name:match(" Fruit$") ~= nil) and tool:FindFirstChild("LeftClickRemote") then
                 return tool
             end
         end
     end
     if backpack then
         for _, tool in ipairs(backpack:GetChildren()) do
-            if IsFruitTool(tool) and tool:FindFirstChild("LeftClickRemote") then
+            if tool:IsA("Tool") and (tool.ToolTip == "Blox Fruit" or tool.Name:match(" Fruit$") ~= nil) and tool:FindFirstChild("LeftClickRemote") then
                 return tool
             end
         end
