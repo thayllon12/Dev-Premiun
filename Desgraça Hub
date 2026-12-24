@@ -23,7 +23,7 @@ local State = {
     AutoRandomFruit = false, AutoStore = false, BringFruit = false,
     TweenFruit = false, FruitESP = false, SelectedChip = "Flame",
     AutoBuyChip = false, AutoRaidFull = false, RaidAura = false,
-    AutoUnstore = false, AutoLeftover = false, ESPObjects = {},
+    AutoUnstore = false, AutoLeftover = false, AutoFarmCandy = false, AutoRandomXMas = false, ESPObjects = {},
     LastAction = 0, LastRandom = 0, RandomFruitCooldown = 90,
     LastChip = 0, LastSummon = 0, ActionDelay = 0.35, LeftoverFruits = {},
     CurrentTask = "Parado", CurrentTarget = "Nenhum", FruitStoredCount = 0,
@@ -74,7 +74,7 @@ StartedAt = os.clock()
 
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
-        or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
+        or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit or State.AutoFarmCandy
 end
 
 local function ReleaseFlight()
@@ -1402,6 +1402,12 @@ Fruits:AddToggle("AutoUnstorageFruits", {
 })
 Toggle(Fruits, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover")
 
+-- ===== XMAS =====
+local XMas = Window:AddTab({Title = "XMas", Icon = "snowflake"})
+XMas:AddSection("Christmas Event")
+Toggle(XMas, "AutoFarmCandy", "Auto Farm Candy", "AutoFarmCandy")
+Toggle(XMas, "AutoRandomXMas", "Auto Random XMas", "AutoRandomXMas")
+
 -- ===== CONFIGS =====
 local Configs = Window:AddTab({Title = "Configs", Icon = "settings"})
 Configs:AddSection("Combat")
@@ -1448,6 +1454,120 @@ Configs:AddButton("UnloadHub", {
     Title = "Unload Hub", ButtonTitle = "Unload",
     Callback = function() Shutdown() end
 })
+
+
+local XMasLastGacha = 0
+local XMasGachaCooldown = 8
+local XMasCurrentBox = nil
+local XMasLastHits = nil
+
+local function GiftBoxPart(box)
+    if not box then return nil end
+    if box:IsA("BasePart") then return box end
+    if box:IsA("Model") then
+        return box.PrimaryPart or box:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return box:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function FindChristmasBox()
+    local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
+    if not folder then return nil end
+    local root = Root()
+    if not root then return nil end
+    local nearest, nearestDistance
+    for _, box in ipairs(folder:GetChildren()) do
+        local hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
+        local part = GiftBoxPart(box)
+        if part and hits < 3 then
+            local distance = (part.Position - root.Position).Magnitude
+            if not nearestDistance or distance < nearestDistance then
+                nearest, nearestDistance = box, distance
+            end
+        end
+    end
+    return nearest
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(0.12)
+        if State.AutoFarmCandy then
+            pcall(function()
+                local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
+                if not folder then
+                    State.CurrentTask = "Aguardando ChristmasGiftBoxes"
+                    return
+                end
+                local box = XMasCurrentBox
+                local hits = box and tonumber(box:GetAttribute("GiftBoxHits")) or 0
+                if not box or not box.Parent or hits >= 3 then
+                    XMasCurrentBox = FindChristmasBox()
+                    XMasLastHits = nil
+                    box = XMasCurrentBox
+                end
+                local part = GiftBoxPart(box)
+                local root = Root()
+                if not part or not root then
+                    State.CurrentTask = "Procurando presente"
+                    return
+                end
+                State.CurrentTask = "Farm Candy: " .. box.Name
+                local attackPosition = part.Position + Vector3.new(0, 0, 5)
+                if (root.Position - attackPosition).Magnitude > 9 then
+                    MoveTo(attackPosition)
+                end
+                root = Root()
+                if root and (part.Position - root.Position).Magnitude <= 18 then
+                    root.CFrame = CFrame.lookAt(root.Position, part.Position)
+                    local tool = EquipWeapon()
+                    if tool then
+                        pcall(function() tool:Activate() end)
+                    end
+                    local virtual = game:GetService("VirtualUser")
+                    pcall(function()
+                        virtual:CaptureController()
+                        virtual:ClickButton1(Vector2.new(851, 158))
+                    end)
+                end
+                if tonumber(box:GetAttribute("GiftBoxHits")) ~= XMasLastHits then
+                    XMasLastHits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
+                end
+            end)
+        else
+            XMasCurrentBox = nil
+            XMasLastHits = nil
+        end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(0.5)
+        if State.AutoRandomXMas and os.clock() - XMasLastGacha >= XMasGachaCooldown then
+            XMasLastGacha = os.clock()
+            local modules = ReplicatedStorage:FindFirstChild("Modules")
+            local net = modules and modules:FindFirstChild("Net")
+            local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
+            if gacha then
+                local ok, result = pcall(function()
+                    return gacha:InvokeServer({
+                        Context = "Purchase",
+                        BoxName = "Winter26Gacha"
+                    })
+                end)
+                if ok then
+                    State.CurrentTask = "XMas Gacha: " .. tostring(result or "Pedido enviado")
+                else
+                    State.CurrentTask = "XMas Gacha: falhou"
+                    XMasLastGacha = os.clock() - XMasGachaCooldown + 3
+                end
+            else
+                State.CurrentTask = "XMas Gacha indisponível"
+            end
+        end
+    end
+end)
 
 local BringNPCOriginals = {}
 local function RestoreBroughtNPCs()
