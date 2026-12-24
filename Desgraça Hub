@@ -2048,6 +2048,10 @@ do
             State.CurrentTarget = tostring(room:GetAttribute("House") or room.Name)
             ChimneyStatus = "Dentro da sala"
         end
+        if exitStartedRoom == room then
+            task.wait(0.2)
+            return true
+        end
         if dialogue() then return true end
         if (char:GetAttribute("DisableMovement") or 0) > 0 then
             release(hrp, hum)
@@ -2112,30 +2116,17 @@ do
                 end
             end
         end
-        -- A saída pode permanecer ativa por alguns segundos. Só inicia o trajeto uma vez
-        -- por sala; nunca volta a perseguir o ExitZone enquanto o servidor conclui a transição.
-        if Workspace:FindFirstChild("ChimneyPointer") then
-            if not exitStartedRoom or exitStartedRoom ~= room then
-                exitStartedRoom = room
-                local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
-                if ez and ez:IsA("BasePart") then
-                    State.CurrentTask = "XMas: saindo da chaminé"
-                    State.CurrentTarget = "Exit"
-                    ChimneyStatus = "Saindo da sala"
-                    tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
-                    release(hrp, hum)
-                end
+        -- A saída pode permanecer ativa por alguns segundos. Inicia o trajeto uma vez.
+        if Workspace:FindFirstChild("ChimneyPointer") and exitStartedRoom ~= room then
+            exitStartedRoom = room
+            local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
+            if ez and ez:IsA("BasePart") then
+                State.CurrentTask = "XMas: saindo da chaminé"
+                State.CurrentTarget = "Exit"
+                ChimneyStatus = "Saindo da sala"
+                tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
+                release(hrp, hum)
             end
-            task.wait(0.25)
-            return true
-        elseif exitStartedRoom == room then
-            -- O ponteiro sumiu: servidor concluiu a saída; libera o próximo ciclo.
-            exitStartedRoom = nil
-            currentRoom, roomEnteredAt = nil, 0
-        exitStartedRoom = nil
-            release(hrp, hum)
-            ChimneyStatus = "Saída concluída"
-            return true
         end
         release(hrp, hum)
         task.wait(0.25)
@@ -2232,6 +2223,10 @@ do
     local function delivery(char, hrp, hum)
         local room = inRoom(hrp)
         if room then return insideRoom(char, hrp, hum, room) end
+        if exitStartedRoom then
+            exitStartedRoom = nil
+            ChimneyStatus = "Saída concluída"
+        end
         table.clear(talkedRingKeys)
         table.clear(usedRoomPrompts)
         currentRoom, roomEnteredAt = nil, 0
