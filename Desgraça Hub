@@ -1427,6 +1427,89 @@ task.spawn(function()
 end)
 
 HttpService = game:GetService("HttpService")
+
+-- ===== WEBHOOK LOGGER (DIRETO PARA O DISCORD) =====
+-- Cole a URL do webhook abaixo. Nao publique essa URL em repositorio publico.
+local WEBHOOK_URL = "COLE_AQUI_A_URL_DO_WEBHOOK"
+local WEBHOOK_ENABLED = true
+local WebhookReady = false
+local WebhookWarned = false
+
+local function WebhookRequest()
+    if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
+    if type(http) == "table" and type(http.request) == "function" then return http.request end
+    if type(http_request) == "function" then return http_request end
+    if type(request) == "function" then return request end
+    return nil
+end
+
+local function WebhookSend(title, description, color, fields)
+    if not WEBHOOK_ENABLED or not WebhookReady then return end
+    if type(WEBHOOK_URL) ~= "string" or not WEBHOOK_URL:match("^https://discord%.com/api/webhooks/")
+        and not WEBHOOK_URL:match("^https://discordapp%.com/api/webhooks/") then
+        if not WebhookWarned then
+            WebhookWarned = true
+            warn("[Desgraca Hub] Configure WEBHOOK_URL para ativar o monitoramento.")
+        end
+        return
+    end
+
+    local sender = WebhookRequest()
+    if not sender then
+        if not WebhookWarned then
+            WebhookWarned = true
+            warn("[Desgraca Hub] Executor sem suporte a request/http_request.")
+        end
+        return
+    end
+
+    local payload = {
+        username = "Desgraca Hub Monitor",
+        embeds = {{
+            title = tostring(title):sub(1, 256),
+            description = tostring(description or ""):sub(1, 4000),
+            color = color or 5793266,
+            fields = fields or {},
+            footer = {text = "Desgraca Hub | Monitoramento"},
+            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+        }}
+    }
+
+    task.spawn(function()
+        local ok, response = pcall(function()
+            return sender({
+                Url = WEBHOOK_URL,
+                Method = "POST",
+                Headers = {["Content-Type"] = "application/json"},
+                Body = HttpService:JSONEncode(payload)
+            })
+        end)
+        if not ok then
+            warn("[Desgraca Hub] Falha no webhook: " .. tostring(response))
+        elseif type(response) == "table" and response.StatusCode
+            and response.StatusCode ~= 200 and response.StatusCode ~= 204 then
+            warn("[Desgraca Hub] Discord respondeu HTTP " .. tostring(response.StatusCode))
+        end
+    end)
+end
+
+local function WebhookLog(eventName, detail, color)
+    local fields = {
+        {name = "Jogador", value = tostring(Player.Name) .. " (@" .. tostring(Player.DisplayName) .. ")", inline = true},
+        {name = "User ID", value = tostring(Player.UserId), inline = true},
+        {name = "Horário local", value = os.date("%d/%m/%Y %H:%M:%S"), inline = true},
+        {name = "Jogo / Place ID", value = tostring(game.Name) .. " / " .. tostring(game.PlaceId), inline = false}
+    }
+    if detail and detail ~= "" then
+        table.insert(fields, {name = "Detalhes", value = tostring(detail):sub(1, 1000), inline = false})
+    end
+    if State then
+        table.insert(fields, {name = "Tarefa atual", value = tostring(State.CurrentTask or "Desconhecida"):sub(1, 900), inline = true})
+        table.insert(fields, {name = "Alvo atual", value = tostring(State.CurrentTarget or "Nenhum"):sub(1, 900), inline = true})
+    end
+    WebhookSend("[" .. tostring(eventName) .. "]", "Evento registrado pelo cliente.", color, fields)
+end
+
 ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
 Saved = {}
 Toggles = {}
@@ -1440,6 +1523,7 @@ function Persist()
 end
 
 function Shutdown()
+    WebhookLog("SCRIPT_STOP", "O hub recebeu pedido de encerramento.", 15158332)
     Running = false
     for key, value in pairs(State) do
         if value == true then State[key] = false end
@@ -1524,6 +1608,9 @@ Window.AddTab = function(self, info)
                 Saved[name] = new
                 Persist()
                 callback(new)
+                if method == "AddToggle" then
+                    WebhookLog("FEATURE_" .. (new and "ENABLED" or "DISABLED"), tostring(name) .. " = " .. tostring(new), new and 5763719 or 9807270)
+                end
             end
             local option = original(owner, name, config)
             if method == "AddToggle" then Toggles[name] = option end
@@ -2607,5 +2694,31 @@ end)
 for _, apply in ipairs(Restore) do
     task.spawn(apply)
 end
+
+-- Libera o logger somente depois de restaurar as configuracoes salvas.
+WebhookReady = true
+WebhookLog("SCRIPT_START", "SnowLib " .. tostring(SnowLib.Version) .. " inicializada. Sessao iniciada.", 5763719)
+
+task.spawn(function()
+    local lastError = nil
+    while Running do
+        task.wait(60)
+        if not Running then break end
+        local active = {}
+        for key, value in pairs(State) do
+            if value == true then table.insert(active, tostring(key)) end
+        end
+        table.sort(active)
+        WebhookLog("STATUS_UPDATE",
+            "Uptime: " .. tostring(math.floor(os.clock() - StartedAt)) .. "s"
+            .. "\\nRecursos ativos: " .. (#active > 0 and table.concat(active, ", ") or "nenhum")
+            .. "\\nÚltimo erro: " .. tostring(LastError or "nenhum"),
+            3447003)
+        if LastError and LastError ~= lastError then
+            lastError = LastError
+            WebhookLog("ERROR", tostring(LastError), 15158332)
+        end
+    end
+end)
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
