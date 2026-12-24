@@ -42,11 +42,54 @@ local function Alive(model)
     return hum and hum.Health > 0 and root
 end
 
+local FlightSpeed = 165
+local FlightArrivalDistance = 5
+local ActiveFlightVelocity
+local ActiveFlightGyro
+
+local function StopFlight()
+    if ActiveFlightVelocity then ActiveFlightVelocity:Destroy(); ActiveFlightVelocity = nil end
+    if ActiveFlightGyro then ActiveFlightGyro:Destroy(); ActiveFlightGyro = nil end
+end
+
 local function MoveTo(position)
     local root = Root()
-    if root then
-        root.CFrame = CFrame.new(position)
+    local character = Character()
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if not root or not humanoid then return false end
+
+    StopFlight()
+    local velocity = Instance.new("BodyVelocity")
+    velocity.Name = "DesgracaFlightVelocity"
+    velocity.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+    velocity.P = 2e4
+    velocity.Velocity = Vector3.zero
+    velocity.Parent = root
+    ActiveFlightVelocity = velocity
+
+    local gyro = Instance.new("BodyGyro")
+    gyro.Name = "DesgracaFlightGyro"
+    gyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+    gyro.P = 1e4
+    gyro.D = 500
+    gyro.CFrame = root.CFrame
+    gyro.Parent = root
+    ActiveFlightGyro = gyro
+
+    local started = os.clock()
+    local reached = false
+    while root.Parent and os.clock() - started < 12 do
+        local offset = position - root.Position
+        local distance = offset.Magnitude
+        if distance <= FlightArrivalDistance then reached = true; break end
+        local direction = offset.Unit
+        velocity.Velocity = direction * math.min(FlightSpeed, math.max(35, distance * 2))
+        gyro.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+        RunService.Heartbeat:Wait()
     end
+    velocity.Velocity = Vector3.zero
+    StopFlight()
+    return reached
 end
 
 local function EquipWeapon()
@@ -68,6 +111,10 @@ local function EquipWeapon()
     end
     return nil
 end
+
+Player.CharacterAdded:Connect(function()
+    StopFlight()
+end)
 
 local function Attack(model)
     if not Alive(model) then return false end
@@ -716,69 +763,46 @@ local function SetStatusParagraph(box, value)
     end
     if labels[2] then labels[2].Text = tostring(value) end
 end
-Status:AddParagraph({
-    Title = "Inventory tracking",
-    Content = "Reads FruitCap and ItemReplicationService Quantity entries. The tracker is read-only; it does not edit your inventory."
-})
-
-local Main = Window:AddTab({Title = "Home", Icon = "house"})
-Main:AddSection("Desgraca Hub")
-Main:AddParagraph({
-    Title = "SnowLib Edition",
-    Content = "Blox Fruits utility hub. Use the tabs to control Katakuri farming, fruit collection, raids and fruit storage."
-})
-Main:AddParagraph({
-    Title = "Notice",
-    Content = "Automation depends on the current game version and objects available in your server. Stop a task before changing servers."
-})
 
 local Katakuri = Window:AddTab({Title = "Katakuri", Icon = "swords"})
-Katakuri:AddSection("Boss Farm")
+Katakuri:AddSection("Katakuri / Dough King")
 Katakuri:AddToggle("AutoKatakuri", {
     Title = "Auto Farm Katakuri",
-    Description = "Finds Katakuri / Dough King / Cake Prince and attacks the target.",
+    Description = "Farms Cake Island NPCs and attacks the boss when available.",
     Default = false,
     Callback = function(value)
         State.Katakuri = value
-        if value then
-            task.spawn(AutoFarmKatakuri)
-        end
+        if value then task.spawn(AutoFarmKatakuri) end
     end
 })
-
 Katakuri:AddToggle("AutoQuestCake", {
     Title = "Auto Quest",
-    Description = "Accepts the matching Cake Island quest automatically.",
     Default = false,
     Callback = function(v) State.AutoQuest = v end
 })
 Katakuri:AddToggle("AutoSpawnCakePrince", {
     Title = "Auto Open Katakuri",
-    Description = "Requests the Cake Prince spawn when the server allows it.",
     Default = false,
     Callback = function(v) State.AutoSpawnCake = v end
 })
 Katakuri:AddToggle("AutoKillCakePrince", {
     Title = "Auto Kill Katakuri",
-    Description = "Attacks Cake Prince when he appears.",
     Default = false,
     Callback = function(v) State.AutoKillCake = v end
 })
 Katakuri:AddToggle("AutoDoughKingFarm", {
     Title = "Auto Dough King",
-    Description = "Farms Cocoa Warriors for Conjured Cocoa, then searches for Elite bosses.",
     Default = false,
     Callback = function(v) State.DoughFarm = v end
 })
 Katakuri:AddToggle("AutoKillDoughKing", {
     Title = "Auto Kill Dough King",
-    Description = "Attacks Dough King when he is spawned.",
     Default = false,
     Callback = function(v) State.AutoKillDough = v end
 })
 Katakuri:AddToggle("AutoWeapon", {
     Title = "Auto Weapon",
-    Description = "Chooses between Melee stat and highest Sword mastery; Sword wins within 250.",
+    Description = "Sword is preferred when its mastery is within 250 points of Melee.",
     Default = false,
     Callback = function(v) State.AutoWeapon = v end
 })
@@ -786,7 +810,7 @@ local weaponOptions = GetTools()
 if #weaponOptions == 0 then weaponOptions = {"No tools found"} end
 Katakuri:AddDropdown("SelectWeapon", {
     Title = "Select Weapon",
-    Description = "Manual selection is applied only while Auto Weapon is OFF.",
+    Description = "Manual selection works only while Auto Weapon is disabled.",
     Values = weaponOptions,
     Default = weaponOptions[1],
     Callback = function(v)
@@ -794,264 +818,92 @@ Katakuri:AddDropdown("SelectWeapon", {
     end
 })
 
-Katakuri:AddSlider("AttackDistance", {
-    Title = "Attack Height",
-    Description = "Distance above the boss while attacking.",
-    Min = 5,
-    Max = 35,
-    Default = 12,
-    Rounding = 0,
-    Callback = function(value)
-        State.AttackDistance = value
-    end
-})
-Katakuri:AddButton("FindKatakuri", {
-    Title = "Locate Katakuri",
-    ButtonTitle = "Find",
-    Callback = function()
-        local boss = FindKatakuri()
-        if boss then
-            local targetRoot = boss:FindFirstChild("HumanoidRootPart") or boss:FindFirstChild("Torso")
-            if targetRoot then
-                MoveTo(targetRoot.Position + Vector3.new(0, 12, 0))
-                SnowLib:NotifySuccess("Katakuri", "Boss encontrado.")
-            end
-        else
-            SnowLib:NotifyError("Katakuri", "Boss não encontrado neste servidor.")
-        end
-    end
-})
-
 local Fruits = Window:AddTab({Title = "Fruits", Icon = "cherry"})
-Fruits:AddSection("Fruit Collector")
-Fruits:AddToggle("AutoCollectFruits", {
-    Title = "Auto Collect Fruits",
-    Description = "Searches the workspace for dropped fruit models and tools.",
-    Default = false,
-    Callback = function(value)
-        State.Fruits = value
-        if value then
-            task.spawn(function()
-                while State.Fruits do
-                    CollectFruit()
-                    task.wait(0.8)
-                end
-            end)
-        end
-    end
-})
-
+Fruits:AddSection("Fruit Automation")
 Fruits:AddToggle("AutoRandomFruits", {
     Title = "Auto Random Fruits",
-    Description = "Uses the Blox Fruit Cousin gacha when available.",
     Default = false,
     Callback = function(v) State.AutoRandomFruit = v end
 })
 Fruits:AddToggle("AutoStorageFruits", {
     Title = "Auto Storage Fruits",
-    Description = "Stores supported fruit tools from your inventory.",
+    Description = "Checks FruitCap before storing.",
     Default = false,
     Callback = function(v) State.AutoStore = v end
 })
 Fruits:AddToggle("AutoBringFruits", {
     Title = "Auto Bring Fruits",
-    Description = "Collects dropped fruit tools and models.",
     Default = false,
     Callback = function(v) State.BringFruit = v; State.Fruits = v end
 })
 Fruits:AddToggle("AutoPirateRaid", {
     Title = "Auto Pirate Raid",
-    Description = "Enables automatic chip selection, raid summoning and combat.",
     Default = false,
     Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
 })
 Fruits:AddToggle("FruitsESP", {
     Title = "Fruits ESP",
-    Description = "Highlights fruit drops in the world.",
     Default = false,
     Callback = function(v) State.FruitESP = v end
 })
 
-Fruits:AddButton("FindFruit", {
-    Title = "Locate Dropped Fruit",
-    ButtonTitle = "Find",
-    Callback = function()
-        local fruit, part = FindWorldFruit()
-        if fruit and part then
-            MoveTo(part.Position + Vector3.new(0, 2, 0))
-            SnowLib:NotifySuccess("Fruits", "Fruta localizada: " .. fruit.Name)
-        else
-            SnowLib:NotifyError("Fruits", "Nenhuma fruta encontrada no mapa.")
-        end
-    end
-})
-
-local Raid = Window:AddTab({Title = "Pirate Raid", Icon = "ship"})
-Raid:AddSection("Raid Assistant")
-Raid:AddToggle("AutoRaid", {
-    Title = "Auto Fight Raid Enemies",
-    Description = "Attacks living NPCs inside Workspace.Enemies. Does not start a raid.",
-    Default = false,
-    Callback = function(value)
-        State.Raid = value
-        if value then
-            task.spawn(function()
-                while State.Raid do
-                    local enemy = FindRaidEnemy()
-                    if enemy then
-                        Attack(enemy)
-                    end
-                    task.wait(0.25)
-                end
-            end)
-        end
-    end
-})
-
-Raid:AddSection("Raids")
-Raid:AddDropdown("SelectChip", {
+Fruits:AddDivider()
+Fruits:AddSection("Raids")
+Fruits:AddDropdown("SelectChip", {
     Title = "Select Chip",
-    Description = "Choose the raid fruit chip.",
     Values = {"Flame","Ice","Quake","Light","Dark","Spider","Magma","Buddha","Sand","Phoenix","Dough"},
     Default = "Flame",
     Callback = function(v) State.SelectedChip = v end
 })
-Raid:AddButton("BuySelectedChip", {
+Fruits:AddButton("BuySelectedChip", {
     Title = "Buy Selected Chip",
     ButtonTitle = "Buy",
     Callback = function() BuyRaidChip() end
 })
-Raid:AddToggle("AutoBuySelectedChip", {
+Fruits:AddToggle("AutoBuySelectedChip", {
     Title = "Auto Buy Selected Chip",
     Default = false,
     Callback = function(v) State.AutoBuyChip = v end
 })
-Raid:AddToggle("AutoRaidFull", {
+Fruits:AddToggle("AutoRaidFull", {
     Title = "Auto Raid",
-    Description = "Selects chip, attempts to summon and fights active raid enemies.",
     Default = false,
     Callback = function(v) State.AutoRaidFull = v; State.Raid = v end
 })
-Raid:AddToggle("RaidAura45", {
+Fruits:AddToggle("RaidAura45", {
     Title = "Kill Aura 4-5 Island",
-    Description = "Attacks enemies around islands 4 and 5 while a raid is active.",
     Default = false,
     Callback = function(v) State.RaidAura = v end
 })
-
-Raid:AddButton("FindRaidEnemy", {
-    Title = "Find Nearest Raid Enemy",
-    ButtonTitle = "Locate",
-    Callback = function()
-        local enemy = FindRaidEnemy()
-        if enemy then
-            local targetRoot = enemy:FindFirstChild("HumanoidRootPart") or enemy:FindFirstChild("Torso")
-            if targetRoot then
-                MoveTo(targetRoot.Position + Vector3.new(0, 12, 0))
-                SnowLib:NotifySuccess("Pirate Raid", "Inimigo localizado: " .. enemy.Name)
-            end
-        else
-            SnowLib:NotifyError("Pirate Raid", "Nenhum inimigo ativo encontrado.")
-        end
-    end
-})
-Raid:AddParagraph({
-    Title = "Raid start",
-    Content = "O início da raid depende do NPC, ilha e requisitos do jogo. Esta versão não chama remotes desconhecidos para iniciar a raid."
-})
-
-local Storage = Window:AddTab({Title = "Fruit Storage", Icon = "package"})
-Storage:AddSection("Store Fruit")
-Storage:AddInput("FruitToStore", {
-    Title = "Fruit Name",
-    Description = "Nome exato da fruta que está no Backpack ou equipada.",
-    Default = "Kitsune",
-    Placeholder = "Ex: Dragon",
-    Callback = function(value)
-        State.FruitName = tostring(value or "")
-    end
-})
-
-Storage:AddToggle("AutoUnstorageFruits", {
+Fruits:AddToggle("AutoUnstorageFruits", {
     Title = "Auto Unstorage Fruits",
-    Description = "Only known fruit items valued at or below 1M; fruit skins are excluded by strict item-name/type filtering.",
+    Description = "Only known fruits worth 1M or less; excludes fruit skins.",
     Default = false,
     Callback = function(v) State.AutoUnstore = v end
 })
-Storage:AddToggle("AutoUseLeftoverFruits", {
+Fruits:AddToggle("AutoUseLeftoverFruits", {
     Title = "Auto Use Leftover Fruits",
-    Description = "Starts a raid only when a fruit item is available and a raid is not already active.",
+    Description = "Attempts to use fruits that cannot be stored to start raids.",
     Default = false,
     Callback = function(v) State.AutoLeftover = v end
 })
 
-Storage:AddButton("StoreFruit", {
-    Title = "Store Selected Fruit",
-    ButtonTitle = "Store",
-    Callback = function()
-        local name = State.FruitName
-        if name == "" then
-            SnowLib:NotifyError("Fruit Storage", "Digite o nome da fruta.")
-            return
-        end
-
-        local backpack = Player:FindFirstChildOfClass("Backpack")
-        local character = Character()
-        local tool = (backpack and backpack:FindFirstChild(name)) or (character and character:FindFirstChild(name))
-        if not tool then
-            SnowLib:NotifyError("Fruit Storage", "Fruta não encontrada: " .. name)
-            return
-        end
-
-        local remote = FindCommF()
-        if not remote then
-            SnowLib:NotifyError("Fruit Storage", "Remote CommF_ não encontrado.")
-            return
-        end
-
-        local ok, result = pcall(function()
-            return remote:InvokeServer("StoreFruit", name, tool)
-        end)
-        if ok then
-            SnowLib:NotifySuccess("Fruit Storage", "Solicitação enviada para armazenar " .. name .. ".")
-        else
-            SnowLib:NotifyError("Fruit Storage", "Falha ao armazenar: " .. tostring(result))
-        end
-    end
-})
-
-local Settings = Window:AddTab({Title = "Settings", Icon = "settings"})
-Settings:AddSection("Automation")
-
-Settings:AddSection("Weapon & Farm")
-Settings:AddSlider("FarmAttackHeight", {
+local Configs = Window:AddTab({Title = "Configs", Icon = "settings"})
+Configs:AddSection("Farm Settings")
+Configs:AddSlider("FarmAttackHeight", {
     Title = "Farm Height",
-    Description = "Height above the target while attacking.",
     Min = 5, Max = 40, Default = 12, Rounding = 0,
     Callback = function(v) State.AttackDistance = v end
 })
-Settings:AddSlider("ActionDelay", {
+Configs:AddSlider("ActionDelay", {
     Title = "Action Delay",
-    Description = "Delay between automation cycles.",
     Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
     Callback = function(v) State.ActionDelay = v end
 })
-Settings:AddButton("RefreshWeaponList", {
-    Title = "Refresh Weapon List",
-    ButtonTitle = "Refresh",
-    Callback = function()
-        local list = GetTools()
-        SnowLib:NotifySuccess("Weapon", "Found "..tostring(#list).." tools. Reopen the hub to refresh dropdown options.")
-    end
-})
-Settings:AddParagraph({
-    Title = "Weapon selection rule",
-    Content = "Auto Weapon compares the Melee stat with the highest owned Sword mastery. If their difference is 250 or less, it equips the Sword. The manual dropdown is ignored while Auto Weapon is enabled."
-})
-
-Settings:AddButton("StopAll", {
+Configs:AddDivider()
+Configs:AddSection("Hub Controls")
+Configs:AddButton("StopAll", {
     Title = "Stop All Automation",
-    Description = "Stops Katakuri, fruit collection and raid combat.",
     ButtonTitle = "Stop",
     Callback = function()
         State.Katakuri = false
@@ -1066,19 +918,18 @@ Settings:AddButton("StopAll", {
         State.AutoRandomFruit = false
         State.AutoStore = false
         State.BringFruit = false
-        State.Fruits = false
         State.FruitESP = false
         State.AutoBuyChip = false
         State.AutoRaidFull = false
         State.RaidAura = false
         State.AutoUnstore = false
         State.AutoLeftover = false
-        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
+        StopFlight()
+        SnowLib:NotifySuccess("Desgraca Hub", "All automations stopped.")
     end
 })
-Settings:AddButton("UnloadHub", {
+Configs:AddButton("UnloadHub", {
     Title = "Unload Hub",
-    Description = "Closes SnowLib and removes its interface.",
     ButtonTitle = "Unload",
     Callback = function()
         State.Katakuri = false
@@ -1093,14 +944,13 @@ Settings:AddButton("UnloadHub", {
         State.AutoRandomFruit = false
         State.AutoStore = false
         State.BringFruit = false
-        State.Fruits = false
         State.FruitESP = false
         State.AutoBuyChip = false
         State.AutoRaidFull = false
         State.RaidAura = false
         State.AutoUnstore = false
         State.AutoLeftover = false
-        State.FruitESP = false
+        StopFlight()
         SnowLib:Unload()
     end
 })
