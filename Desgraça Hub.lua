@@ -71,6 +71,13 @@ end
 
 local function Attack(model)
     if not Alive(model) then return false end
+    local trackedHumanoid = Humanoid(model)
+    if trackedHumanoid and not State.TrackedEnemies[trackedHumanoid] then
+        State.TrackedEnemies[trackedHumanoid] = true
+        trackedHumanoid.Died:Connect(function()
+            State.NPCKillCount += 1
+        end)
+    end
     local root = Root()
     local targetRoot = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
     if not root or not targetRoot then return false end
@@ -271,10 +278,117 @@ State.LastRandom = 0
 State.LastStore = 0
 State.LastChip = 0
 State.ActionDelay = 0.35
+State.LeftoverFruits = {}
+State.LastStoredFruit = "None"
+State.CurrentTask = "Idle"
+State.FruitStoredCount = 0
+State.FruitPickupCount = 0
+State.NPCKillCount = 0
+State.FruitLog = {}
+State.TrackedEnemies = {}
+State.LastFruitSnapshot = {}
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local CommF = Remotes:WaitForChild("CommF_")
+local ItemReplicationService, ItemConfig, ItemIdModule
+local FruitCacheReady = false
+local function LoadFruitCacheModules()
+    if FruitCacheReady then return true end
+    local ok = pcall(function()
+        ItemReplicationService = require(ReplicatedStorage:WaitForChild("ItemReplicationService"))
+        ItemConfig = require(ReplicatedStorage:WaitForChild("ItemConfig"))
+        ItemIdModule = require(ReplicatedStorage:WaitForChild("Economy"):WaitForChild("ItemId"))
+    end)
+    FruitCacheReady = ok and ItemReplicationService ~= nil and ItemConfig ~= nil
+    return FruitCacheReady
+end
+
+local function UnwrapItemResult(result)
+    if type(result) == "table" and type(result.unwrap) == "function" then
+        local ok, value = pcall(function() return result:unwrap() end)
+        if ok then return value end
+    end
+    return result
+end
+
+local function NormalizeFruitDisplayName(name)
+    name = tostring(name or "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then return nil end
+    if not name:lower():find(" fruit", 1, true) then name = name .. " Fruit" end
+    if KnownFruitSet[name] then return name end
+    local lower = name:lower()
+    for fruitName in pairs(KnownFruitSet) do
+        if fruitName:lower() == lower then return fruitName end
+    end
+    return nil
+end
+
+local function GetFruitCapSnapshot()
+    local counts, totalTypes, atLimit, belowLimit, aboveLimit = {}, 0, 0, 0, 0
+    local cap = 0
+    local data = Player:FindFirstChild("Data")
+    local capValue = data and data:FindFirstChild("FruitCap")
+    if capValue then cap = tonumber(capValue.Value) or 0 end
+    if not LoadFruitCacheModules() then
+        return counts, cap, totalTypes, atLimit, belowLimit, aboveLimit, false
+    end
+
+    local cache
+    pcall(function()
+        cache = ItemReplicationService._UserCache[Player.UserId]
+    end)
+    if not cache then
+        return counts, cap, totalTypes, atLimit, belowLimit, aboveLimit, false
+    end
+
+    local ok, entries = pcall(function()
+        return cache:GetItems("Quantity")
+    end)
+    if not ok or type(entries) ~= "table" then
+        return counts, cap, totalTypes, atLimit, belowLimit, aboveLimit, false
+    end
+
+    for _, entry in pairs(entries) do
+        if type(entry) == "table" and entry.ItemId then
+            local matchOk, result = pcall(function()
+                return ItemConfig.match(entry.ItemId)
+            end)
+            if matchOk then
+                local item = UnwrapItemResult(result)
+                if type(item) == "table" and item.Index and item.Index.IdType == "PhysicalMoveset" then
+                    local display = item.Display and item.Display.Name or item.Index.StorageKey
+                    local fruitName = NormalizeFruitDisplayName(display) or NormalizeFruitDisplayName(item.Index.StorageKey)
+                    if fruitName then
+                        local quantity = tonumber(entry.Value) or 0
+                        counts[fruitName] = (counts[fruitName] or 0) + quantity
+                    end
+                end
+            end
+        end
+    end
+
+    for _, quantity in pairs(counts) do
+        totalTypes += 1
+        if quantity == cap then
+            atLimit += 1
+        elseif quantity > cap then
+            aboveLimit += 1
+        else
+            belowLimit += 1
+        end
+    end
+    return counts, cap, totalTypes, atLimit, belowLimit, aboveLimit, true
+end
+
+local function GetStoredFruitCount(fruitToolName)
+    local fruitName = NormalizeFruitDisplayName(fruitToolName)
+    if not fruitName then return 0 end
+    local counts = GetFruitCapSnapshot()
+    return counts[fruitName] or 0
+end
+
 local RarityValues = {
     ["Rocket Fruit"] = 5000, ["Spin Fruit"] = 7500, ["Blade Fruit"] = 30000,
     ["Spring Fruit"] = 60000, ["Bomb Fruit"] = 80000, ["Smoke Fruit"] = 100000,
@@ -451,10 +565,53 @@ local function GetFruitTools()
 end
 local function StoreFruitTool(tool)
     if not IsFruitTool(tool) then return false end
+    local cap = tonumber(Player.Data and Player.Data:FindFirstChild("FruitCap") and Player.Data.FruitCap.Value) or 0
+    local stored = GetStoredFruitCount(tool.Name)
+    if cap > 0 and stored >= cap then
+        State.LeftoverFruits[tool.Name] = true
+        return false, "CAP_REACHED"
+    end
     local base = tool.Name:gsub(" Fruit$", "")
-    local ok = Invoke("StoreFruit", base .. "-" .. base, tool)
-    return ok
+    local ok, result = Invoke("StoreFruit", base .. "-" .. base, tool)
+    if not ok or result == false then
+        State.LeftoverFruits[tool.Name] = true
+        return false, "STORE_FAILED"
+    end
+    State.LastStoredFruit = tool.Name
+    State.FruitStoredCount += 1
+    return true
 end
+local function GetBackpackFruitCounts()
+    local counts = {}
+    for _, tool in ipairs(GetFruitTools()) do
+        counts[tool.Name] = (counts[tool.Name] or 0) + 1
+    end
+    return counts
+end
+
+local function RefreshFruitEvents()
+    local storedCounts, cap, _, _, _, _, ready = GetFruitCapSnapshot()
+    local current = {}
+    for name, quantity in pairs(storedCounts) do current[name] = quantity end
+    for name, quantity in pairs(GetBackpackFruitCounts()) do
+        local previous = State.LastFruitSnapshot[name] or 0
+        if quantity > previous then
+            State.FruitPickupCount += quantity - previous
+            table.insert(State.FruitLog, 1, name .. " x" .. tostring(quantity - previous) .. " (Backpack)")
+        end
+        current[name] = (current[name] or 0) + quantity
+    end
+    for name, quantity in pairs(storedCounts) do
+        local previous = State.LastFruitSnapshot[name] or 0
+        if quantity > previous then
+            table.insert(State.FruitLog, 1, name .. " +" .. tostring(quantity - previous) .. " (Stored)")
+        end
+    end
+    while #State.FruitLog > 8 do table.remove(State.FruitLog) end
+    State.LastFruitSnapshot = current
+    return storedCounts, cap, ready
+end
+
 local function FruitESP()
     local found = {}
     for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -517,6 +674,24 @@ local function RaidCombat()
         if (root.Position-targetPos).Magnitude > 80 then MoveTo(targetPos) end
     end
 end
+
+local Status = Window:AddTab({Title = "Status", Icon = "activity"})
+Status:AddSection("Live Overview")
+local StatusTaskLabel = Status:AddLabel("Current task: Idle")
+local StatusFruitCapLabel = Status:AddLabel("Fruit cap: Loading...")
+local StatusFruitCountLabel = Status:AddLabel("Stored fruit types: 0 | At limit: 0 | Below: 0")
+local StatusFarmLabel = Status:AddLabel("NPCs farmed: 0 | Fruits received: 0 | Fruits stored: 0")
+local StatusNowLabel = Status:AddLabel("Farming now: Idle")
+Status:AddDivider()
+Status:AddSection("Fruit Inventory")
+local StatusInventoryLabel = Status:AddLabel("Waiting for ItemReplicationService...")
+Status:AddDivider()
+Status:AddSection("Recent Fruit Activity")
+local StatusLogLabel = Status:AddLabel("No fruit activity yet.")
+Status:AddParagraph({
+    Title = "Inventory tracking",
+    Content = "Reads FruitCap and ItemReplicationService Quantity entries. The tracker is read-only; it does not edit your inventory."
+})
 
 local Main = Window:AddTab({Title = "Home", Icon = "house"})
 Main:AddSection("Desgraca Hub")
@@ -908,7 +1083,10 @@ task.spawn(function()
         pcall(function()
             if State.AutoWeapon then ApplyWeaponChoice()
             elseif State.ManualWeapon ~= "" then EquipNamed(State.ManualWeapon) end
-            if State.AutoQuest then CakeQuest() end
+            if State.AutoQuest then
+                State.CurrentTask = "Getting Cake Island quest"
+                CakeQuest()
+            end
             if State.AutoSpawnCake and os.clock() - State.LastAction > 2 then
                 State.LastAction = os.clock()
                 Invoke("CakePrinceSpawner", true)
@@ -955,8 +1133,13 @@ task.spawn(function()
             end
             if State.AutoStore and os.clock() - State.LastStore >= 2 then
                 State.LastStore = os.clock()
+                State.CurrentTask = "Storing fruits"
                 for _, tool in ipairs(GetFruitTools()) do
-                    if StoreFruitTool(tool) then break end
+                    local stored, reason = StoreFruitTool(tool)
+                    if stored then break end
+                    if reason == "CAP_REACHED" then
+                        State.CurrentTask = "Fruit cap reached: " .. tool.Name
+                    end
                 end
             end
             if State.AutoUnstore then
@@ -976,25 +1159,47 @@ task.spawn(function()
                     end
                 end
             end
-            if State.AutoLeftover and #GetFruitTools() > 0 then
-                if os.clock() - State.LastChip >= 5 then
-                    State.LastChip = os.clock()
-                    BuyRaidChip()
-                end
-                local leftoverChip = (Player.Backpack and Player.Backpack:FindFirstChild("Special Microchip"))
-                    or (Character() and Character():FindFirstChild("Special Microchip"))
-                if leftoverChip then
-                    local map = Workspace:FindFirstChild("Map")
-                    local boat = map and map:FindFirstChild("Boat Castle")
-                    local summon = boat and boat:FindFirstChild("RaidSummon2")
-                    local button = summon and summon:FindFirstChild("Button")
-                    local mainButton = button and button:FindFirstChild("Main")
-                    local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
-                    if detector and typeof(fireclickdetector) == "function" and not ActiveRaidIsland() then
-                        pcall(fireclickdetector, detector)
+            if State.AutoLeftover then
+                local leftoverTool
+                for _, tool in ipairs(GetFruitTools()) do
+                    local cap = tonumber(Player.Data and Player.Data:FindFirstChild("FruitCap") and Player.Data.FruitCap.Value) or 0
+                    local stored = GetStoredFruitCount(tool.Name)
+                    if State.LeftoverFruits[tool.Name] or (cap > 0 and stored >= cap) then
+                        leftoverTool = tool
+                        State.LeftoverFruits[tool.Name] = true
+                        break
                     end
                 end
-                if ActiveRaidIsland() then RaidCombat() end
+
+                if ActiveRaidIsland() then
+                    State.CurrentTask = "Fighting raid enemies"
+                    RaidCombat()
+                elseif leftoverTool then
+                    State.CurrentTask = "Using leftover fruit: " .. leftoverTool.Name
+                    if os.clock() - State.LastChip >= 6 then
+                        State.LastChip = os.clock()
+                        local base = leftoverTool.Name:gsub(" Fruit$", "")
+                        Invoke("RaidsNpc", "Select", base)
+                        task.wait(0.35)
+                        local map = Workspace:FindFirstChild("Map")
+                        local boat = map and map:FindFirstChild("Boat Castle")
+                        local summon = boat and boat:FindFirstChild("RaidSummon2")
+                        local button = summon and summon:FindFirstChild("Button")
+                        local mainButton = button and button:FindFirstChild("Main")
+                        local detector = mainButton and mainButton:FindFirstChildOfClass("ClickDetector")
+                        if detector and typeof(fireclickdetector) == "function" then
+                            pcall(fireclickdetector, detector)
+                        end
+                        task.wait(0.8)
+                        local backpack = Player:FindFirstChildOfClass("Backpack")
+                        local stillOwned = (backpack and backpack:FindFirstChild(leftoverTool.Name))
+                            or (Character() and Character():FindFirstChild(leftoverTool.Name))
+                        if not stillOwned then
+                            State.LeftoverFruits[leftoverTool.Name] = nil
+                            State.CurrentTask = "Leftover fruit consumed: " .. leftoverTool.Name
+                        end
+                    end
+                end
             end
             if State.AutoBuyChip and not ActiveRaidIsland() and os.clock() - State.LastChip >= 5 then
                 State.LastChip = os.clock()
@@ -1025,6 +1230,35 @@ task.spawn(function()
                     end
                 end
             end
+            if State.DoughFarm then State.CurrentTask = "Dough King preparation" end
+            if State.Katakuri then State.CurrentTask = "Farming Cake Island NPCs" end
+            if State.Fruits then State.CurrentTask = "Collecting dropped fruits" end
+            if State.AutoRandomFruit then State.CurrentTask = "Rolling random fruit" end
+            if State.AutoRaidFull then State.CurrentTask = "Running raid" end
+            if State.AutoUnstore then State.CurrentTask = "Checking stored fruits" end
+
+            local storedCounts, fruitCap, cacheReady = RefreshFruitEvents()
+            local typeCount, atLimit, belowLimit, aboveLimit = 0, 0, 0, 0
+            local inventoryLines = {}
+            for fruitName, quantity in pairs(storedCounts) do
+                typeCount += 1
+                local limitText = fruitCap > 0 and (tostring(quantity) .. "/" .. tostring(fruitCap)) or tostring(quantity)
+                table.insert(inventoryLines, fruitName .. ": " .. limitText)
+                if quantity == fruitCap then atLimit += 1 elseif quantity > fruitCap then aboveLimit += 1 else belowLimit += 1 end
+            end
+            table.sort(inventoryLines)
+            local backpackCounts = GetBackpackFruitCounts()
+            for fruitName, quantity in pairs(backpackCounts) do
+                table.insert(inventoryLines, fruitName .. " (Backpack): " .. tostring(quantity))
+            end
+            if #inventoryLines == 0 then table.insert(inventoryLines, cacheReady and "No physical fruits stored yet." or "Fruit cache is still loading or unavailable.") end
+            StatusTaskLabel.Text = "Current task: " .. tostring(State.CurrentTask or "Idle")
+            StatusFruitCapLabel.Text = "FruitCap per type: " .. tostring(fruitCap)
+            StatusFruitCountLabel.Text = "Stored fruit types: " .. tostring(typeCount) .. " | At limit: " .. tostring(atLimit) .. " | Below: " .. tostring(belowLimit) .. " | Above: " .. tostring(aboveLimit)
+            StatusFarmLabel.Text = "NPCs farmed: " .. tostring(State.NPCKillCount) .. " | Fruits received: " .. tostring(State.FruitPickupCount) .. " | Fruits stored: " .. tostring(State.FruitStoredCount)
+            StatusNowLabel.Text = "Farming now: " .. tostring(State.CurrentTask or "Idle")
+            StatusInventoryLabel.Text = table.concat(inventoryLines, " | ")
+            StatusLogLabel.Text = #State.FruitLog > 0 and table.concat(State.FruitLog, " | ") or "No fruit activity yet."
             FruitESP()
         end)
     end
