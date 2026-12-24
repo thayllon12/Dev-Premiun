@@ -74,7 +74,7 @@ StartedAt = os.clock()
 
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
-        or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit or State.AutoFarmCandy
+        or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
 end
 
 local function ReleaseFlight()
@@ -1459,28 +1459,23 @@ Configs:AddButton("UnloadHub", {
 local XMasLastGacha = 0
 local XMasGachaCooldown = 8
 local XMasCurrentBox = nil
-local XMasLastHits = nil
 
-local function GiftBoxPart(box)
+local function GiftBoxRibbon(box)
     if not box then return nil end
-    if box:IsA("BasePart") then return box end
-    if box:IsA("Model") then
-        return box.PrimaryPart or box:FindFirstChildWhichIsA("BasePart", true)
-    end
-    return box:FindFirstChildWhichIsA("BasePart", true)
+    local gift = box:FindFirstChild("GiftBox")
+    return gift and gift:FindFirstChild("RibbonBody")
 end
 
 local function FindChristmasBox()
     local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
-    if not folder then return nil end
     local root = Root()
-    if not root then return nil end
+    if not folder or not root then return nil end
     local nearest, nearestDistance
     for _, box in ipairs(folder:GetChildren()) do
         local hits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
-        local part = GiftBoxPart(box)
-        if part and hits < 3 then
-            local distance = (part.Position - root.Position).Magnitude
+        local ribbon = GiftBoxRibbon(box)
+        if ribbon and ribbon:IsA("BasePart") and hits < 3 then
+            local distance = (ribbon.Position - root.Position).Magnitude
             if not nearestDistance or distance < nearestDistance then
                 nearest, nearestDistance = box, distance
             end
@@ -1490,53 +1485,51 @@ local function FindChristmasBox()
 end
 
 task.spawn(function()
+    local lastHit = 0
     while Running do
         task.wait(0.12)
         if State.AutoFarmCandy then
             pcall(function()
                 local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
-                if not folder then
-                    State.CurrentTask = "Aguardando ChristmasGiftBoxes"
+                local root = Root()
+                local humanoid = Humanoid(Character())
+                if not folder or not root or not humanoid then
+                    State.CurrentTask = "Aguardando presentes"
                     return
                 end
+
                 local box = XMasCurrentBox
                 local hits = box and tonumber(box:GetAttribute("GiftBoxHits")) or 0
-                if not box or not box.Parent or hits >= 3 then
+                if not box or not box.Parent or hits >= 3 or not GiftBoxRibbon(box) then
                     XMasCurrentBox = FindChristmasBox()
-                    XMasLastHits = nil
                     box = XMasCurrentBox
                 end
-                local part = GiftBoxPart(box)
-                local root = Root()
-                if not part or not root then
+
+                local ribbon = GiftBoxRibbon(box)
+                if not box or not ribbon or not ribbon:IsA("BasePart") then
                     State.CurrentTask = "Procurando presente"
                     return
                 end
+
+                State.CurrentTarget = box.Name
                 State.CurrentTask = "Farm Candy: " .. box.Name
-                local attackPosition = part.Position + Vector3.new(0, 0, 5)
-                if (root.Position - attackPosition).Magnitude > 9 then
-                    MoveTo(attackPosition)
-                end
-                root = Root()
-                if root and (part.Position - root.Position).Magnitude <= 18 then
-                    root.CFrame = CFrame.lookAt(root.Position, part.Position)
-                    local tool = EquipWeapon()
-                    if tool then
-                        pcall(function() tool:Activate() end)
+
+                -- Caminha normalmente; o evento XMas não ativa o sistema de voo.
+                local distance = (root.Position - ribbon.Position).Magnitude
+                if distance > 12 then
+                    humanoid:MoveTo(ribbon.Position + Vector3.new(0, 0, 4))
+                elseif os.clock() - lastHit >= 0.22 then
+                    local net = ReplicatedStorage:FindFirstChild("Modules")
+                    net = net and net:FindFirstChild("Net")
+                    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+                    if registerHit then
+                        registerHit:FireServer(ribbon)
+                        lastHit = os.clock()
                     end
-                    local virtual = game:GetService("VirtualUser")
-                    pcall(function()
-                        virtual:CaptureController()
-                        virtual:ClickButton1(Vector2.new(851, 158))
-                    end)
-                end
-                if tonumber(box:GetAttribute("GiftBoxHits")) ~= XMasLastHits then
-                    XMasLastHits = tonumber(box:GetAttribute("GiftBoxHits")) or 0
                 end
             end)
         else
             XMasCurrentBox = nil
-            XMasLastHits = nil
         end
     end
 end)
