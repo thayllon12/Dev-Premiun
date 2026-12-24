@@ -424,10 +424,19 @@ local function FindElite()
     end
     return nil
 end
+local KnownFruitNames = {
+    "Rocket Fruit","Spin Fruit","Blade Fruit","Spring Fruit","Bomb Fruit","Smoke Fruit","Spike Fruit",
+    "Flame Fruit","Eagle Fruit","Ice Fruit","Sand Fruit","Diamond Fruit","Dark Fruit","Light Fruit",
+    "Rubber Fruit","Barrier Fruit","Ghost Fruit","Magma Fruit","Quake Fruit","Buddha Fruit","Love Fruit",
+    "Spider Fruit","Sound Fruit","Phoenix Fruit","Portal Fruit","Rumble Fruit","Pain Fruit","Blizzard Fruit",
+    "Gravity Fruit","Mammoth Fruit","T-Rex Fruit","Dough Fruit","Shadow Fruit","Venom Fruit","Control Fruit",
+    "Spirit Fruit","Leopard Fruit","Yeti Fruit","Kitsune Fruit","Dragon Fruit","Tiger Fruit","Creation Fruit"
+}
+local KnownFruitSet = {}
+for _, fruitName in ipairs(KnownFruitNames) do KnownFruitSet[fruitName] = true end
 local function IsFruitTool(tool)
     if not tool or not tool:IsA("Tool") then return false end
-    local n = tool.Name
-    return n:match("^[%w%s%-]+ Fruit$") ~= nil and RarityValues[n] ~= nil
+    return KnownFruitSet[tool.Name] == true
 end
 local function GetFruitTools()
     local found = {}
@@ -443,7 +452,7 @@ end
 local function StoreFruitTool(tool)
     if not IsFruitTool(tool) then return false end
     local base = tool.Name:gsub(" Fruit$", "")
-    local ok = Invoke("StoreFruit", base, tool)
+    local ok = Invoke("StoreFruit", base .. "-" .. base, tool)
     return ok
 end
 local function FruitESP()
