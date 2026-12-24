@@ -2556,8 +2556,8 @@ end
 
 function Window:_buildPage(name)
 	local page = new("Frame", {
-		Position = UDim2.fromOffset(101, 34),
-		Size = UDim2.new(1, -101, 1, -34),
+		Position = UDim2.fromOffset(171, 34),
+		Size = UDim2.new(1, -171, 1, -34),
 		BackgroundTransparency = 1,
 		Visible = false,
 		Parent = self._window,
@@ -2616,8 +2616,8 @@ function Window:AddTab(config)
 	local name = config.Title or ("Tab" .. index)
 
 	local button = new("TextButton", {
-		Position = UDim2.fromOffset(6, 44 + (index - 1) * 40),
-		Size = UDim2.fromOffset(88, 36),
+		Position = UDim2.fromOffset(7, 112 + (index - 1) * 40),
+		Size = UDim2.fromOffset(156, 36),
 		BackgroundColor3 = GOLD,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
@@ -2638,7 +2638,7 @@ function Window:AddTab(config)
 	local iconLabel = new("ImageLabel", {
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(18, 18),
+		Position = UDim2.fromOffset(20, 18),
 		Size = UDim2.fromOffset(16, 16),
 		Image = icon(config.Icon or "sun"),
 		ImageColor3 = MUTED,
@@ -2647,8 +2647,8 @@ function Window:AddTab(config)
 
 	local label = new("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(32, 0),
-		Size = UDim2.fromOffset(54, 36),
+		Position = UDim2.fromOffset(42, 0),
+		Size = UDim2.fromOffset(106, 36),
 		Font = Enum.Font.GothamMedium,
 		TextSize = 12,
 		TextColor3 = MUTED,
@@ -2688,12 +2688,12 @@ function Window:SelectTab(index)
 	if self._configTab then self._configTab._page.Visible = false end
 end
 
--- Abre configurações: esconde todas as abas principais
+-- Abre configurações sem remover a navegação lateral.
 function Window:OpenConfig()
 	self:_closePopupNow()
 	self._configOpen = true
 	for _, nb in ipairs(self._navButtons) do
-		nb.button.Visible = false
+		nb.button.Visible = true
 		nb.accent.Visible = false
 	end
 	for _, p in ipairs(self._pages) do p.Visible = false end
@@ -2999,11 +2999,79 @@ function SnowLib:CreateWindow(config)
 	windowButton("x", -28, function() self:Destroy() end)
 
 	new("Frame", {
-		Position = UDim2.fromOffset(100, 34),
+		Position = UDim2.fromOffset(170, 34),
 		Size = UDim2.new(0, 1, 1, -34),
 		BackgroundColor3 = BORDER,
 		Parent = window,
 	})
+
+	-- ========== PERFIL DO JOGADOR NA SIDEBAR ==========
+	local profileCard = new("Frame", {
+		Name = "LocalPlayerProfile",
+		Position = UDim2.fromOffset(8, 43),
+		Size = UDim2.fromOffset(154, 59),
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.72,
+		BorderSizePixel = 0,
+		Parent = window,
+	})
+	addCorner(profileCard, 9)
+	addStroke(profileCard, BORDER, 1, 0.58)
+
+	local avatar = new("ImageLabel", {
+		Name = "PlayerAvatar",
+		Position = UDim2.fromOffset(7, 7),
+		Size = UDim2.fromOffset(44, 44),
+		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.15,
+		Image = "",
+		ScaleType = Enum.ScaleType.Crop,
+		Parent = profileCard,
+	})
+	addCorner(avatar, 22)
+	addStroke(avatar, GOLD, 1.4, 0.22)
+
+	local displayName = new("TextLabel", {
+		Name = "PlayerDisplayName",
+		Position = UDim2.fromOffset(58, 10),
+		Size = UDim2.new(1, -65, 0, 19),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = CREAM,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = player and player.DisplayName or "Player",
+		Parent = profileCard,
+	})
+	local accountName = new("TextLabel", {
+		Name = "PlayerUsername",
+		Position = UDim2.fromOffset(58, 29),
+		Size = UDim2.new(1, -65, 0, 16),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.Gotham,
+		TextSize = 10,
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = player and ("@" .. player.Name) or "@player",
+		Parent = profileCard,
+	})
+
+	if player then
+		task.spawn(function()
+			local okThumb, thumbnail = pcall(function()
+				return Players:GetUserThumbnailAsync(
+					player.UserId,
+					Enum.ThumbnailType.HeadShot,
+					Enum.ThumbnailSize.Size100x100
+				)
+			end)
+			if okThumb and avatar.Parent then
+				avatar.Image = thumbnail
+			end
+		end)
+	end
 
 	if config.ShowToggle ~= false then
 		local toggleButton = new("TextButton", {
