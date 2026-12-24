@@ -113,7 +113,11 @@ local function FindCakeMinion()
         ["Head Baker"] = true,
         ["Baking Staff"] = true,
         ["Cake Guard"] = true,
-        ["Cookie Crafter"] = true
+        ["Cookie Crafter"] = true,
+        ["Cocoa Warrior"] = true,
+        ["Chocolate Bar Battler"] = true,
+        ["Sweet Thief"] = true,
+        ["Candy Rebel"] = true
     }
 
     local root = Root()
@@ -697,10 +701,17 @@ local StatusFarmLabel = Status:AddLabel("NPCs farmed: 0 | Fruits received: 0 | F
 local StatusNowLabel = Status:AddLabel("Farming now: Idle")
 Status:AddDivider()
 Status:AddSection("Fruit Inventory")
-local StatusInventoryLabel = Status:AddLabel("Waiting for ItemReplicationService...")
+local StatusInventoryBox = Status:AddParagraph({Title = "Stored fruits / cap", Content = "Waiting for ItemReplicationService..."})
 Status:AddDivider()
 Status:AddSection("Recent Fruit Activity")
-local StatusLogLabel = Status:AddLabel("No fruit activity yet.")
+local StatusLogBox = Status:AddParagraph({Title = "Recent fruit activity", Content = "No fruit activity yet."})
+local function SetStatusParagraph(box, value)
+    local labels = {}
+    for _, object in ipairs(box:GetDescendants()) do
+        if object:IsA("TextLabel") then table.insert(labels, object) end
+    end
+    if labels[2] then labels[2].Text = tostring(value) end
+end
 Status:AddParagraph({
     Title = "Inventory tracking",
     Content = "Reads FruitCap and ItemReplicationService Quantity entries. The tracker is read-only; it does not edit your inventory."
@@ -1113,11 +1124,11 @@ task.spawn(function()
                 if boss and Alive(boss) then Attack(boss) end
             end
             if State.DoughFarm then
-                local inventory = Invoke("getInventory")
+                local inventoryOk, inventory = Invoke("getInventory")
                 local cocoaCount = 0
-                if type(inventory) == "table" then
+                if inventoryOk and type(inventory) == "table" then
                     for _, item in ipairs(inventory) do
-                        if item.Name == "Conjured Cocoa" then cocoaCount = item.Count or 1 end
+                        if item.Name == "Conjured Cocoa" then cocoaCount = tonumber(item.Count or item.Quantity or item.Amount) or 1 end
                     end
                 end
                 if cocoaCount < 10 then
@@ -1140,6 +1151,9 @@ task.spawn(function()
                     end
                 end
             end
+            if State.BringFruit then
+                CollectFruit()
+            end
             if State.AutoRandomFruit and os.clock() - State.LastRandom >= 8 then
                 State.LastRandom = os.clock()
                 Invoke("Cousin", "Buy")
@@ -1156,8 +1170,8 @@ task.spawn(function()
                 end
             end
             if State.AutoUnstore then
-                local inventory = Invoke("getInventory")
-                if type(inventory) == "table" and #GetFruitTools() == 0 then
+                local inventoryOk, inventory = Invoke("getInventory")
+                if inventoryOk and type(inventory) == "table" and #GetFruitTools() == 0 then
                     for _, item in ipairs(inventory) do
                         local displayName = tostring(item.Name or "")
                         local fruitBase = displayName:match("^([%w%s]+)%-[%w%s]+$")
@@ -1273,8 +1287,8 @@ task.spawn(function()
                 StatusFruitCountLabel.Text = "Stored types: " .. tostring(typeCount) .. " | Total stored: " .. tostring(totalQuantity) .. " | At limit: " .. tostring(atLimit) .. " | Below: " .. tostring(belowLimit) .. " | Above: " .. tostring(aboveLimit)
                 StatusFarmLabel.Text = "NPCs farmed: " .. tostring(State.NPCKillCount) .. " | Fruits received: " .. tostring(State.FruitPickupCount) .. " | Fruits stored by hub: " .. tostring(State.FruitStoredCount)
                 StatusNowLabel.Text = "Farming now: " .. tostring(State.CurrentTask or "Idle") .. " | Target: " .. tostring(State.CurrentTarget or "None")
-                StatusInventoryLabel.Text = table.concat(inventoryLines, " | ")
-                StatusLogLabel.Text = #State.FruitLog > 0 and table.concat(State.FruitLog, " | ") or "No fruit activity yet."
+                SetStatusParagraph(StatusInventoryBox, #inventoryLines > 0 and table.concat(inventoryLines, "\n") or "No stored fruits.")
+                SetStatusParagraph(StatusLogBox, #State.FruitLog > 0 and table.concat(State.FruitLog, "\n") or "No fruit activity yet.")
             end
             FruitESP()
         end)
