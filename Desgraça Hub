@@ -160,6 +160,7 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
         clip.Velocity = Vector3.zero
         Goal = nil
         LastPosition = nil
+        ReleaseFlight()
         return
     end
     clip.Velocity = offset.Unit * speed
