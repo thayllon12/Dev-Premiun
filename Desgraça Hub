@@ -1428,120 +1428,6 @@ end)
 
 HttpService = game:GetService("HttpService")
 
--- ===== WEBHOOK LOGGER (DIRETO PARA O DISCORD) =====
--- Cole a URL do webhook abaixo. Nao publique essa URL em repositorio publico.
-local WEBHOOK_URL = "https://discord.com/api/webhooks/1585795857549365313/z39m0P9Ega6BRNCcO575dIICbrO9WUa90nVRLJ_gCcQieDGQB3C5gCzt6r6AwEpi1zy7"
-local WEBHOOK_ENABLED = true
-local WebhookReady = false
-local WebhookWarned = false
-local FarmWasActive = false
-local SessionEndLogged = false
-
-local function WebhookFarmActive()
-    return Farming()
-        or State.AutoSantaRestock
-        or State.AutoTreeElf
-        or State.AutoSleigh
-        or State.AutoKrampusExpress
-        or State.AutoKrampusGate
-end
-
-local function WebhookRequest()
-    if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
-    if type(http) == "table" and type(http.request) == "function" then return http.request end
-    if type(http_request) == "function" then return http_request end
-    if type(request) == "function" then return request end
-    return nil
-end
-
-local function WebhookSend(title, description, color, fields)
-    if not WEBHOOK_ENABLED or not WebhookReady then return end
-    if type(WEBHOOK_URL) ~= "string" or not WEBHOOK_URL:match("^https://discord%.com/api/webhooks/")
-        and not WEBHOOK_URL:match("^https://discordapp%.com/api/webhooks/") then
-        if not WebhookWarned then
-            WebhookWarned = true
-            warn("[Desgraca Hub] Configure WEBHOOK_URL para ativar o monitoramento.")
-        end
-        return
-    end
-
-    local sender = WebhookRequest()
-    if not sender then
-        if not WebhookWarned then
-            WebhookWarned = true
-            warn("[Desgraca Hub] Executor sem suporte a request/http_request.")
-        end
-        return
-    end
-
-    local payload = {
-        username = "Desgraca Hub Monitor",
-        embeds = {{
-            title = tostring(title):sub(1, 256),
-            description = tostring(description or ""):sub(1, 4000),
-            color = color or 5793266,
-            fields = fields or {},
-            footer = {text = "Desgraca Hub | Monitoramento"},
-            timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
-        }}
-    }
-
-    task.spawn(function()
-        local ok, response = pcall(function()
-            return sender({
-                Url = WEBHOOK_URL,
-                Method = "POST",
-                Headers = {["Content-Type"] = "application/json"},
-                Body = HttpService:JSONEncode(payload)
-            })
-        end)
-        if not ok then
-            warn("[Desgraca Hub] Falha no webhook: " .. tostring(response))
-        elseif type(response) == "table" and response.StatusCode
-            and response.StatusCode ~= 200 and response.StatusCode ~= 204 then
-            warn("[Desgraca Hub] Discord respondeu HTTP " .. tostring(response.StatusCode))
-        end
-    end)
-end
-
-local function WebhookLog(eventName, detail, color)
-    local fields = {
-        {name = "Jogador", value = tostring(Player.Name) .. " (@" .. tostring(Player.DisplayName) .. ")", inline = true},
-        {name = "User ID", value = tostring(Player.UserId), inline = true},
-        {name = "Data e hora", value = os.date("%d/%m/%Y %H:%M:%S"), inline = false}
-    }
-    if detail and detail ~= "" then
-        table.insert(fields, {name = "Evento", value = tostring(detail):sub(1, 1000), inline = false})
-    end
-    WebhookSend(tostring(eventName), "Registro de atividade do Desgraca Hub.", color, fields)
-end
-
-local function LogGameExit(reason)
-    if SessionEndLogged then return end
-    SessionEndLogged = true
-    WebhookLog("SAIU DO JOGO", reason or "O jogador saiu ou iniciou uma troca de servidor.", 15158332)
-end
-
-pcall(function()
-    Connections.WebhookTeleport = Player.OnTeleport:Connect(function(teleportState)
-        if teleportState == Enum.TeleportState.Started then
-            LogGameExit("O jogador iniciou um teleporte para outro servidor.")
-        end
-    end)
-end)
-
-Connections.WebhookRemoving = Players.PlayerRemoving:Connect(function(leavingPlayer)
-    if leavingPlayer == Player then
-        LogGameExit("O jogador saiu do servidor.")
-    end
-end)
-
-Connections.WebhookAncestry = Player.AncestryChanged:Connect(function(_, parent)
-    if parent == nil then
-        LogGameExit("O jogador foi removido da sessão.")
-    end
-end)
-
 ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
 Saved = {}
 Toggles = {}
@@ -1555,10 +1441,6 @@ function Persist()
 end
 
 function Shutdown()
-    if FarmWasActive then
-        FarmWasActive = false
-        WebhookLog("FARM PAROU", "O farm foi encerrado junto com o hub.", 15158332)
-    end
     Running = false
     for key, value in pairs(State) do
         if value == true then State[key] = false end
@@ -1643,17 +1525,6 @@ Window.AddTab = function(self, info)
                 Saved[name] = new
                 Persist()
                 callback(new)
-                if method == "AddToggle" then
-                    local farmActive = WebhookFarmActive()
-                    if farmActive ~= FarmWasActive then
-                        FarmWasActive = farmActive
-                        WebhookLog(
-                            farmActive and "FARM INICIADO" or "FARM PAROU",
-                            farmActive and "O jogador iniciou o farm." or "O jogador parou o farm.",
-                            farmActive and 5763719 or 15158332
-                        )
-                    end
-                end
             end
             local option = original(owner, name, config)
             if method == "AddToggle" then Toggles[name] = option end
@@ -2738,13 +2609,5 @@ for _, apply in ipairs(Restore) do
     task.spawn(apply)
 end
 
--- Aguarda a restauracao dos toggles antes de registrar a sessao.
-task.wait()
-FarmWasActive = WebhookFarmActive()
-WebhookReady = true
-WebhookLog("EXECUTOU O HUB", "O jogador executou o Desgraca Hub.", 5763719)
-if FarmWasActive then
-    WebhookLog("FARM INICIADO", "O farm ja estava ativo ao executar o hub.", 5763719)
-end
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
