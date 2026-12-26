@@ -80,7 +80,7 @@ local GiftBusy = false
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
-        or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift
+        or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit
 end
 
 local function ReleaseFlight()
@@ -974,20 +974,31 @@ local function RaidIslandPosition()
 end
 
 local function FindNilFruitForRaid()
-    -- O DebugId do GetNil muda entre sessões; procura a instância pelo nome em runtime.
+    -- O DebugId muda entre sessões; resolve a instância nil pelo nome em runtime.
     if type(getnilinstances) == "function" then
         local ok, objects = pcall(getnilinstances)
         if ok and type(objects) == "table" then
+            local candidates = {}
             for _, object in ipairs(objects) do
-                local checkOK, isRocketFruit = pcall(function()
-                    return object.Name == "Rocket Fruit" and object:IsA("Tool")
+                local valid, name = pcall(function()
+                    if object:IsA("Tool") and IsFruitName(object.Name) then
+                        return true, object.Name
+                    end
+                    return false, nil
                 end)
-                if checkOK and isRocketFruit then return object end
+                if valid and name then
+                    if name == "Ghost Fruit" then return object end
+                    if name == "Rocket Fruit" then
+                        table.insert(candidates, 1, object)
+                    else
+                        table.insert(candidates, object)
+                    end
+                end
             end
+            if candidates[1] then return candidates[1] end
         end
     end
-    -- Fallback: fruta física que esteja visível na mochila/personagem.
-    return FindTool(function(item) return item.Name == "Rocket Fruit" end)
+    return FindTool(function(item) return IsFruitName(item.Name) end)
 end
 
 local function HasRaidChip()
@@ -999,31 +1010,84 @@ end
 local function BuyRaidChip()
     if State.SelectedChip == "" or HasRaidChip() then return HasRaidChip() end
 
-    -- Método 1: compra normal usando Beli/cooldown do NPC.
-    local beliOK, beliResult = Invoke("RaidsNpc", "Select", State.SelectedChip)
+    -- Novo protocolo: selecionar a raid e informar explicitamente o pagamento em Beli.
+    local beliOK, beliResult = Invoke("RaidsNpc", "Select", State.SelectedChip, "Beli", nil)
     task.wait(0.45)
     if HasRaidChip() then
         State.RaidChipStatus = "Microchip comprado com Beli"
         return true
     end
 
-    -- Método 2: troca uma Rocket Fruit física pelo chip.
-    -- Só tenta se a fruta realmente existir; não usa DebugId fixo de outra sessão.
+    -- Se Beli não comprar, tenta pagar com a instância de fruta encontrada em getnilinstances.
     local fruit = FindNilFruitForRaid()
     if fruit then
         local fruitOK, fruitResult = Invoke("RaidsNpc", "Select", State.SelectedChip, "Fruit", fruit)
         task.wait(0.6)
         if HasRaidChip() then
-            State.RaidChipStatus = "Microchip comprado com Rocket Fruit"
+            State.RaidChipStatus = "Microchip comprado com " .. tostring(fruit.Name)
             return true
         end
-        State.RaidChipStatus = "Troca por fruta recusada: " .. tostring(fruitResult):sub(1, 70)
+        State.RaidChipStatus = "Pagamento com fruta recusado: " .. tostring(fruitResult):sub(1, 70)
         return false
     end
 
     State.RaidChipStatus = beliOK and ("NPC: " .. tostring(beliResult):sub(1, 70))
         or ("Falha no NPC: " .. tostring(beliResult):sub(1, 70))
     return false
+end
+
+local function FindZiolesPosition()
+    local bestPart = nil
+    local npcFolder = Workspace:FindFirstChild("NPCs")
+    local searchRoots = {npcFolder, Workspace}
+    local checked = {}
+    for _, searchRoot in ipairs(searchRoots) do
+        if searchRoot and not checked[searchRoot] then
+            checked[searchRoot] = true
+            for _, obj in ipairs(searchRoot:GetDescendants()) do
+                if obj:IsA("Model") then
+                    local name = string.lower(obj.Name)
+                    if name == "zioles" or name:find("blox fruit gacha", 1, true)
+                        or name:find("fruit gacha", 1, true) then
+                        local part = obj:FindFirstChild("HumanoidRootPart")
+                            or obj:FindFirstChild("Head")
+                            or obj.PrimaryPart
+                            or obj:FindFirstChildWhichIsA("BasePart", true)
+                        if part and part:IsA("BasePart") then
+                            bestPart = part
+                            break
+                        end
+                    end
+                end
+            end
+        end
+        if bestPart then break end
+    end
+    return bestPart
+end
+
+local function GoToZioles()
+    local npcPart = FindZiolesPosition()
+    if not npcPart then
+        State.RandomFruitStatus = "Zioles não encontrado neste mapa"
+        return false
+    end
+    local root = Root()
+    if not root then return false end
+    if (root.Position - npcPart.Position).Magnitude > 12 then
+        State.CurrentTask = "Indo até Zioles para roletar fruta"
+        State.CurrentTarget = "Zioles"
+        if not MoveTo(npcPart.Position + Vector3.new(0, 3, 0)) then
+            State.RandomFruitStatus = "Não consegui chegar perto de Zioles"
+            return false
+        end
+    end
+    root = Root()
+    if not root or (root.Position - npcPart.Position).Magnitude > 18 then
+        State.RandomFruitStatus = "Chegue mais perto de Zioles"
+        return false
+    end
+    return true
 end
 
 local function GetRaidSummonDetector()
@@ -2860,25 +2924,31 @@ task.spawn(function()
                 Invoke("CakePrinceSpawner", true)
             end
             if State.AutoRandomFruit and os.clock() - State.LastRandom >= State.RandomFruitCooldown then
-                State.LastRandom = os.clock()
-                local modules = ReplicatedStorage:FindFirstChild("Modules")
-                local net = modules and modules:FindFirstChild("Net")
-                local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
-                if gacha then
-                    local result = table.pack(pcall(function()
-                        return gacha:InvokeServer({Context = "Purchase", BoxName = "ZiolesGacha"})
-                    end))
-                    if result[1] then
-                        for i = 2, result.n do
-                            if type(result[i]) == "number" and result[i] > 3 then
-                                State.RandomFruitCooldown = math.clamp(math.floor(result[i]), 30, 300)
-                                break
+                if GoToZioles() then
+                    local modules = ReplicatedStorage:FindFirstChild("Modules")
+                    local net = modules and modules:FindFirstChild("Net")
+                    local gacha = net and net:FindFirstChild("RF/GachaNetworkRF")
+                    if gacha then
+                        State.LastRandom = os.clock()
+                        local result = table.pack(pcall(function()
+                            return gacha:InvokeServer({Context = "Purchase", BoxName = "ZiolesGacha"})
+                        end))
+                        if result[1] then
+                            State.RandomFruitStatus = "Roletagem solicitada"
+                            for i = 2, result.n do
+                                if type(result[i]) == "number" and result[i] > 3 then
+                                    State.RandomFruitCooldown = math.clamp(math.floor(result[i]), 30, 300)
+                                    break
+                                end
                             end
+                            table.insert(State.FruitLog, 1, "🎲 Giro de fruta pedido")
+                        else
+                            State.LastRandom = os.clock() - State.RandomFruitCooldown + 10
+                            State.RandomFruitStatus = "Falha ao roletar"
+                            table.insert(State.FruitLog, 1, "⚠️ Giro de fruta falhou")
                         end
-                        table.insert(State.FruitLog, 1, "🎲 Giro de fruta pedido")
                     else
-                        State.LastRandom = os.clock() - State.RandomFruitCooldown + 10
-                        table.insert(State.FruitLog, 1, "⚠️ Giro de fruta falhou")
+                        State.RandomFruitStatus = "Remote de roletagem não encontrado"
                     end
                 end
             end
