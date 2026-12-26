@@ -972,32 +972,19 @@ local function RaidIslandPosition()
     return nil
 end
 
-local function FindNilFruitForRaid()
-    -- Usa exclusivamente a fruta física/nil. Nunca seleciona Tool da mochila ou equipada.
-    if type(getnilinstances) ~= "function" then return nil end
-
-    local ok, objects = pcall(getnilinstances)
-    if not ok or type(objects) ~= "table" then return nil end
-
+local function FindRaidFruitFromBackpack()
+    -- Mesmo critério do StoreFruitTool: usa uma Tool de fruta real na Backpack.
+    -- Não procura em getnilinstances e não pega a fruta equipada no Character.
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    local character = Character()
+    if not backpack then return nil end
 
-    for _, object in ipairs(objects) do
-        local isPhysicalFruit = false
-        pcall(function()
-            isPhysicalFruit = object:IsA("Tool")
-                and object.Parent == nil
-                and object.Parent ~= backpack
-                and object.Parent ~= character
-                and IsFruitName(object.Name)
-        end)
-        if isPhysicalFruit then
-            return object
+    for _, tool in ipairs(backpack:GetChildren()) do
+        if IsFruitTool(tool) then
+            return tool
         end
     end
     return nil
 end
-
 local function HasRaidChip()
     return FindTool(function(item)
         return item.Name == "Special Microchip" or item.Name == "Microchip"
@@ -1015,20 +1002,22 @@ local function BuyRaidChip()
         return true
     end
 
-    -- Se Beli não comprar, tenta pagar com a instância de fruta encontrada em getnilinstances.
-    local fruit = FindNilFruitForRaid()
+    -- Se Beli não comprar, usa uma fruta Tool real que esteja na Backpack,
+    -- seguindo o mesmo reconhecimento usado pelo StoreFruitTool.
+    local fruit = FindRaidFruitFromBackpack()
     if fruit then
+        local fruitName = fruit.Name
         local fruitOK, fruitResult = Invoke("RaidsNpc", "Select", State.SelectedChip, "Fruit", fruit)
         task.wait(0.6)
         if HasRaidChip() then
-            State.RaidChipStatus = "Microchip comprado com fruta física: " .. tostring(fruit.Name)
+            State.RaidChipStatus = "Microchip comprado com fruta da Backpack: " .. fruitName
             return true
         end
-        State.RaidChipStatus = "NPC recusou a fruta física: " .. tostring(fruitResult):sub(1, 70)
+        State.RaidChipStatus = "NPC recusou " .. fruitName .. ": " .. tostring(fruitResult):sub(1, 70)
         return false
     end
 
-    State.RaidChipStatus = "Nenhuma fruta física/nil encontrada; fruta equipada preservada."
+    State.RaidChipStatus = "Nenhuma fruta Tool encontrada na Backpack."
     return false
 end
 
