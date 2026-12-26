@@ -2734,13 +2734,34 @@ local function GiftMoveToCenter()
     return true
 end
 
-local function FindHolidayPresent()
+local GiftPresentCache = nil
+local GiftPresentCacheAt = 0
+local GIFT_PRESENT_SCAN_INTERVAL = 2.0
+
+local function FindHolidayPresent(forceScan)
+    local now = os.clock()
+    if not forceScan and now - GiftPresentCacheAt < GIFT_PRESENT_SCAN_INTERVAL then
+        local cached = GiftPresentCache
+        if cached and cached.Parent then
+            local prompt = cached:FindFirstChildWhichIsA("ProximityPrompt", true)
+            local part = cached:IsA("BasePart") and cached or cached:FindFirstChildWhichIsA("BasePart", true)
+            if prompt and part then return cached, part, prompt end
+        else
+            return nil
+        end
+    end
+
+    GiftPresentCacheAt = now
+    GiftPresentCache = nil
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj.Name == "Present" then
             local highlight = obj:FindFirstChildWhichIsA("Highlight", true)
             local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
             local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-            if highlight and prompt and part then return obj, part, prompt end
+            if highlight and prompt and part then
+                GiftPresentCache = obj
+                return obj, part, prompt
+            end
         end
     end
     return nil
@@ -2799,29 +2820,43 @@ local function ProcessHolidayGift()
     end
 end
 
+local GiftBringScanAt = 0
+local GiftBringBusy = false
+
 local function BringHolidayGifts()
-    if not State.AutoBringGift then return end
-    local root = Root()
-    if not root then return end
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Tool") and string.find(string.lower(obj.Name), "holiday gift", 1, true) then
-            local handle = obj:FindFirstChild("Handle")
-            if handle and handle:IsA("BasePart") then
-                if (root.Position - handle.Position).Magnitude > 8 then
-                    MoveTo(handle.Position + Vector3.new(0, 2, 0))
-                    root = Root()
-                    if not root then return end
-                end
-                if firetouchinterest then
-                    pcall(function()
-                        firetouchinterest(root, handle, 0)
-                        task.wait(0.08)
-                        firetouchinterest(root, handle, 1)
-                    end)
+    if not State.AutoBringGift or GiftBringBusy then return end
+    if os.clock() - GiftBringScanAt < 3 then return end
+    GiftBringScanAt = os.clock()
+    GiftBringBusy = true
+
+    local ok, err = pcall(function()
+        local root = Root()
+        if not root then return end
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if not State.AutoBringGift then break end
+            if obj:IsA("Tool") and string.find(string.lower(obj.Name), "holiday gift", 1, true) then
+                local handle = obj:FindFirstChild("Handle")
+                if handle and handle:IsA("BasePart") then
+                    if (root.Position - handle.Position).Magnitude > 8 then
+                        MoveTo(handle.Position + Vector3.new(0, 2, 0))
+                        root = Root()
+                        if not root then break end
+                    end
+                    if firetouchinterest then
+                        pcall(function()
+                            firetouchinterest(root, handle, 0)
+                            task.wait(0.08)
+                            firetouchinterest(root, handle, 1)
+                        end)
+                    end
+                    break
                 end
             end
         end
-    end
+    end)
+
+    GiftBringBusy = false
+    if not ok then GiftStatus = "Erro ao trazer presente: " .. tostring(err):sub(1, 60) end
 end
 
 local function RunHolidayGift()
