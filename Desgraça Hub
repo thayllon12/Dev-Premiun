@@ -974,30 +974,25 @@ local function RaidIslandPosition()
 end
 
 local function FindNilFruitForRaid()
-    -- O DebugId muda entre sessões; resolve a instância nil pelo nome em runtime.
+    -- Aceita qualquer fruta encontrada; não prioriza Ghost, Rocket ou outra específica.
     if type(getnilinstances) == "function" then
         local ok, objects = pcall(getnilinstances)
         if ok and type(objects) == "table" then
-            local candidates = {}
             for _, object in ipairs(objects) do
-                local valid, name = pcall(function()
-                    if object:IsA("Tool") and IsFruitName(object.Name) then
-                        return true, object.Name
-                    end
-                    return false, nil
+                local valid = pcall(function()
+                    return object:IsA("Tool") and IsFruitName(object.Name)
                 end)
-                if valid and name then
-                    if name == "Ghost Fruit" then return object end
-                    if name == "Rocket Fruit" then
-                        table.insert(candidates, 1, object)
-                    else
-                        table.insert(candidates, object)
-                    end
+                if valid then
+                    local isFruit = false
+                    pcall(function()
+                        isFruit = object:IsA("Tool") and IsFruitName(object.Name)
+                    end)
+                    if isFruit then return object end
                 end
             end
-            if candidates[1] then return candidates[1] end
         end
     end
+    -- Fallback: qualquer fruta que esteja na mochila ou equipada.
     return FindTool(function(item) return IsFruitName(item.Name) end)
 end
 
