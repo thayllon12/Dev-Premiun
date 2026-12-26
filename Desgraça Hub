@@ -29,7 +29,9 @@ local State = {
     CurrentTask = "Parado", CurrentTarget = "Nenhum", FruitStoredCount = 0,
     FruitPickupCount = 0, NPCKillCount = 0, FruitLog = {},
     TrackedEnemies = setmetatable({}, {__mode = "k"}),
-    LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false
+    LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false,
+    AutoCollect1hGift = false, AutoBringGift = false, AutoGiftAction = false,
+    GiftAction = "Storage"
 }
 
 local function Character()
@@ -71,11 +73,14 @@ Connections = {}
 Collisions = {}
 Running = true
 StartedAt = os.clock()
+local GiftPriorityActive = false
+local GiftRaidReset = false
+local GiftBusy = false
 
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
-        or State.AutoCandy or State.AutoChimney
+        or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift
 end
 
 local function ReleaseFlight()
@@ -1264,8 +1269,13 @@ Connections.Notice = Player:WaitForChild("PlayerGui").DescendantAdded:Connect(Re
 local function GetPriority()
     if InRaid() then
         RaidStarting = 0
+        local _, island = RaidIslandPosition()
+        if GiftPriorityActive and island and island < 4 then
+            return 5
+        end
         return 4
     end
+    if GiftPriorityActive then return 5 end
     if os.clock() < RaidStarting then return 4 end
     if State.AutoPirateRaid then
         if PirateEnemy() then
@@ -1280,6 +1290,10 @@ end
 
 local function Think()
     Priority = GetPriority()
+    if Priority == 5 then
+        State.CurrentTask = "Coletando presente de 1 hora"
+        return
+    end
     if Priority == 4 then
         State.CurrentTask = "Fazendo raid"
         if InRaid() then RaidCombat() else StopFlight() end
@@ -1646,7 +1660,8 @@ function UpdateStatus()
         "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
         "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog),
         "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   Último: " .. Color("8296AA", ElfLog),
-        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum")
+        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum"),
+        "Presente 1h: " .. Color("70E2DA", GiftStatus or "Desligado") .. "   Ação: " .. Color("FFD36E", State.GiftAction or "Storage")
     })
     LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
 end
@@ -1749,6 +1764,18 @@ State.AutoChimney = false
 Toggle(XMas, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress")
 Toggle(XMas, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate")
 Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
+XMas:AddDivider()
+XMas:AddSection("Presentes de 1 hora")
+Toggle(XMas, "AutoCollect1hGift", "Auto Collect 1h Gift", "AutoCollect1hGift")
+Toggle(XMas, "AutoBringGift", "Auto Bring Gift", "AutoBringGift")
+XMas:AddDropdown("SelectGiftAction", {
+    Title = "Select Gift Action",
+    Values = {"Storage", "Open"},
+    Default = "Storage",
+    Callback = function(v) State.GiftAction = v end
+})
+Toggle(XMas, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction")
+XMas:AddDivider()
 Toggle(XMas, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll")
 XMas:AddDropdown("XmasDelay", {
     Title = "Intervalo do Random XMas",
@@ -2549,6 +2576,278 @@ task.spawn(function()
             XmasFire("ChristmasKrampusGate", "Enter")
             XmasLogAdd("Krampus Gate: Enter")
         end
+    end
+end)
+
+
+-- ===== PRESENTE GRATUITO DE 1 HORA =====
+-- Usa o contador da CandyCane, o trenó ChristmasSleigh e o StoreHolidayGift.
+local GiftCallAt = 0
+local GiftStoreAt = 0
+local GiftActionAt = 0
+local GiftCenterPosition = nil
+local GiftStatus = "Desligado"
+local GiftPromptBusy = false
+
+local function GiftCountdownLabel()
+    local map = Workspace:FindFirstChild("Map")
+    local candy = map and map:FindFirstChild("CandyCane")
+    local model = candy and candy:FindFirstChild("Model")
+    local countdown = model and model:FindFirstChild("Countdown")
+    if not countdown then return nil end
+    for _, obj in ipairs(countdown:GetDescendants()) do
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            return obj
+        end
+    end
+    return nil
+end
+
+local function GiftCountdownSeconds()
+    local label = GiftCountdownLabel()
+    if not label then return nil end
+    local value = string.lower(tostring(label.Text or ""))
+    if not value:find("gift") and not value:find("present") then return nil end
+    local h, m, s = value:match("(%d+)%s*:%s*(%d+)%s*:%s*(%d+)")
+    if h and m and s then return tonumber(h) * 3600 + tonumber(m) * 60 + tonumber(s) end
+    m, s = value:match("(%d+)%s*:%s*(%d+)")
+    if m and s then return tonumber(m) * 60 + tonumber(s) end
+    local number = value:match("(%d+)")
+    return number and tonumber(number) or nil
+end
+
+local function GiftCenter()
+    local map = Workspace:FindFirstChild("Map")
+    local candy = map and map:FindFirstChild("CandyCane")
+    local center = candy and candy:FindFirstChild("CenterFloor", true)
+    local target = center and center:FindFirstChild("christmasrework1_Cylinder", true)
+    if target and target:IsA("BasePart") then return target end
+    for _, obj in ipairs(candy and candy:GetDescendants() or {}) do
+        if obj.Name == "christmasrework1_Cylinder" and obj:IsA("BasePart") then return obj end
+    end
+    return nil
+end
+
+local function GiftCallSleigh()
+    if os.clock() - GiftCallAt < 30 then return false end
+    local remote = Remotes:FindFirstChild("ChristmasSleigh")
+    if not remote or not remote:IsA("RemoteEvent") then
+        GiftStatus = "ChristmasSleigh não encontrado"
+        return false
+    end
+    GiftCallAt = os.clock()
+    local ok = pcall(function() remote:FireServer("Call") end)
+    return ok
+end
+
+local function GiftMoveToCenter()
+    local target = GiftCenter()
+    if not target then
+        GiftStatus = "Esperando ilha de Natal"
+        local started = os.clock()
+        while Running and State.AutoCollect1hGift and os.clock() - started < 30 and not target do
+            task.wait(0.4)
+            target = GiftCenter()
+        end
+    end
+    if not target then return false end
+    GiftCenterPosition = target.Position + Vector3.new(0, 5, 0)
+    local root = Root()
+    if not root then return false end
+    if (root.Position - GiftCenterPosition).Magnitude > 250 then
+        GiftStatus = "Chamando trenó para ilha de Natal"
+        GiftCallSleigh()
+        local started = os.clock()
+        repeat
+            task.wait(0.25)
+            root = Root()
+            target = GiftCenter()
+            if target then GiftCenterPosition = target.Position + Vector3.new(0, 5, 0) end
+        until not Running or not State.AutoCollect1hGift or not root
+            or (root.Position - GiftCenterPosition).Magnitude <= 250
+            or os.clock() - started >= 12
+    end
+    root = Root()
+    if root and (root.Position - GiftCenterPosition).Magnitude > 12 then
+        GiftStatus = "Voando até o centro de Natal"
+        return MoveTo(GiftCenterPosition)
+    end
+    return true
+end
+
+local function FindHolidayPresent()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj.Name == "Present" then
+            local highlight = obj:FindFirstChildWhichIsA("Highlight", true)
+            local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+            local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+            if highlight and prompt and part then return obj, part, prompt end
+        end
+    end
+    return nil
+end
+
+local function GiftPrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt.Enabled then return false end
+    if fireproximityprompt then
+        local ok = pcall(fireproximityprompt, prompt)
+        if ok then return true end
+    end
+    return pcall(function()
+        prompt:InputHoldBegin()
+        task.wait((prompt.HoldDuration or 0) + 0.1)
+        prompt:InputHoldEnd()
+    end)
+end
+
+local function FindHolidayGiftTool()
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({Character(), backpack}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and string.find(string.lower(tool.Name), "holiday gift", 1, true) then
+                    return tool
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function ProcessHolidayGift()
+    if not State.AutoGiftAction then return end
+    if os.clock() - GiftActionAt < 2 then return end
+    local tool = FindHolidayGiftTool()
+    if not tool then return end
+    GiftActionAt = os.clock()
+    local humanoid = Humanoid(Character())
+    if humanoid and tool.Parent ~= Character() then
+        pcall(function() humanoid:EquipTool(tool) end)
+        task.wait(0.25)
+    end
+    if State.GiftAction == "Storage" then
+        if os.clock() - GiftStoreAt < 3 then return end
+        GiftStoreAt = os.clock()
+        local comm = Remotes:FindFirstChild("CommF_")
+        if comm and comm:IsA("RemoteFunction") then
+            GiftStatus = "Guardando presente"
+            local ok, result = pcall(function() return comm:InvokeServer("StoreHolidayGift") end)
+            GiftStatus = ok and ("Presente guardado: " .. tostring(result)) or "Falha ao guardar presente"
+        end
+    elseif State.GiftAction == "Open" then
+        GiftStatus = "Abrindo presente"
+        pcall(function() tool:Activate() end)
+    end
+end
+
+local function BringHolidayGifts()
+    if not State.AutoBringGift then return end
+    local root = Root()
+    if not root then return end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Tool") and string.find(string.lower(obj.Name), "holiday gift", 1, true) then
+            local handle = obj:FindFirstChild("Handle")
+            if handle and handle:IsA("BasePart") then
+                if (root.Position - handle.Position).Magnitude > 8 then
+                    MoveTo(handle.Position + Vector3.new(0, 2, 0))
+                    root = Root()
+                    if not root then return end
+                end
+                if firetouchinterest then
+                    pcall(function()
+                        firetouchinterest(root, handle, 0)
+                        task.wait(0.08)
+                        firetouchinterest(root, handle, 1)
+                    end)
+                end
+            end
+        end
+    end
+end
+
+local function RunHolidayGift()
+    if GiftBusy then return end
+    GiftBusy = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            GiftStatus = "Preparando coleta"
+            if InRaid() then
+                local _, island = RaidIslandPosition()
+                if island and island < 4 then
+                    GiftStatus = "Pausando Raid para coletar presente"
+                    GiftRaidReset = true
+                    local hum = Humanoid(Character())
+                    if hum then hum.Health = 0 end
+                    repeat task.wait(0.25) until not Running or not State.AutoCollect1hGift or not InRaid()
+                elseif island and island >= 4 then
+                    GiftStatus = "Terminando Raid na ilha " .. tostring(island)
+                    repeat task.wait(0.5) until not Running or not State.AutoCollect1hGift or not InRaid()
+                end
+            end
+            if not Running or not State.AutoCollect1hGift then return end
+            GiftStatus = "Indo para o centro de Natal"
+            GiftMoveToCenter()
+            local countdown = GiftCountdownSeconds()
+            while Running and State.AutoCollect1hGift and not FindHolidayPresent() do
+                countdown = GiftCountdownSeconds()
+                if countdown and countdown <= 0 then break end
+                GiftStatus = countdown and ("Aguardando presente: " .. tostring(countdown) .. "s") or "Aguardando presente aparecer"
+                task.wait(0.35)
+            end
+            if not Running or not State.AutoCollect1hGift then return end
+            local present, part, prompt = FindHolidayPresent()
+            if present and part and prompt then
+                GiftStatus = "Coletando presente"
+                local root = Root()
+                if root and (root.Position - part.Position).Magnitude > 8 then
+                    MoveTo(part.Position + Vector3.new(0, 2, 0))
+                end
+                local started = os.clock()
+                while Running and State.AutoCollect1hGift and present.Parent and os.clock() - started < 25 do
+                    if not prompt.Parent or not prompt.Enabled then break end
+                    GiftPrompt(prompt)
+                    task.wait(0.35)
+                end
+            end
+            local started = os.clock()
+            while Running and State.AutoCollect1hGift and not FindHolidayGiftTool() and os.clock() - started < 12 do
+                task.wait(0.25)
+            end
+            ProcessHolidayGift()
+            GiftStatus = GiftStatus == "Desligado" and "Aguardando próximo presente" or GiftStatus
+        end)
+        if not ok then GiftStatus = "Erro: " .. tostring(err):sub(1, 90) end
+        GiftBusy = false
+        GiftPriorityActive = false
+        GiftRaidReset = false
+    end)
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(0.25)
+        if State.AutoCollect1hGift then
+            local seconds = GiftCountdownSeconds()
+            local present = FindHolidayPresent()
+            local due = (seconds ~= nil and seconds <= 120) or present ~= nil or GiftBusy
+            GiftPriorityActive = due
+            if due and InRaid() then
+                local _, island = RaidIslandPosition()
+                if island and island < 4 and not GiftRaidReset then
+                    GiftRaidReset = true
+                    GiftStatus = "Resetando para priorizar o presente"
+                    local hum = Humanoid(Character())
+                    if hum then hum.Health = 0 end
+                end
+            elseif due and not GiftBusy then
+                RunHolidayGift()
+            end
+        else
+            GiftPriorityActive = false
+            GiftRaidReset = false
+        end
+        if State.AutoBringGift then pcall(BringHolidayGifts) end
+        if State.AutoGiftAction then pcall(ProcessHolidayGift) end
     end
 end)
 
