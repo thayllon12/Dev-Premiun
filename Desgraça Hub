@@ -236,14 +236,22 @@ end
 local function GetHitSender()
     if type(HitSender) == "function" then return HitSender end
 
-    -- O próprio controlador oficial publica SendHitsToServer no módulo Global.
-    local globalModule = ReplicatedStorage:FindFirstChild("Global")
-    if not globalModule or not globalModule:IsA("ModuleScript") then return nil end
+    -- O sender do combate fica no ambiente do módulo Net, não em qualquer
+    -- LocalScript aleatório do PlayerScripts.
+    local getter = getmenv or getsenv
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    if type(getter) == "function" and net then
+        local ok, env = pcall(getter, net)
+        if ok and env and env._G and type(env._G.SendHitsToServer) == "function" then
+            HitSender = env._G.SendHitsToServer
+            return HitSender
+        end
+    end
 
-    local ok, globalTable = pcall(require, globalModule)
-    if ok and type(globalTable) == "table"
-        and type(globalTable.SendHitsToServer) == "function" then
-        HitSender = globalTable.SendHitsToServer
+    local globalEnv = getgenv and getgenv()
+    if globalEnv and type(globalEnv.SendHitsToServer) == "function" then
+        HitSender = globalEnv.SendHitsToServer
         return HitSender
     end
     return nil
@@ -285,33 +293,35 @@ end
 local function HitNearby()
     local root = Root()
     local enemies = Workspace:FindFirstChild("Enemies")
-    if not root or not enemies then return end
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
+    local registerHit = net and net:FindFirstChild("RE/RegisterHit")
+    if not root or not enemies or not registerAttack or not registerHit then return end
 
-    local sender = GetHitSender()
-    if not sender then return end
-
-    local hitList = {}
+    local bladeHits = {}
     for _, model in ipairs(enemies:GetChildren()) do
-        if Alive(model) then
-            -- O hit detector oficial valida partes do rig, não o HumanoidRootPart.
-            local part = model:FindFirstChild("UpperTorso")
-                or model:FindFirstChild("Torso")
-                or model:FindFirstChild("Head")
-                or model:FindFirstChild("LowerTorso")
-            if part and part:IsA("BasePart")
-                and (part.Position - root.Position).Magnitude <= 60 then
-                table.insert(hitList, {model, part})
-            end
+        local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso")
+            or model:FindFirstChild("Torso") or model:FindFirstChild("Head")
+        if part and Alive(model) and (part.Position - root.Position).Magnitude <= 60 then
+            table.insert(bladeHits, {model, part})
         end
     end
+    if #bladeHits == 0 then return end
 
-    if #hitList == 0 then return end
+    -- Mesmo formato usado pelo controlador de combate: remove o alvo primário
+    -- da lista e envia os demais como hits secundários.
+    local primary = table.remove(bladeHits)
+    local primaryPart = primary and primary[2]
+    if not primaryPart then return end
 
-    -- O primeiro argumento precisa existir também na lista completa de hits.
-    -- O código anterior removia o alvo primário e enviava uma lista sem ele,
-    -- quebrando a correspondência que o servidor espera validar.
-    local firstHitPart = hitList[1][2]
-    pcall(sender, firstHitPart, hitList)
+    local sender = GetHitSender()
+    registerAttack:FireServer(0)
+    if sender then
+        local ok = pcall(sender, primaryPart, bladeHits)
+        if ok then return end
+    end
+    registerHit:FireServer(primaryPart, bladeHits)
 end
 
 local function FindFruitForFastAttack()
@@ -388,12 +398,11 @@ task.spawn(function()
             -- Mantém o ataque normal ativo; não deixa uma fruta guardada
             -- na Backpack bloquear o FastAttack de Melee/Sword.
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
+                pcall(HitNearby)
                 pcall(function()
                     virtual:CaptureController()
                     virtual:ClickButton1(Vector2.new(851, 158))
                 end)
-                task.wait(0.03)
-                pcall(HitNearby)
             elseif equipped and equipped.ToolTip == "Blox Fruit" and not fruitTool then
                 pcall(function()
                     virtual:CaptureController()
@@ -959,31 +968,21 @@ local function RaidIslandPosition()
     return nil
 end
 
-local function GetRaidChipOffer(raidName)
-    local module = ReplicatedStorage:FindFirstChild("Raids")
-    if not module or not module:IsA("ModuleScript") then return nil end
-    local ok, raids = pcall(require, module)
-    if not ok or type(raids) ~= "table" or type(raids.chipOffer) ~= "function" then
-        return nil
-    end
-    local offerOK, offer = pcall(raids.chipOffer, raidName)
-    return offerOK and offer or nil, raids
-end
-
-local function FindFruitForRaid(offer, raids)
-    local character = Character()
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    for _, container in ipairs({character, backpack}) do
-        if container then
-            for _, tool in ipairs(container:GetChildren()) do
-                if tool:IsA("Tool") and type(raids.acceptsFruit) == "function" then
-                    local ok, accepted = pcall(raids.acceptsFruit, offer, tool)
-                    if ok and accepted then return tool end
-                end
+local function FindNilFruitForRaid()
+    -- O DebugId do GetNil muda entre sessões; procura a instância pelo nome em runtime.
+    if type(getnilinstances) == "function" then
+        local ok, objects = pcall(getnilinstances)
+        if ok and type(objects) == "table" then
+            for _, object in ipairs(objects) do
+                local checkOK, isRocketFruit = pcall(function()
+                    return object.Name == "Rocket Fruit" and object:IsA("Tool")
+                end)
+                if checkOK and isRocketFruit then return object end
             end
         end
     end
-    return nil
+    -- Fallback: fruta física que esteja visível na mochila/personagem.
+    return FindTool(function(item) return item.Name == "Rocket Fruit" end)
 end
 
 local function HasRaidChip()
@@ -993,47 +992,32 @@ local function HasRaidChip()
 end
 
 local function BuyRaidChip()
-    local raidName = State.SelectedChip
-    if type(raidName) ~= "string" or raidName == "" then
-        State.RaidChipStatus = "Selecione uma raid"
-        return false
-    end
+    if State.SelectedChip == "" or HasRaidChip() then return HasRaidChip() end
+
+    -- Método 1: compra normal usando Beli/cooldown do NPC.
+    local beliOK, beliResult = Invoke("RaidsNpc", "Select", State.SelectedChip)
+    task.wait(0.45)
     if HasRaidChip() then
-        State.RaidChipStatus = "Já possui um microchip"
+        State.RaidChipStatus = "Microchip comprado com Beli"
         return true
     end
 
-    local offer, raids = GetRaidChipOffer(raidName)
-    if not offer or not raids then
-        State.RaidChipStatus = "Tipo de raid inválido"
-        return false
-    end
-
-    -- A assinatura real é: RaidsNpc, Select, raid, moeda, fruta.
-    -- Basic: 100.000 Beli ou qualquer fruta física.
-    -- Phoenix/Dough: 1.000 Fragments ou fruta física qualificada (>= 1M).
-    local ok, result = Invoke("RaidsNpc", "Select", raidName, offer.currency, nil)
-    task.wait(0.5)
-    if HasRaidChip() or result == 1 then
-        State.RaidChipStatus = "Microchip comprado com " .. tostring(offer.currency)
-        return true
-    end
-
-    local fruit = FindFruitForRaid(offer, raids)
+    -- Método 2: troca uma Rocket Fruit física pelo chip.
+    -- Só tenta se a fruta realmente existir; não usa DebugId fixo de outra sessão.
+    local fruit = FindNilFruitForRaid()
     if fruit then
-        local fruitOK, fruitResult = Invoke("RaidsNpc", "Select", raidName, "Fruit", fruit)
+        local fruitOK, fruitResult = Invoke("RaidsNpc", "Select", State.SelectedChip, "Fruit", fruit)
         task.wait(0.6)
-        if HasRaidChip() or fruitResult == 1 then
-            State.RaidChipStatus = "Microchip comprado com " .. fruit.Name
+        if HasRaidChip() then
+            State.RaidChipStatus = "Microchip comprado com Rocket Fruit"
             return true
         end
-        State.RaidChipStatus = "Troca recusada: " .. tostring(fruitResult):sub(1, 85)
+        State.RaidChipStatus = "Troca por fruta recusada: " .. tostring(fruitResult):sub(1, 70)
         return false
     end
 
-    State.RaidChipStatus = ok
-        and ("NPC: " .. tostring(result):sub(1, 85))
-        or ("Erro ao chamar NPC: " .. tostring(result):sub(1, 85))
+    State.RaidChipStatus = beliOK and ("NPC: " .. tostring(beliResult):sub(1, 70))
+        or ("Falha no NPC: " .. tostring(beliResult):sub(1, 70))
     return false
 end
 
