@@ -2756,7 +2756,14 @@ local function CacheHolidayPresent(obj)
 end
 
 Connections.GiftPresentAdded = Workspace.DescendantAdded:Connect(function(obj)
-    if obj.Name == "Present" then CacheHolidayPresent(obj) end
+    local current = obj
+    while current and current ~= Workspace do
+        if current.Name == "Present" then
+            CacheHolidayPresent(current)
+            break
+        end
+        current = current.Parent
+    end
 end)
 
 local function FindHolidayPresent()
