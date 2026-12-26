@@ -413,16 +413,10 @@ task.spawn(function()
             -- Mantém o ataque normal ativo; não deixa uma fruta guardada
             -- na Backpack bloquear o FastAttack de Melee/Sword.
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
+                -- Fast Attack usa somente os remotes de combate; sem clique virtual na tela.
                 pcall(HitNearby)
-                pcall(function()
-                    virtual:CaptureController()
-                    virtual:ClickButton1(Vector2.new(851, 158))
-                end)
             elseif equipped and equipped.ToolTip == "Blox Fruit" and not fruitTool then
-                pcall(function()
-                    virtual:CaptureController()
-                    virtual:ClickButton1(Vector2.new(851, 158))
-                end)
+                -- Não injeta clique de tela para tentar ativar a fruta.
             end
         end
         if State.FastAttack or State.AutoCandy then
@@ -467,11 +461,14 @@ local function Attack(model)
     if click and tool.ToolTip == "Blox Fruit" and not State.FastAttack then
         click:FireServer((targetRoot.Position - root.Position).Unit, 1)
     elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
-        local virtual = game:GetService("VirtualUser")
-        pcall(function()
-            virtual:CaptureController()
-            virtual:ClickButton1(Vector2.new(851, 158))
-        end)
+        -- Sem clique virtual para armas de combate corpo a corpo.
+        if tool.ToolTip == "Gun" then
+            local virtual = game:GetService("VirtualUser")
+            pcall(function()
+                virtual:CaptureController()
+                virtual:ClickButton1(Vector2.new(851, 158))
+            end)
+        end
     end
     return true
 end
@@ -2252,8 +2249,7 @@ do
                 regH:FireServer(part, model and {{model, part}} or {})
             end)
         end
-        click()
-        if tool then pcall(function() tool:Activate() end) end
+        -- Combate do Chimney não deve simular mouse/toque nem ativar clique na tela.
     end
 
     local function inRoom(hrp)
