@@ -2260,12 +2260,7 @@ do
             task.wait(0.4)
         end
         if hum.Sit then
-            local cam = Workspace.CurrentCamera
-            if cam then
-                local vp, on = cam:WorldToViewportPoint(globe:GetPivot().Position + Vector3.new(0, 2, 0))
-                click(on and math.floor(vp.X) or math.floor(cam.ViewportSize.X / 2),
-                      on and math.floor(vp.Y) or math.floor(cam.ViewportSize.Y * 0.45))
-            end
+            -- Não injeta cliques na tela para ativar o SnowGlobe.
             task.wait(0.45)
         end
         return true
