@@ -397,7 +397,6 @@ local function HitNearbyFruit(tool)
     end
 end
 task.spawn(function()
-    local virtual = game:GetService("VirtualUser")
     while Running do
         task.wait(0.1)
         if State.FastAttack then
@@ -461,14 +460,7 @@ local function Attack(model)
     if click and tool.ToolTip == "Blox Fruit" and not State.FastAttack then
         click:FireServer((targetRoot.Position - root.Position).Unit, 1)
     elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
-        -- Sem clique virtual para armas de combate corpo a corpo.
-        if tool.ToolTip == "Gun" then
-            local virtual = game:GetService("VirtualUser")
-            pcall(function()
-                virtual:CaptureController()
-                virtual:ClickButton1(Vector2.new(851, 158))
-            end)
-        end
+        -- Nenhuma entrada de mouse/toque é simulada pelo hub.
     end
     return true
 end
@@ -1483,10 +1475,7 @@ task.spawn(function()
                 local energy = character:FindFirstChild("RaceEnergy")
                 local transformed = character:FindFirstChild("RaceTransformed")
                 if energy and energy.Value >= 1 and transformed and not transformed.Value then
-                    local input = game:GetService("VirtualInputManager")
-                    input:SendKeyEvent(true, Enum.KeyCode.Y, false, game)
-                    task.wait(0.1)
-                    input:SendKeyEvent(false, Enum.KeyCode.Y, false, game)
+                    -- Não simula a tecla Y nem força ativação pela tela.
                 end
             end
             local names = {}
@@ -2111,8 +2100,6 @@ do
     local CF = game:GetService("CollectionService")
     local RS2 = game:GetService("RunService")
     local UIS = game:GetService("UserInputService")
-    local VIM = game:GetService("VirtualInputManager")
-    local VU = game:GetService("VirtualUser")
     -- Auto Chimney fica restrito às entregas. Restock e Stockings têm automações próprias no hub.
     local CHIM = { AttackDelay = 0.12, WeaponCategory = "Melee",
         AutoRestockSanta = false, AutoFarmStockings = false }
@@ -2172,28 +2159,6 @@ do
         return true
     end
 
-    local function click(x, y)
-        local cam = Workspace.CurrentCamera
-        local cx = x or (cam and math.floor(cam.ViewportSize.X / 2) or 500)
-        local cy = y or (cam and math.floor(cam.ViewportSize.Y / 2) or 500)
-        if UIS.TouchEnabled then
-            pcall(function()
-                VIM:SendTouchEvent(1, 0, cx, cy)
-                task.wait(0.02)
-                VIM:SendTouchEvent(1, 2, cx, cy)
-            end)
-        end
-        pcall(function()
-            VIM:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-            task.wait(0.02)
-            VIM:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
-        end)
-        pcall(function()
-            VU:CaptureController()
-            VU:ClickButton1(Vector2.new(cx, cy))
-        end)
-    end
-
     local function prompt(p)
         if not p or not p.Parent or not p.Enabled then return end
         if fireproximityprompt and pcall(fireproximityprompt, p) then return end
@@ -2219,8 +2184,6 @@ do
             pcall(function() firesignal(target.MouseButton1Click) end)
             pcall(function() firesignal(target.Activated) end)
         end
-        local pos = target.AbsolutePosition + target.AbsoluteSize * 0.5
-        click(math.floor(pos.X), math.floor(pos.Y))
         task.wait(0.25)
         return true
     end
@@ -2344,7 +2307,6 @@ do
                 tweenTo(CFrame.new(p + Vector3.new(0, 1, 0)))
                 release(hrp, hum)
                 task.wait(0.15)
-                click()
                 task.wait(0.4)
                 for _ = 1, 10 do if not dialogue() then break end end
                 talkedRingKeys[key] = true
@@ -2835,8 +2797,7 @@ local function ProcessHolidayGift()
             GiftStatus = ok and ("Presente guardado: " .. tostring(result)) or "Falha ao guardar presente"
         end
     elseif State.GiftAction == "Open" then
-        GiftStatus = "Abrindo presente"
-        pcall(function() tool:Activate() end)
+        GiftStatus = "Presente equipado; abertura manual para evitar ativação automática."
     end
 end
 
