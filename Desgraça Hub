@@ -83,6 +83,20 @@ local function Farming()
         or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit
 end
 
+local FlightCollisionPrepared = false
+
+local function PrepareFlightCollisions()
+    local character = Character()
+    if not character then return end
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") and part.CanCollide then
+            Collisions[part] = true
+            part.CanCollide = false
+        end
+    end
+    FlightCollisionPrepared = true
+end
+
 local function ReleaseFlight()
     local root = Root()
     local clip = root and root:FindFirstChild("DesgracaClip")
@@ -91,6 +105,7 @@ local function ReleaseFlight()
         if part.Parent then part.CanCollide = original end
     end
     Collisions = {}
+    FlightCollisionPrepared = false
 end
 
 local function StopFlight()
@@ -122,12 +137,7 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
             TurboUsed = 0
         end
     end
-    for _, part in ipairs(Character():GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then
-            Collisions[part] = true
-            part.CanCollide = false
-        end
-    end
+    if not FlightCollisionPrepared then PrepareFlightCollisions() end
     local clip = root:FindFirstChild("DesgracaClip")
     if not clip then
         clip = Instance.new("BodyVelocity")
@@ -2735,35 +2745,42 @@ local function GiftMoveToCenter()
 end
 
 local GiftPresentCache = nil
-local GiftPresentCacheAt = 0
-local GIFT_PRESENT_SCAN_INTERVAL = 2.0
+local GiftPresentScanned = false
 
-local function FindHolidayPresent(forceScan)
-    local now = os.clock()
-    if not forceScan and now - GiftPresentCacheAt < GIFT_PRESENT_SCAN_INTERVAL then
-        local cached = GiftPresentCache
-        if cached and cached.Parent then
-            local prompt = cached:FindFirstChildWhichIsA("ProximityPrompt", true)
-            local part = cached:IsA("BasePart") and cached or cached:FindFirstChildWhichIsA("BasePart", true)
-            if prompt and part then return cached, part, prompt end
-        else
-            return nil
-        end
-    end
+local function CacheHolidayPresent(obj)
+    if not obj or obj.Name ~= "Present" then return end
+    local highlight = obj:FindFirstChildWhichIsA("Highlight", true)
+    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+    if highlight and prompt and part then GiftPresentCache = obj end
+end
 
-    GiftPresentCacheAt = now
-    GiftPresentCache = nil
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj.Name == "Present" then
-            local highlight = obj:FindFirstChildWhichIsA("Highlight", true)
-            local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-            local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-            if highlight and prompt and part then
-                GiftPresentCache = obj
-                return obj, part, prompt
+Connections.GiftPresentAdded = Workspace.DescendantAdded:Connect(function(obj)
+    if obj.Name == "Present" then CacheHolidayPresent(obj) end
+end)
+
+local function FindHolidayPresent()
+    if not GiftPresentScanned then
+        GiftPresentScanned = true
+        local map = Workspace:FindFirstChild("Map")
+        local candy = map and map:FindFirstChild("CandyCane")
+        if candy then
+            for _, obj in ipairs(candy:GetDescendants()) do
+                if obj.Name == "Present" then
+                    CacheHolidayPresent(obj)
+                    if GiftPresentCache then break end
+                end
             end
         end
     end
+
+    local cached = GiftPresentCache
+    if cached and cached.Parent then
+        local prompt = cached:FindFirstChildWhichIsA("ProximityPrompt", true)
+        local part = cached:IsA("BasePart") and cached or cached:FindFirstChildWhichIsA("BasePart", true)
+        if prompt and part then return cached, part, prompt end
+    end
+    GiftPresentCache = nil
     return nil
 end
 
@@ -2820,41 +2837,49 @@ local function ProcessHolidayGift()
     end
 end
 
-local GiftBringScanAt = 0
+local GiftToolCache = {}
 local GiftBringBusy = false
+
+local function IsHolidayGiftTool(obj)
+    return obj and obj:IsA("Tool")
+        and string.find(string.lower(obj.Name), "holiday gift", 1, true) ~= nil
+end
+
+local function TrackGiftTool(obj)
+    if IsHolidayGiftTool(obj) then GiftToolCache[obj] = true end
+end
+
+local function UntrackGiftTool(obj)
+    GiftToolCache[obj] = nil
+end
+
+for _, obj in ipairs(Workspace:GetChildren()) do TrackGiftTool(obj) end
+Connections.GiftToolAdded = Workspace.ChildAdded:Connect(TrackGiftTool)
+Connections.GiftToolRemoved = Workspace.ChildRemoved:Connect(UntrackGiftTool)
 
 local function BringHolidayGifts()
     if not State.AutoBringGift or GiftBringBusy then return end
-    if os.clock() - GiftBringScanAt < 3 then return end
-    GiftBringScanAt = os.clock()
     GiftBringBusy = true
-
     local ok, err = pcall(function()
         local root = Root()
         if not root then return end
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if not State.AutoBringGift then break end
-            if obj:IsA("Tool") and string.find(string.lower(obj.Name), "holiday gift", 1, true) then
-                local handle = obj:FindFirstChild("Handle")
+
+        for tool in pairs(GiftToolCache) do
+            if not tool.Parent or not IsHolidayGiftTool(tool) then
+                GiftToolCache[tool] = nil
+            else
+                local handle = tool:FindFirstChild("Handle")
                 if handle and handle:IsA("BasePart") then
-                    if (root.Position - handle.Position).Magnitude > 8 then
-                        MoveTo(handle.Position + Vector3.new(0, 2, 0))
-                        root = Root()
-                        if not root then break end
-                    end
-                    if firetouchinterest then
-                        pcall(function()
-                            firetouchinterest(root, handle, 0)
-                            task.wait(0.08)
-                            firetouchinterest(root, handle, 1)
-                        end)
+                    handle.CFrame = root.CFrame
+                    if typeof(firetouchinterest) == "function" then
+                        firetouchinterest(root, handle, 0)
+                        firetouchinterest(root, handle, 1)
                     end
                     break
                 end
             end
         end
     end)
-
     GiftBringBusy = false
     if not ok then GiftStatus = "Erro ao trazer presente: " .. tostring(err):sub(1, 60) end
 end
