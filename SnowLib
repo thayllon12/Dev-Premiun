@@ -2616,13 +2616,14 @@ function Window:AddTab(config)
 	local name = config.Title or ("Tab" .. index)
 
 	local button = new("TextButton", {
-		Position = UDim2.fromOffset(7, 112 + (index - 1) * 40),
-		Size = UDim2.fromOffset(156, 36),
+		Name = "TabButton_" .. tostring(index),
+		LayoutOrder = index,
+		Size = UDim2.new(1, -2, 0, 36),
 		BackgroundColor3 = GOLD,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
-		Parent = self._window,
+		Parent = self._navScroll,
 	})
 	addCorner(button, 5)
 
@@ -2962,6 +2963,7 @@ function SnowLib:CreateWindow(config)
 		_overlay = overlay,
 		_tabs = {},
 		_navButtons = {},
+		_navScroll = navScroll,
 		_pages = {},
 		_popupConns = {},
 		_bgIndex = 1,
@@ -3017,6 +3019,36 @@ function SnowLib:CreateWindow(config)
 	})
 	addCorner(profileCard, 9)
 	addStroke(profileCard, BORDER, 1, 0.58)
+
+	-- Navegação lateral com rolagem para suportar qualquer quantidade de tabs.
+	local navScroll = new("ScrollingFrame", {
+		Name = "TabsScroll",
+		Position = UDim2.fromOffset(7, 110),
+		Size = UDim2.new(0, 156, 1, -120),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		ScrollBarImageColor3 = GOLD,
+		ScrollBarImageTransparency = 0.12,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		Active = true,
+		ClipsDescendants = true,
+		Parent = window,
+	})
+	new("UIListLayout", {
+		Padding = UDim.new(0, 4),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = navScroll,
+	})
+	new("UIPadding", {
+		PaddingTop = UDim.new(0, 2),
+		PaddingBottom = UDim.new(0, 4),
+		PaddingLeft = UDim.new(0, 1),
+		PaddingRight = UDim.new(0, 4),
+		Parent = navScroll,
+	})
 
 	local avatar = new("ImageLabel", {
 		Name = "PlayerAvatar",
