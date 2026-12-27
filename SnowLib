@@ -2620,6 +2620,7 @@ function Window:AddTab(config)
 		Name = "TabButton_" .. tostring(index),
 		Position = UDim2.fromOffset(1, (index - 1) * 40 + 2),
 		Size = UDim2.fromOffset(148, 36),
+		Active = true,
 		BackgroundColor3 = GOLD,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
@@ -3008,38 +3009,46 @@ function SnowLib:CreateWindow(config)
 		Parent = window,
 	})
 
-	-- ========== PERFIL DO JOGADOR NA SIDEBAR ==========
+	-- Sidebar isolada: perfil fixo e navegação rolável em áreas independentes.
+	local sidebar = new("Frame", {
+		Name = "SnowSidebar",
+		Position = UDim2.fromOffset(0, 34),
+		Size = UDim2.new(0, 170, 1, -34),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = window,
+	})
+
 	local profileCard = new("Frame", {
 		Name = "LocalPlayerProfile",
-		Position = UDim2.fromOffset(8, 43),
+		Position = UDim2.fromOffset(8, 9),
 		Size = UDim2.fromOffset(154, 59),
 		BackgroundColor3 = PANEL,
 		BackgroundTransparency = 0.72,
 		BorderSizePixel = 0,
-		Parent = window,
+		Parent = sidebar,
 	})
 	addCorner(profileCard, 9)
 	addStroke(profileCard, BORDER, 1, 0.58)
 
-	-- Navegação lateral com rolagem para suportar qualquer quantidade de tabs.
 	local navScroll = new("ScrollingFrame", {
 		Name = "TabsScroll",
-		Position = UDim2.fromOffset(7, 110),
-		Size = UDim2.new(0, 156, 1, -120),
+		Position = UDim2.fromOffset(7, 76),
+		Size = UDim2.new(0, 156, 1, -84),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		ScrollBarThickness = 3,
+		ScrollBarThickness = 4,
 		ScrollBarImageColor3 = GOLD,
-		ScrollBarImageTransparency = 0.12,
+		ScrollBarImageTransparency = 0.08,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingEnabled = true,
+		AutomaticCanvasSize = Enum.AutomaticSize.None,
 		CanvasSize = UDim2.new(0, 0, 0, 0),
 		Active = true,
 		ClipsDescendants = true,
-		Parent = window,
+		Parent = sidebar,
 	})
-	-- CanvasSize controlado manualmente para compatibilidade com executores mobile.
-	navScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 
 	local avatar = new("ImageLabel", {
 		Name = "PlayerAvatar",
