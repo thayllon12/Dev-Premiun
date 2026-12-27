@@ -2958,6 +2958,8 @@ function SnowLib:CreateWindow(config)
 		return b
 	end
 
+	local navScroll
+
 	local self = setmetatable({
 		_gui = gui,
 		_window = window,
@@ -3032,7 +3034,7 @@ function SnowLib:CreateWindow(config)
 	addCorner(profileCard, 9)
 	addStroke(profileCard, BORDER, 1, 0.58)
 
-	local navScroll = new("ScrollingFrame", {
+	navScroll = new("ScrollingFrame", {
 		Name = "TabsScroll",
 		Position = UDim2.fromOffset(7, 76),
 		Size = UDim2.new(0, 156, 1, -84),
@@ -3049,6 +3051,7 @@ function SnowLib:CreateWindow(config)
 		ClipsDescendants = true,
 		Parent = sidebar,
 	})
+	self._navScroll = navScroll
 
 	local avatar = new("ImageLabel", {
 		Name = "PlayerAvatar",
