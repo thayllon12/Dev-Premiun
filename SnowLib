@@ -2615,10 +2615,11 @@ function Window:AddTab(config)
 	local index = #self._tabs + 1
 	local name = config.Title or ("Tab" .. index)
 
+	self._navScroll.CanvasSize = UDim2.new(0, 0, 0, index * 40)
 	local button = new("TextButton", {
 		Name = "TabButton_" .. tostring(index),
-		LayoutOrder = index,
-		Size = UDim2.new(1, -2, 0, 36),
+		Position = UDim2.fromOffset(1, (index - 1) * 40 + 2),
+		Size = UDim2.fromOffset(148, 36),
 		BackgroundColor3 = GOLD,
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
@@ -3037,18 +3038,8 @@ function SnowLib:CreateWindow(config)
 		ClipsDescendants = true,
 		Parent = window,
 	})
-	new("UIListLayout", {
-		Padding = UDim.new(0, 4),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-		Parent = navScroll,
-	})
-	new("UIPadding", {
-		PaddingTop = UDim.new(0, 2),
-		PaddingBottom = UDim.new(0, 4),
-		PaddingLeft = UDim.new(0, 1),
-		PaddingRight = UDim.new(0, 4),
-		Parent = navScroll,
-	})
+	-- CanvasSize controlado manualmente para compatibilidade com executores mobile.
+	navScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
 
 	local avatar = new("ImageLabel", {
 		Name = "PlayerAvatar",
