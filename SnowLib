@@ -2615,7 +2615,47 @@ function Window:AddTab(config)
 	local index = #self._tabs + 1
 	local name = config.Title or ("Tab" .. index)
 
-	self._navScroll.CanvasSize = UDim2.new(0, 0, 0, index * 40)
+	local navScroll = self._navScroll
+	if not navScroll or not navScroll.Parent then
+		local sidebar = self._window and self._window:FindFirstChild("SnowSidebar")
+		if not sidebar and self._window then
+			sidebar = new("Frame", {
+				Name = "SnowSidebar",
+				Position = UDim2.fromOffset(0, 34),
+				Size = UDim2.new(0, 170, 1, -34),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ClipsDescendants = true,
+				Parent = self._window,
+			})
+		end
+		navScroll = sidebar and sidebar:FindFirstChild("TabsScroll")
+		if not navScroll and sidebar then
+			navScroll = new("ScrollingFrame", {
+				Name = "TabsScroll",
+				Position = UDim2.fromOffset(7, 76),
+				Size = UDim2.new(0, 156, 1, -84),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ScrollBarThickness = 4,
+				ScrollBarImageColor3 = GOLD,
+				ScrollingDirection = Enum.ScrollingDirection.Y,
+				ScrollingEnabled = true,
+				AutomaticCanvasSize = Enum.AutomaticSize.None,
+				CanvasSize = UDim2.new(0, 0, 0, 0),
+				Active = true,
+				ClipsDescendants = true,
+				Parent = sidebar,
+			})
+		end
+		self._navScroll = navScroll
+	end
+	if not navScroll then
+		log("AddTab: não foi possível criar TabsScroll; aba ignorada: " .. tostring(name))
+		return nil
+	end
+
+	navScroll.CanvasSize = UDim2.new(0, 0, 0, index * 40)
 	local button = new("TextButton", {
 		Name = "TabButton_" .. tostring(index),
 		Position = UDim2.fromOffset(1, (index - 1) * 40 + 2),
@@ -2625,7 +2665,7 @@ function Window:AddTab(config)
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
 		Text = "",
-		Parent = self._navScroll,
+		Parent = navScroll,
 	})
 	addCorner(button, 5)
 
