@@ -1285,21 +1285,53 @@ local function GetLocalizedQuestMob(mobName)
     return mobName
 end
 
-local function QuestTextMatchesMob(text, mobName)
-    if not text then return false, false end
-    local translated = GetLocalizedQuestMob(mobName)
-    local source = tostring(mobName or "")
-    local lowerText = string.lower(text)
-    local lowerTranslated = string.lower(tostring(translated or ""))
+local QuestsData = nil
+local QuestsDataLoaded = false
 
-    if source ~= "" and lowerText:find(string.lower(source), 1, true) then
-        return true, true
-    end
-    if lowerTranslated ~= "" and lowerText:find(lowerTranslated, 1, true) then
-        return true, true
+local function GetQuestMissionName(questName, questLevel)
+    if not QuestsDataLoaded then
+        QuestsDataLoaded = true
+        pcall(function()
+            QuestsData = require(ReplicatedStorage:WaitForChild("Quests"))
+        end)
     end
 
-    return false, translated ~= source
+    local questList = QuestsData and QuestsData[questName]
+    if type(questList) ~= "table" then return nil end
+
+    for _, mission in pairs(questList) do
+        if type(mission) == "table" and tonumber(mission.LevelReq) == tonumber(questLevel) then
+            return tostring(mission.Name or "")
+        end
+    end
+    return nil
+end
+
+local function QuestTextMatchesMob(text, quest)
+    if not text or type(quest) ~= "table" then return false, false end
+
+    local lowerText = string.lower(tostring(text))
+    local mobName = tostring(quest.NameMon or "")
+    local translatedMob = GetLocalizedQuestMob(mobName)
+    local missionName = GetQuestMissionName(quest.NameQuest, quest.LevelQuest)
+    local translatedMission = missionName and GetLocalizedQuestMob(missionName) or nil
+
+    local candidates = {mobName, translatedMob, missionName, translatedMission}
+    local translationKnown = false
+
+    for _, candidate in ipairs(candidates) do
+        candidate = tostring(candidate or "")
+        if candidate ~= "" then
+            if candidate ~= mobName and candidate ~= missionName then
+                translationKnown = true
+            end
+            if lowerText:find(string.lower(candidate), 1, true) then
+                return true, true
+            end
+        end
+    end
+
+    return false, translationKnown
 end
 
 local function TakeBakerQuest()
@@ -2005,7 +2037,7 @@ function LevelFarmStep()
 
     State.CurrentTarget = q.NameMon
     local text = QuestText()
-    local onQuest, languageMatchKnown = QuestTextMatchesMob(text, q.NameMon)
+    local onQuest, languageMatchKnown = QuestTextMatchesMob(text, q)
 
     if onQuest then
         QuestMismatchSince = 0
