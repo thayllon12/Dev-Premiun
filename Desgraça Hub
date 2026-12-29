@@ -1228,14 +1228,27 @@ local function FindMob(names, stored)
 end
 
 local function QuestText()
-    local gui = Player:FindFirstChild("PlayerGui")
-    local main = gui and gui:FindFirstChild("Main")
-    local quest = main and main:FindFirstChild("Quest")
-    if not quest or not quest.Visible then return nil end
-    local container = quest:FindFirstChild("Container")
-    local title = container and container:FindFirstChild("QuestTitle")
-    local label = title and title:FindFirstChild("Title")
-    return label and label.Text or ""
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    local hudRoot = playerGui and playerGui:FindFirstChild("HUDRoot")
+    local root = hudRoot and hudRoot:FindFirstChild("Root")
+    local hud = root and root:FindFirstChild("HUD")
+    local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
+    local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
+    if not questWindow or not questWindow.Visible then return nil end
+
+    local header = questWindow:FindFirstChild("Header")
+    local title = header and header:FindFirstChild("Title")
+    if not title then return nil end
+
+    local questTitle = title:IsA("TextLabel") or title:IsA("TextButton")
+        and title.Text or nil
+    if questTitle == nil then
+        local textObject = title:FindFirstChildWhichIsA("TextLabel", true)
+            or title:FindFirstChildWhichIsA("TextButton", true)
+        questTitle = textObject and textObject.Text or nil
+    end
+    if type(questTitle) ~= "string" or questTitle == "" then return nil end
+    return questTitle
 end
 
 local function TakeBakerQuest()
