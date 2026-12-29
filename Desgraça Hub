@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
+local LocalizationService = game:GetService("LocalizationService")
 
 local Player = Players.LocalPlayer
 local Window = SnowLib:CreateWindow({
@@ -1258,6 +1259,49 @@ local function QuestText()
     return nil
 end
 
+local QuestTranslator = nil
+local QuestTranslatorLoaded = false
+
+local function GetLocalizedQuestMob(mobName)
+    mobName = tostring(mobName or "")
+    if mobName == "" then return nil end
+
+    if not QuestTranslatorLoaded then
+        QuestTranslatorLoaded = true
+        pcall(function()
+            QuestTranslator = LocalizationService:GetTranslatorForPlayerAsync(Player)
+        end)
+    end
+
+    if QuestTranslator then
+        local ok, translated = pcall(function()
+            return QuestTranslator:Translate(game, mobName)
+        end)
+        if ok and type(translated) == "string" and translated ~= "" then
+            return translated
+        end
+    end
+
+    return mobName
+end
+
+local function QuestTextMatchesMob(text, mobName)
+    if not text then return false, false end
+    local translated = GetLocalizedQuestMob(mobName)
+    local source = tostring(mobName or "")
+    local lowerText = string.lower(text)
+    local lowerTranslated = string.lower(tostring(translated or ""))
+
+    if source ~= "" and lowerText:find(string.lower(source), 1, true) then
+        return true, true
+    end
+    if lowerTranslated ~= "" and lowerText:find(lowerTranslated, 1, true) then
+        return true, true
+    end
+
+    return false, translated == source
+end
+
 local function TakeBakerQuest()
     local text = QuestText()
     if text and string.find(text, "Head Baker", 1, true) then return true end
@@ -1961,9 +2005,7 @@ function LevelFarmStep()
 
     State.CurrentTarget = q.NameMon
     local text = QuestText()
-    local normalizedText = text and text:lower() or nil
-    local normalizedMob = tostring(q.NameMon):lower()
-    local onQuest = normalizedText and normalizedText:find(normalizedMob, 1, true) ~= nil
+    local onQuest, languageMatchKnown = QuestTextMatchesMob(text, q.NameMon)
 
     if onQuest then
         QuestMismatchSince = 0
@@ -1992,7 +2034,7 @@ function LevelFarmStep()
         return
     end
 
-    if text then
+    if text and languageMatchKnown then
         local mismatchKey = tostring(q.NameQuest) .. "|" .. tostring(text)
         if QuestMismatchKey ~= mismatchKey then
             QuestMismatchKey = mismatchKey
@@ -2009,6 +2051,19 @@ function LevelFarmStep()
         QuestAbandonCooldown = os.clock() + 3
         QuestMismatchSince = 0
         QuestMismatchKey = nil
+        return
+    end
+
+    if text and not languageMatchKnown then
+        QuestMismatchSince = 0
+        QuestMismatchKey = nil
+        State.CurrentTask = "Quest ativa - verificando idioma..."
+        local mob = FindMob({q.NameMon})
+        if mob then
+            Attack(mob)
+        else
+            MoveTo(q.CFrameMon.Position)
+        end
         return
     end
 
