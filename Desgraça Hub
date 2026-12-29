@@ -60,7 +60,7 @@ RaidStarting = 0
 LastPosition = nil
 TurboBlocked = 0
 TurboMax = 2.8      -- margem antes dos 3s
-TurboRecharge = 30  -- espera sรณ depois de rollback
+TurboRecharge = 30  -- espera só depois de rollback
 TurboPause = 0.6    -- desacelerado por esse tempo, o contador zera
 TurboUsed = 0
 TurboLastFast = 0
@@ -122,7 +122,7 @@ Connections.Hold = RunService.Stepped:Connect(function()
     end
 end)
 
--- Posiรงรตes fixas por mar (Sea 3 confirmado pelo usuรกrio)
+-- Posições fixas por mar (Sea 3 confirmado pelo usuário)
 SeaPoints = {
     [1] = {
         zioles = Vector3.new(-1004, 9, 1725),
@@ -320,8 +320,8 @@ end
 local function GetHitSender()
     if type(HitSender) == "function" then return HitSender end
 
-    -- O sender do combate fica no ambiente do mรณdulo Net, nรฃo em qualquer
-    -- LocalScript aleatรณrio do PlayerScripts.
+    -- O sender do combate fica no ambiente do módulo Net, não em qualquer
+    -- LocalScript aleatório do PlayerScripts.
     local getter = getmenv or getsenv
     local modules = ReplicatedStorage:FindFirstChild("Modules")
     local net = modules and modules:FindFirstChild("Net")
@@ -393,8 +393,8 @@ local function HitNearby()
     end
     if #bladeHits == 0 then return end
 
-    -- Mesmo formato usado pelo controlador de combate: remove o alvo primรกrio
-    -- da lista e envia os demais como hits secundรกrios.
+    -- Mesmo formato usado pelo controlador de combate: remove o alvo primário
+    -- da lista e envia os demais como hits secundários.
     local primary = table.remove(bladeHits)
     local primaryPart = primary and primary[2]
     if not primaryPart then return end
@@ -411,7 +411,7 @@ end
 local function FindFruitForFastAttack()
     local character = Character()
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    -- Prioriza a fruta que jรก estรก equipada; se nรฃo houver, usa a da mochila.
+    -- Prioriza a fruta que já está equipada; se não houver, usa a da mochila.
     if character then
         for _, tool in ipairs(character:GetChildren()) do
             if tool:IsA("Tool") and (tool.ToolTip == "Blox Fruit" or tool.Name:match(" Fruit$") ~= nil) and tool:FindFirstChild("LeftClickRemote") then
@@ -442,8 +442,8 @@ local function HitNearbyFruit(tool)
     local combo = FruitFastCombo
     FruitFastCombo = FruitFastCombo % 4 + 1
 
-    -- Frutas M1 comuns aceitam o vetor de clique padrรฃo; frutas com M1
-    -- direcional recebem um disparo por alvo prรณximo.
+    -- Frutas M1 comuns aceitam o vetor de clique padrão; frutas com M1
+    -- direcional recebem um disparo por alvo próximo.
     local directionalFruit = fruitName == "Blade Fruit" or fruitName == "Gas Fruit"
         or fruitName == "Blade-Blade" or fruitName == "Gas-Gas"
     if directionalFruit then
@@ -478,13 +478,13 @@ task.spawn(function()
                 pcall(HitNearbyFruit, fruitTool)
             end
 
-            -- Mantรฉm o ataque normal ativo; nรฃo deixa uma fruta guardada
+            -- Mantém o ataque normal ativo; não deixa uma fruta guardada
             -- na Backpack bloquear o FastAttack de Melee/Sword.
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
                 -- Fast Attack usa somente os remotes de combate; sem clique virtual na tela.
                 pcall(HitNearby)
             elseif equipped and equipped.ToolTip == "Blox Fruit" and not fruitTool then
-                -- Nรฃo injeta clique de tela para tentar ativar a fruta.
+                -- Não injeta clique de tela para tentar ativar a fruta.
             end
         end
         if State.FastAttack or State.AutoCandy or os.clock() < AttackingUntil then
@@ -530,7 +530,7 @@ local function Attack(model)
     if click and tool.ToolTip == "Blox Fruit" and not State.FastAttack then
         click:FireServer((targetRoot.Position - root.Position).Unit, 1)
     elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
-        -- Nenhuma entrada de mouse/toque รฉ simulada pelo hub.
+        -- Nenhuma entrada de mouse/toque é simulada pelo hub.
     end
     return true
 end
@@ -600,7 +600,7 @@ GIFT_RANGE = 60
 GIFT_HOVER = Vector3.new(0, 6, 0)
 CandyBroken = 0
 
--- Parte que o servidor aceita: Model.GiftBox.BoxBody (igual ao cรณdigo do Cobalt)
+-- Parte que o servidor aceita: Model.GiftBox.BoxBody (igual ao código do Cobalt)
 function GiftPart(box)
     if not box then return nil end
     local rig = box:FindFirstChild("GiftBox")
@@ -615,7 +615,7 @@ function GiftPart(box)
     return box:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Caixa mais perto que ainda nรฃo quebrou e tem menos de 3 hits
+-- Caixa mais perto que ainda não quebrou e tem menos de 3 hits
 function GiftTarget()
     local root = Root()
     local folder = Workspace:FindFirstChild(GIFT_FOLDER)
@@ -634,7 +634,7 @@ function GiftTarget()
     return best
 end
 
--- Bate na caixa igual ao cรณdigo do Cobalt: RE/RegisterHit:FireServer(BoxBody)
+-- Bate na caixa igual ao código do Cobalt: RE/RegisterHit:FireServer(BoxBody)
 function HitGift()
     local box = GiftTarget()
     local part = box and GiftPart(box)
@@ -650,7 +650,7 @@ function HitGift()
     return true
 end
 
--- Melee ou Sword, o que tiver mais nรญvel (usado no auto box)
+-- Melee ou Sword, o que tiver mais nível (usado no auto box)
 function EquipCandyWeapon()
     local humanoid = Humanoid(Character())
     if not humanoid then return nil end
@@ -680,7 +680,7 @@ function GiftMob()
     return best, bestDistance
 end
 
--- Farm de candy: vai atรฉ a caixa e bate atรฉ quebrar, depois troca
+-- Farm de candy: vai até a caixa e bate até quebrar, depois troca
 CandyBroken = 0
 LastGiftBox = nil
 XmasRolls = 0
@@ -721,7 +721,7 @@ function FarmCandy()
     local hover = part.Position + GIFT_HOVER
     State.CurrentTarget = box.Name
     if (root.Position - part.Position).Magnitude > GIFT_RANGE / 2 then
-        State.CurrentTask = "Indo atรฉ a caixa de presente"
+        State.CurrentTask = "Indo até a caixa de presente"
         MoveTo(hover)
         return
     end
@@ -894,7 +894,7 @@ local function StoreFruitTool(tool)
     return true
 end
 
--- Frutas guardadas com preรงo em Beli dentro do filtro
+-- Frutas guardadas com preço em Beli dentro do filtro
 function UnstoreCandidates()
     local list = {}
     local stored, _, ready = GetFruitSnapshot()
@@ -914,12 +914,12 @@ task.spawn(function()
         if State.AutoUnstore then
             pcall(function()
                 if #GetFruitTools() > 0 then
-                    UnstoreStatus = "Vocรช jรก estรก com uma fruta"
+                    UnstoreStatus = "Você já está com uma fruta"
                     return
                 end
                 table.clear(Unstored)
                 if FindTool(function(item) return item.Name == "Special Microchip" end) then
-                    UnstoreStatus = "Pausado: jรก tem microchip"
+                    UnstoreStatus = "Pausado: já tem microchip"
                     return
                 end
                 if os.clock() < RaidStarting or Priority == 4 then
@@ -928,7 +928,7 @@ task.spawn(function()
                 end
                 local list, ready = UnstoreCandidates()
                 if not ready then
-                    UnstoreStatus = "Inventรกrio ainda carregando"
+                    UnstoreStatus = "Inventário ainda carregando"
                     return
                 end
                 if #list == 0 then
@@ -941,11 +941,11 @@ task.spawn(function()
                     task.wait(1)
                     if #GetFruitTools() > 0 then
                         UnstoreStatus = "Tirou " .. fruit.Name
-                        table.insert(State.FruitLog, 1, "๐“ค " .. fruit.Name .. " desarmazenada")
+                        table.insert(State.FruitLog, 1, "📤 " .. fruit.Name .. " desarmazenada")
                         return
                     end
                 end
-                UnstoreStatus = "O jogo recusou retirar (cooldown ou nรญvel)"
+                UnstoreStatus = "O jogo recusou retirar (cooldown ou nível)"
             end)
         end
     end
@@ -967,13 +967,13 @@ local function RefreshFruitEvents()
             local added = quantity - (State.LastBackpackSnapshot[name] or 0)
             if added > 0 then
                 State.FruitPickupCount += added
-                table.insert(State.FruitLog, 1, "๐ " .. name .. " x" .. added .. " na mochila")
+                table.insert(State.FruitLog, 1, "🍎 " .. name .. " x" .. added .. " na mochila")
             end
         end
         for name, quantity in pairs(stored) do
             local added = quantity - (State.LastStoredSnapshot[name] or 0)
             if added > 0 then
-                table.insert(State.FruitLog, 1, "๐“ฆ " .. name .. " +" .. added .. " guardada")
+                table.insert(State.FruitLog, 1, "📦 " .. name .. " +" .. added .. " guardada")
                 SessionStored[name] = (SessionStored[name] or 0) + added
             end
         end
@@ -1054,8 +1054,8 @@ local function RaidIslandPosition()
 end
 
 local function FindRaidFruitFromBackpack()
-    -- Mesmo critรฉrio do StoreFruitTool: usa uma Tool de fruta real na Backpack.
-    -- Nรฃo procura em getnilinstances e nรฃo pega a fruta equipada no Character.
+    -- Mesmo critério do StoreFruitTool: usa uma Tool de fruta real na Backpack.
+    -- Não procura em getnilinstances e não pega a fruta equipada no Character.
     local backpack = Player:FindFirstChildOfClass("Backpack")
     if not backpack then return nil end
 
@@ -1072,13 +1072,13 @@ local function HasRaidChip()
     end) ~= nil
 end
 
--- Confere no servidor se a compra do chip estรก disponรญvel antes de voar atรฉ o NPC
+-- Confere no servidor se a compra do chip está disponível antes de voar até o NPC
 local function ChipAvailable()
     local ok, result = Invoke("RaidsNpc", "Check")
     return ok and result ~= nil and result ~= false and result ~= "" 
 end
 
--- Teletransporte pelo requestEntrance quando o destino estรก longe (Sea 3 castelo)
+-- Teletransporte pelo requestEntrance quando o destino está longe (Sea 3 castelo)
 local function FastTravelIfFar(target)
     local root = Root()
     if not root or Sea ~= 3 then return end
@@ -1096,7 +1096,7 @@ local function GoToChipNpc()
     FastTravelIfFar(point)
     root = Root()
     if (root.Position - point).Magnitude > 12 then
-        State.CurrentTask = "Indo atรฉ o NPC do chip"
+        State.CurrentTask = "Indo até o NPC do chip"
         State.CurrentTarget = "Chip NPC"
         if not MoveTo(point + Vector3.new(0, 3, 0)) then return false end
     end
@@ -1116,7 +1116,7 @@ local function BuyRaidChip()
         return false
     end
     if not GoToChipNpc() then
-        State.RaidChipStatus = "Indo atรฉ o NPC do chip"
+        State.RaidChipStatus = "Indo até o NPC do chip"
         return false
     end
     local advanced = State.SelectedChip == "Phoenix" or State.SelectedChip == "Dough"
@@ -1183,16 +1183,16 @@ local function GoToZioles()
     local npcPart = FindZiolesPosition()
     local target = npcPart and npcPart.Position or point
     if not target then
-        State.RandomFruitStatus = "Zioles nรฃo encontrado neste mar"
+        State.RandomFruitStatus = "Zioles não encontrado neste mar"
         return false
     end
     FastTravelIfFar(target)
     root = Root()
     if (root.Position - target).Magnitude > 12 then
-        State.CurrentTask = "Indo atรฉ Zioles para roletar fruta"
+        State.CurrentTask = "Indo até Zioles para roletar fruta"
         State.CurrentTarget = "Zioles"
         if not MoveTo(target + Vector3.new(0, 3, 0)) then
-            State.RandomFruitStatus = "Nรฃo consegui chegar perto de Zioles"
+            State.RandomFruitStatus = "Não consegui chegar perto de Zioles"
             return false
         end
     end
@@ -1325,7 +1325,7 @@ local function HasItem(name)
     return FindTool(function(item) return item.Name == name end) ~= nil
 end
 
--- Conta um item pelo nome (aceita nome de exibiรงรฃo ou StorageKey, ex.: "Conjured Cocoa")
+-- Conta um item pelo nome (aceita nome de exibição ou StorageKey, ex.: "Conjured Cocoa")
 function ItemCount(key)
     local lowerKey = key:lower()
     local function same(name)
@@ -1376,7 +1376,7 @@ local function FarmDough()
         CocoaCount = ItemCount("Conjured Cocoa")
     end
     if not CocoaCount then
-        State.CurrentTask = "Lendo o inventรกrio de cacau"
+        State.CurrentTask = "Lendo o inventário de cacau"
         return
     end
     State.CurrentTask = "Dough King: cacau " .. math.min(CocoaCount, 10) .. "/10"
@@ -1419,7 +1419,7 @@ function EnterCastle()
     return true
 end
 
--- Voa atรฉ o laboratรณrio da raid e aperta o botรฃo
+-- Voa até o laboratório da raid e aperta o botão
 function StartRaid()
     local root = Root()
     if not root then return end
@@ -1428,20 +1428,20 @@ function StartRaid()
     if not second and EnterCastle() then return end
     local detector = GetRaidSummonDetector()
     if not detector then
-        State.CurrentTask = "Voando para o laboratรณrio da raid"
+        State.CurrentTask = "Voando para o laboratório da raid"
         if MoveTo(second and Sea2Lab or Sea3Lab) then
-            State.CurrentTask = "Procurando o botรฃo da raid"
+            State.CurrentTask = "Procurando o botão da raid"
         end
         return
     end
     local button = detector.Parent
     local spot = button.Position + Vector3.new(0, 4, 0)
     if (root.Position - spot).Magnitude > 10 then
-        State.CurrentTask = "Voando atรฉ o botรฃo da raid"
+        State.CurrentTask = "Voando até o botão da raid"
         if not MoveTo(spot) then return end
     end
     if type(fireclickdetector) ~= "function" then
-        State.CurrentTask = "Executor sem fireclickdetector: aperte o botรฃo"
+        State.CurrentTask = "Executor sem fireclickdetector: aperte o botão"
         return
     end
     if os.clock() - State.LastSummon >= 10 then
@@ -1546,7 +1546,7 @@ function NextRoll()
         ZiolesNext = os.clock() + 60
         local price, info = GachaPrice("ZiolesGacha")
         if not info then
-            State.RandomFruitStatus = "Roleta nรฃo respondeu"
+            State.RandomFruitStatus = "Roleta não respondeu"
         elseif info.Level and info.Level.RequirementMet == false then
             State.RandomFruitStatus = "Level insuficiente para roletar"
         elseif price and (DataValue("Beli") or 0) < price then
@@ -1585,7 +1585,7 @@ function RollFruit()
             XmasRolls += 1
             XmasNext = os.clock() + 10
             State.RandomFruitStatus = "Roletou Natal (candy " .. candy .. ")"
-            table.insert(State.FruitLog, 1, "๐ Roleta de Natal feita")
+            table.insert(State.FruitLog, 1, "🎄 Roleta de Natal feita")
         else
             XmasNext = os.clock() + 300
             State.RandomFruitStatus = "Natal recusado, vai na roleta normal"
@@ -1593,11 +1593,11 @@ function RollFruit()
     elseif (DataValue("Beli") or 0) < beli or #GetFruitTools() > fruits then
         Saved.NextFruitRoll = os.time() + 7200
         Persist()
-        State.RandomFruitStatus = "Fruta roletada, prรณxima em 2h"
-        table.insert(State.FruitLog, 1, "๐ฒ Fruta roletada no Zioles")
+        State.RandomFruitStatus = "Fruta roletada, próxima em 2h"
+        table.insert(State.FruitLog, 1, "🎲 Fruta roletada no Zioles")
     else
         ZiolesNext = os.clock() + 300
-        State.RandomFruitStatus = "Roleta indisponรญvel: " .. tostring(result):sub(1, 60)
+        State.RandomFruitStatus = "Roleta indisponível: " .. tostring(result):sub(1, 60)
     end
     return true
 end
@@ -1799,45 +1799,45 @@ end
 
 Details = {
     SelectWeapon = {"sword", "Arma usada com o Auto Weapon desligado."},
-    AutoWeapon = {"sword", "Equipa a melhor pelos status. Sword ganha atรฉ 250 de diferenรงa."},
-    AutoQuestCake = {"list", "Pega a missรฃo do Head Baker e farma todos."},
+    AutoWeapon = {"sword", "Equipa a melhor pelos status. Sword ganha até 250 de diferença."},
+    AutoQuestCake = {"list", "Pega a missão do Head Baker e farma todos."},
     AutoKatakuri = {"target", "Farma os 500 NPCs da ilha do bolo."},
     AutoSpawnCakePrince = {"lock", "Spawna o Katakuri quando estiver liberado."},
     AutoKillCakePrince = {"x-circle", "Mata o Katakuri quando ele spawnar."},
     AutoDoughKingFarm = {"box", "Junta cacau, God's Chalice e Sweet Chalice."},
     AutoKillDoughKing = {"target", "Mata o Dough King quando ele spawnar."},
-    AutoRandomFruits = {"refresh-cw", "Gira uma fruta aleatรณria quando puder."},
-    AutoStorageFruits = {"save", "Guarda no inventรกrio as frutas coletadas."},
+    AutoRandomFruits = {"refresh-cw", "Gira uma fruta aleatória quando puder."},
+    AutoStorageFruits = {"save", "Guarda no inventário as frutas coletadas."},
     AutoBringFruits = {"download", "Puxa na hora as frutas do mapa."},
-    AutoTweenFruits = {"send", "Voa atรฉ a fruta em vez de puxar."},
-    AutoPirateRaid = {"bell", "Vai ao castelo sรณ quando a raid comeรงar."},
-    FruitsESP = {"eye", "Mostra nome e distรขncia das frutas."},
+    AutoTweenFruits = {"send", "Voa até a fruta em vez de puxar."},
+    AutoPirateRaid = {"bell", "Vai ao castelo só quando a raid começar."},
+    FruitsESP = {"eye", "Mostra nome e distância das frutas."},
     SelectChip = {"list", "Escolhe o chip da raid."},
     BuySelectedChip = {"download", "Compra o chip escolhido agora."},
     AutoBuySelectedChip = {"refresh-cw", "Compra o chip sempre que puder."},
-    AutoRaidFull = {"charge", "Voa atรฉ o Castelo do Mar, comeรงa e completa a raid."},
+    AutoRaidFull = {"charge", "Voa até o Castelo do Mar, começa e completa a raid."},
     RaidAura45 = {"target", "Elimina os NPCs das ilhas 4 e 5."},
-    UnstorePrice = {"sliders-horizontal", "Preรงo mรกximo em Beli da fruta que pode sair."},
-    StoreFilter = {"sliders-horizontal", "Raridade mรญnima que serรก guardada."},
+    UnstorePrice = {"sliders-horizontal", "Preço máximo em Beli da fruta que pode sair."},
+    StoreFilter = {"sliders-horizontal", "Raridade mínima que será guardada."},
     AutoUnstorageFruits = {"folder-open", "Tira primeiro a fruta mais barata dentro do filtro."},
-    AutoUseLeftoverFruits = {"trash", "Usa na raid as frutas que nรฃo couberam."},
-    FastAttack = {"sword", "Ataca rรกpido, mesmo sem farm ligado."},
+    AutoUseLeftoverFruits = {"trash", "Usa na raid as frutas que não couberam."},
+    FastAttack = {"sword", "Ataca rápido, mesmo sem farm ligado."},
     BringNPC = {"user", "Junta os NPCs durante o farm e a raid."},
-    Turbo = {"charge", "Rajadas de atรฉ 3s. Rollback: volta em 30s. Raid: TP nos NPCs."},
+    Turbo = {"charge", "Rajadas de até 3s. Rollback: volta em 30s. Raid: TP nos NPCs."},
     FlightSpeed = {"scale", "Velocidade normal do voo."},
     FarmAttackHeight = {"upload", "Altura acima dos NPCs."},
-    ActionDelay = {"settings", "Intervalo entre as aรงรตes do farm."},
-    AutoV3 = {"user", "Ativa a habilidade da raรงa V3."},
+    ActionDelay = {"settings", "Intervalo entre as ações do farm."},
+    AutoV3 = {"user", "Ativa a habilidade da raça V3."},
     AutoCandy = {"gift", "Bate nas caixas, mata os NPCs que nascem e equipa Melee ou Sword."},
     AutoSantaRestock = {"package", "Papai Noel: troca meias (Restock) a cada 60s."},
     AutoTreeElf = {"trees", "Tree Elf: invoca (Summon) a cada 60s."},
-    AutoSleigh = {"navigation", "Trenรณ: faz a viagem completa (Call, Bergs, Pickup, Depart, Landing, Done) a cada 2 min."},
-    AutoChimney = {"home", "Chaminรฉ: pula na mais perto, entra na sala e na casa a cada 60s."},
+    AutoSleigh = {"navigation", "Trenó: faz a viagem completa (Call, Bergs, Pickup, Depart, Landing, Done) a cada 2 min."},
+    AutoChimney = {"home", "Chaminé: pula na mais perto, entra na sala e na casa a cada 60s."},
     AutoKrampusExpress = {"train", "Krampus Express: Begin a cada 2min. Gasta meias/ornamentos. Experimental."},
     AutoKrampusGate = {"map", "Krampus Gate: Enter a cada 60s. Experimental."},
     AutoXmasRoll = {"star", "Roleta de Natal no Zioles. Sem candy, usa a normal."},
     AutoV4 = {"charge", "Transforma na V4 com a barra cheia."},
-    StopAll = {"x-circle", "Desliga todas as automaรงรตes."},
+    StopAll = {"x-circle", "Desliga todas as automações."},
     UnloadHub = {"x", "Fecha o hub."}
 }
 
@@ -1882,6 +1882,116 @@ Window.AddTab = function(self, info)
     return tab
 end
 
+-- ===== 15 ABAS NA ORDEM DO HUB DE REFERÊNCIA =====
+-- Componentes sem funções (nomes extraídos do arquivo de referência).
+-- Nossas funções são ligadas a estas abas.
+local function Noop() end
+local function Add(tab, kind, name, cfg)
+    cfg = cfg or {}
+    cfg.Callback = cfg.Callback or Noop
+    if kind == "Toggle" then return tab:AddToggle(name, cfg) end
+    if kind == "Slider" then return tab:AddSlider(name, cfg) end
+    if kind == "Dropdown" then return tab:AddDropdown(name, cfg) end
+    if kind == "Button" then return tab:AddButton(name, cfg) end
+    if kind == "Input" then return tab:AddInput(name, cfg) end
+end
+
+TabFarm = Window:AddTab({Title = "Farm", Icon = "swords"})
+TabStats = Window:AddTab({Title = "Stats", Icon = "sliders-horizontal"})
+TabEvent = Window:AddTab({Title = "Event", Icon = "zap"})
+TabSea = Window:AddTab({Title = "Sea", Icon = "globe"})
+TabMelee = Window:AddTab({Title = "Melee", Icon = "swords"})
+TabHaki = Window:AddTab({Title = "Haki", Icon = "eye"})
+TabItems = Window:AddTab({Title = "Items", Icon = "tag"})
+TabRace = Window:AddTab({Title = "Race", Icon = "user"})
+TabRaid = Window:AddTab({Title = "Raid", Icon = "zap"})
+TabTravel = Window:AddTab({Title = "Travel", Icon = "globe"})
+TabBoss = Window:AddTab({Title = "Boss", Icon = "crown"})
+TabEvents = Window:AddTab({Title = "Events", Icon = "zap"})
+TabPlayer = Window:AddTab({Title = "Player", Icon = "user"})
+TabFishing = Window:AddTab({Title = "Fishing", Icon = "globe"})
+TabSettings = Window:AddTab({Title = "Settings", Icon = "settings"})
+
+-- Componentes extraídos (sem função)
+TabFarm:AddSection("Level")
+Add(TabFarm, "Dropdown", "PH_Farm_Mode", {Title = "Select Mode", Values = {"Level"}, Default = "Level"})
+Add(TabFarm, "Toggle", "PH_Farm_Auto", {Title = "Auto Farm", Default = false})
+TabFarm:AddSection("Fruit")
+Add(TabFarm, "Toggle", "PH_Fruit_Find", {Title = "Auto Find Fruit", Default = false})
+Add(TabFarm, "Toggle", "PH_Fruit_Buy", {Title = "Auto Buy Fruit", Default = false})
+Add(TabFarm, "Toggle", "PH_Fruit_Store", {Title = "Auto Store Fruit", Default = false})
+TabFarm:AddSection("Mastery")
+Add(TabFarm, "Dropdown", "PH_Mast_Weapon", {Title = "Select Mastery", Values = {"Blox Fruit", "Gun"}, Default = "Blox Fruit"})
+Add(TabFarm, "Toggle", "PH_Mast_Farm", {Title = "Farm Mastery", Default = false})
+Add(TabFarm, "Toggle", "PH_Mast_V4", {Title = "Sword Mastery On V4", Default = false})
+
+TabStats:AddSection("Points")
+TabStats:AddSection("Reset")
+Add(TabStats, "Button", "PH_Stat_Reset", {Title = "Refund all points", ButtonTitle = "Reset"})
+
+TabEvent:AddSection("Halloween")
+Add(TabEvent, "Toggle", "PH_Evt_Halloween", {Title = "Auto Halloween", Default = false})
+
+TabSea:AddSection("Setup")
+Add(TabSea, "Dropdown", "PH_Sea_Boat", {Title = "Select Boat", Values = {"Default"}, Default = "Default"})
+Add(TabSea, "Dropdown", "PH_Sea_Zone", {Title = "Select Zone", Values = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"}, Default = "Level 1"})
+Add(TabSea, "Dropdown", "PH_Sea_Events", {Title = "Select Sea Events", Values = {"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha"}, Default = "Sea Beast"})
+Add(TabSea, "Dropdown", "PH_Sea_Weapon", {Title = "Select Weapon", Values = {"Melee", "Sword", "Gun", "Blox Fruit"}, Default = "Melee"})
+TabSea:AddSection("Hunt")
+Add(TabSea, "Toggle", "PH_Sea_Auto", {Title = "Auto Sea Event", Default = false})
+
+TabMelee:AddSection("One Click")
+Add(TabMelee, "Button", "PH_Melee_OneClick", {Title = "Whole road to Godhuman", ButtonTitle = "Start"})
+TabHaki:AddSection("Abilities")
+TabHaki:AddSection("Instinct")
+TabHaki:AddSection("Colours")
+
+TabItems:AddSection("Swords")
+TabItems:AddSection("Guns")
+TabItems:AddSection("Accessories")
+
+TabRace:AddSection("Evolve")
+Add(TabRace, "Toggle", "PH_Race_Evolve", {Title = "Evolve", Default = false})
+
+TabRaid:AddSection("Raid")
+Add(TabRaid, "Dropdown", "PH_Raid_Chip", {Title = "Select Chip", Values = {"Flame", "Ice", "Quake", "Light", "Dark", "Magma"}, Default = "Flame"})
+Add(TabRaid, "Button", "PH_Raid_Buy", {Title = "Buy chip", ButtonTitle = "Buy"})
+
+TabTravel:AddSection("Server")
+Add(TabTravel, "Button", "PH_Travel_Hop", {Title = "Server", ButtonTitle = "Hop"})
+Add(TabTravel, "Button", "PH_Travel_Switch", {Title = "Switch Team", ButtonTitle = "Switch"})
+Add(TabTravel, "Toggle", "PH_Travel_ESP", {Title = "ESP", Default = false})
+Add(TabTravel, "Toggle", "PH_Travel_Utility", {Title = "Utility", Default = false})
+Add(TabTravel, "Button", "PH_Travel_Tween", {Title = "Tween To NPC", ButtonTitle = "Tween"})
+Add(TabTravel, "Button", "PH_Travel_StopTween", {Title = "Stop Tween", ButtonTitle = "Stop"})
+Add(TabTravel, "Input", "PH_Travel_JobId", {Title = "Join Job Id", Placeholder = "Job Id"})
+
+TabBoss:AddSection("Summon")
+TabBoss:AddSection("Hunt")
+
+TabEvents:AddSection("Leviathan")
+TabEvents:AddSection("Islands")
+TabEvents:AddSection("Chests")
+
+TabPlayer:AddSection("Team")
+Add(TabPlayer, "Toggle", "PH_Player_Items", {Title = "Show All Account Items", Default = false})
+Add(TabPlayer, "Toggle", "PH_Player_FPS", {Title = "FPS Boost", Default = false})
+Add(TabPlayer, "Toggle", "PH_Player_FixLag", {Title = "Ultra Fix Lag", Default = false})
+Add(TabPlayer, "Button", "PH_Player_Codes", {Title = "Redeem All Codes", ButtonTitle = "Redeem"})
+Add(TabPlayer, "Button", "PH_Player_Info", {Title = "Server Info", ButtonTitle = "Show"})
+
+TabFishing:AddSection("Fishing")
+Add(TabFishing, "Dropdown", "PH_Fish_Rod", {Title = "Rod", Values = {"Default"}, Default = "Default"})
+Add(TabFishing, "Dropdown", "PH_Fish_Bait", {Title = "Bait", Values = {"Default"}, Default = "Default"})
+Add(TabFishing, "Dropdown", "PH_Fish_Spot", {Title = "Spot", Values = {"Default"}, Default = "Default"})
+Add(TabFishing, "Button", "PH_Fish_SaveSpot", {Title = "Save Spot Here", ButtonTitle = "Save"})
+
+TabSettings:AddSection("Config")
+Add(TabSettings, "Button", "PH_Set_Config", {Title = "Config", ButtonTitle = "Save"})
+Add(TabSettings, "Button", "PH_Set_ResetConfig", {Title = "Reset Config", ButtonTitle = "Reset"})
+Add(TabSettings, "Dropdown", "PH_Set_Lang", {Title = "Language", Values = {"English", "Português"}, Default = "English"})
+Add(TabSettings, "Toggle", "PH_Set_ExtraFruit", {Title = "Extra Fruit Damage", Default = false})
+
 -- ===== STATUS (primeira aba) =====
 local Status = Window:AddTab({Title = "Status", Icon = "info"})
 
@@ -1903,16 +2013,16 @@ function Card(title)
 end
 
 Status:AddSection("Ao vivo")
-NowCard = Card("โก Agora")
-AccountCard = Card("๐‘ค Sua conta")
-SessionCard = Card("๐“ Sessรฃo")
+NowCard = Card("⚡ Agora")
+AccountCard = Card("👤 Sua conta")
+SessionCard = Card("📊 Sessão")
 Status:AddSection("Raid e frutas")
-RaidCard = Card("๐€ Raid")
-InventoryCard = Card("๐’ Inventรกrio de frutas")
-XmasCard = Card("๐ Natal")
-SessionCardTwo = Card("โฑ๏ธ Sessรฃo detalhada")
-FruitsSessionCard = Card("๐ Frutas guardadas nesta sessรฃo")
-LogCard = Card("๐“ รltimas atividades")
+RaidCard = Card("🌀 Raid")
+InventoryCard = Card("🎒 Inventário de frutas")
+XmasCard = Card("🎄 Natal")
+SessionCardTwo = Card("⏱️ Sessão detalhada")
+FruitsSessionCard = Card("🍎 Frutas guardadas nesta sessão")
+LogCard = Card("📜 Últimas atividades")
 
 function Color(hex, text)
     return '<font color="#' .. hex .. '"><b>' .. tostring(text) .. "</b></font>"
@@ -1927,7 +2037,7 @@ function Short(number)
 end
 
 function OnOff(value)
-    return value and Color("6EE678", "โ— ON") or Color("8296AA", "โ— OFF")
+    return value and Color("6EE678", "● ON") or Color("8296AA", "○ OFF")
 end
 
 function TurboText()
@@ -1937,7 +2047,7 @@ function TurboText()
         return Color("FF8A80", "rollback, volta em " .. math.ceil(TurboBlocked - now) .. "s")
     end
     if now - TurboLastFast < 0.1 then
-        return Color("6EE678", string.format("rรกpido %.1fs/%.1fs", TurboUsed, TurboMax))
+        return Color("6EE678", string.format("rápido %.1fs/%.1fs", TurboUsed, TurboMax))
     end
     if now - TurboLastFast < TurboPause then return Color("FFD36E", "desacelerando") end
     return Color("6EE678", "pronto")
@@ -1970,13 +2080,13 @@ function UpdateStatus()
         "Tarefa: " .. Color("70E2DA", State.CurrentTask),
         "Alvo: " .. Color("B1A5FF", State.CurrentTarget),
         "Turbo: " .. TurboText(),
-        "รltimo erro: " .. (LastError and Color("FF8A80", (LastError:gsub("[<>&]", " "))) or Color("6EE678", "nenhum")),
+        "Último erro: " .. (LastError and Color("FF8A80", (LastError:gsub("[<>&]", " "))) or Color("6EE678", "nenhum")),
         "Vida: " .. Color("6EE678", humanoid and (math.floor(humanoid.Health) .. "/" .. math.floor(humanoid.MaxHealth)) or "-"),
         "Tempo ligado: " .. Color("FAFDFF", string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
     })
     AccountCard({
-        "Level: " .. Color("FFD36E", DataValue("Level") or "-") .. "   Raรงa: " .. Color("B1A5FF", DataValue("Race") or "-"),
-        "Beli: " .. Color("6EE678", "$" .. Short(DataValue("Beli"))) .. "   Fragmentos: " .. Color("D58CFF", "ฦ’" .. Short(DataValue("Fragments")))
+        "Level: " .. Color("FFD36E", DataValue("Level") or "-") .. "   Raça: " .. Color("B1A5FF", DataValue("Race") or "-"),
+        "Beli: " .. Color("6EE678", "$" .. Short(DataValue("Beli"))) .. "   Fragmentos: " .. Color("D58CFF", "ƒ" .. Short(DataValue("Fragments")))
     })
     SessionCard({
         "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
@@ -1988,8 +2098,8 @@ function UpdateStatus()
     RaidCard({
         "Compra do chip: " .. Color("FFD36E", tostring(State.RaidChipStatus or "-")),
         "Chip escolhido: " .. Color("70E2DA", State.SelectedChip),
-        "Microchip: " .. (HasItem("Special Microchip") and Color("6EE678", "na mochila") or Color("FF8A80", "nรฃo tem")),
-        "Situaรงรฃo: " .. (InRaid() and Color("6EE678", "em raid, ilha " .. tostring(island or "?")) or Color("8296AA", "fora da raid")),
+        "Microchip: " .. (HasItem("Special Microchip") and Color("6EE678", "na mochila") or Color("FF8A80", "não tem")),
+        "Situação: " .. (InRaid() and Color("6EE678", "em raid, ilha " .. tostring(island or "?")) or Color("8296AA", "fora da raid")),
         "Desarmazenar: " .. Color("FFD36E", State.AutoUnstore and UnstoreStatus or "Desligado")
     })
     local stored, cap, ready, backpack = RefreshFruitEvents()
@@ -1998,39 +2108,39 @@ function UpdateStatus()
         types += 1
         total += quantity
         local color = (cap > 0 and quantity >= cap) and "FF8A80" or "6EE678"
-        table.insert(lines, "โ€ข " .. name .. "  " .. Color(color, quantity .. "/" .. cap)
+        table.insert(lines, "• " .. name .. "  " .. Color(color, quantity .. "/" .. cap)
             .. "  " .. Color("FFD36E", FruitPrices[name] and ("$" .. Short(FruitPrices[name])) or "?"))
     end
     table.sort(lines)
     table.insert(lines, 1, "Tipos: " .. Color("70E2DA", types) .. "   Total: " .. Color("70E2DA", total) .. "   Limite: " .. Color("FFD36E", cap))
     for name, quantity in pairs(backpack) do
-        table.insert(lines, "๐’ " .. name .. " x" .. quantity)
+        table.insert(lines, "🎒 " .. name .. " x" .. quantity)
     end
-    if not ready then table.insert(lines, "Inventรกrio ainda carregando...") end
+    if not ready then table.insert(lines, "Inventário ainda carregando...") end
     InventoryCard(lines)
     XmasCard({
         "Caixas quebradas: " .. Color("70E2DA", CandyBroken) .. "   Roletas: " .. Color("FFD36E", XmasRolls),
         "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
-        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   รltimo: " .. Color("8296AA", SantaLog),
-        "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   รltimo: " .. Color("8296AA", ElfLog),
+        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog),
+        "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   Último: " .. Color("8296AA", ElfLog),
         "Roleta: " .. Color("70E2DA", tostring(State.RandomFruitStatus or "-")),
-        "Chaminรฉ: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum"),
-        "Presente 1h: " .. Color("70E2DA", GiftStatus or "Desligado") .. "   Aรงรฃo: " .. Color("FFD36E", State.GiftAction or "Storage")
+        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum"),
+        "Presente 1h: " .. Color("70E2DA", GiftStatus or "Desligado") .. "   Ação: " .. Color("FFD36E", State.GiftAction or "Storage")
     })
     local giftLeft = math.max(0, GiftCooldown - os.clock())
     local candy = ItemCount("Candy") or 0
     local sessionLines = {}
     for name, count in pairs(SessionStored) do
-        table.insert(sessionLines, "โ€ข " .. name .. " x" .. count)
+        table.insert(sessionLines, "• " .. name .. " x" .. count)
     end
     table.sort(sessionLines)
-    if #sessionLines == 0 then table.insert(sessionLines, "Nenhuma fruta guardada nesta sessรฃo") end
+    if #sessionLines == 0 then table.insert(sessionLines, "Nenhuma fruta guardada nesta sessão") end
     SessionCardTwo({
-        "Inรญcio: " .. Color("70E2DA", os.date("%H:%M:%S", SessionStart)) .. "   Tempo: " .. Color("FAFDFF", SessionTimeText()),
-        "Prรณximo presente: " .. (giftLeft > 0 and Countdown(GiftCooldown) or Color("6EE678", "pronto")),
+        "Início: " .. Color("70E2DA", os.date("%H:%M:%S", SessionStart)) .. "   Tempo: " .. Color("FAFDFF", SessionTimeText()),
+        "Próximo presente: " .. (giftLeft > 0 and Countdown(GiftCooldown) or Color("6EE678", "pronto")),
         "Doces (Candy): " .. Color("FFD36E", candy),
-        "Prรณxima roleta: " .. Countdown(math.max(ZiolesNext or 0, XmasNext or 0)),
-        "Raids feitas nesta sessรฃo: " .. Color("70E2DA", SessionRaids),
+        "Próxima roleta: " .. Countdown(math.max(ZiolesNext or 0, XmasNext or 0)),
+        "Raids feitas nesta sessão: " .. Color("70E2DA", SessionRaids),
     })
     FruitsSessionCard(sessionLines)
     LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
@@ -2044,7 +2154,7 @@ task.spawn(function()
 end)
 
 -- ===== KATAKURI =====
-local Katakuri = Window:AddTab({Title = Sea == 3 and "Katakuri" or "Farm", Icon = "sword"})
+local Katakuri = TabFarm
 Katakuri:AddSection(Sea == 3 and "Katakuri / Dough King" or "Armas")
 WeaponOptions = GetTools()
 if #WeaponOptions == 0 then WeaponOptions = {"No tools found"} end
@@ -2069,13 +2179,13 @@ Toggle(Katakuri, "AutoDoughKingFarm", "Auto Dough King", "DoughFarm")
 Toggle(Katakuri, "AutoKillDoughKing", "Auto Kill Dough King", "AutoKillDough")
 
 -- ===== FRUTAS E RAID =====
-local Fruits = Window:AddTab({Title = "Fruits", Icon = "box"})
+local Fruits = TabFarm
 Fruits:AddSection("Fruit Automation")
 Toggle(Fruits, "AutoRandomFruits", "Auto Random Fruits", "AutoRandomFruit")
-StoreFilters = {["Todas"] = 1, ["Incomum+"] = 2, ["Raro+"] = 3, ["Lendรกrio+"] = 4, ["Sรณ Mรญtico"] = 5}
+StoreFilters = {["Todas"] = 1, ["Incomum+"] = 2, ["Raro+"] = 3, ["Lendário+"] = 4, ["Só Mítico"] = 5}
 Fruits:AddDropdown("StoreFilter", {
     Title = "Filtro do Storage",
-    Values = {"Todas", "Incomum+", "Raro+", "Lendรกrio+", "Sรณ Mรญtico"},
+    Values = {"Todas", "Incomum+", "Raro+", "Lendário+", "Só Mítico"},
     Default = "Todas",
     Callback = function(v) StoreMin = StoreFilters[v] or 1 end
 })
@@ -2102,7 +2212,7 @@ Fruits:AddButton("BuySelectedChip", {
         if BuyRaidChip() then
             SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Microchip na mochila")
         else
-            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Nรฃo foi possรญvel comprar")
+            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Não foi possível comprar")
         end
     end
 })
@@ -2112,12 +2222,12 @@ Toggle(Fruits, "RaidAura45", "Kill Aura 4-5 Island", "RaidAura")
 
 Fruits:AddDivider()
 Fruits:AddSection("Desarmazenar")
-UnstoreFilters = {["Atรฉ 100K"] = 100000, ["Atรฉ 500K"] = 500000, ["Atรฉ 1M"] = 1000000,
-    ["Atรฉ 2.5M"] = 2500000, ["Qualquer preรงo"] = math.huge}
+UnstoreFilters = {["Até 100K"] = 100000, ["Até 500K"] = 500000, ["Até 1M"] = 1000000,
+    ["Até 2.5M"] = 2500000, ["Qualquer preço"] = math.huge}
 Fruits:AddDropdown("UnstorePrice", {
     Title = "Filtro do Unstorage",
-    Values = {"Atรฉ 100K", "Atรฉ 500K", "Atรฉ 1M", "Atรฉ 2.5M", "Qualquer preรงo"},
-    Default = "Atรฉ 1M",
+    Values = {"Até 100K", "Até 500K", "Até 1M", "Até 2.5M", "Qualquer preço"},
+    Default = "Até 1M",
     Callback = function(v) UnstoreMaxPrice = UnstoreFilters[v] or 1000000 end
 })
 Fruits:AddToggle("AutoUnstorageFruits", {
@@ -2137,8 +2247,8 @@ local XMas = Window:AddTab({Title = "XMas", Icon = "gift"})
 XMas:AddSection("Natal")
 Toggle(XMas, "AutoSantaRestock", "Auto Restock Papai Noel", "AutoSantaRestock")
 Toggle(XMas, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf")
-Toggle(XMas, "AutoSleigh", "Auto Trenรณ", "AutoSleigh")
-Toggle(XMas, "AutoChimney", "Auto Chaminรฉ", "AutoChimney")
+Toggle(XMas, "AutoSleigh", "Auto Trenó", "AutoSleigh")
+Toggle(XMas, "AutoChimney", "Auto Chaminé", "AutoChimney")
 Toggle(XMas, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress")
 Toggle(XMas, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate")
 Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
@@ -2155,7 +2265,7 @@ XMas:AddDropdown("SelectGiftAction", {
 Toggle(XMas, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction")
 XMas:AddDivider()
 Toggle(XMas, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll")
-local Configs = Window:AddTab({Title = "Configs", Icon = "settings"})
+local Configs = TabSettings
 Configs:AddSection("Combat")
 Toggle(Configs, "FastAttack", "Fast Attack", "FastAttack")
 Toggle(Configs, "BringNPC", "Bring NPC", "BringNPC")
@@ -2195,7 +2305,7 @@ Configs:AddButton("StopAll", {
             Saved[name] = false
         end
         Persist()
-        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automaรงรตes foram desligadas.")
+        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
     end
 })
 Configs:AddButton("UnloadHub", {
@@ -2228,13 +2338,13 @@ task.spawn(function()
                 if type(sethiddenproperty) == "function" then
                     pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
                 end
-                local below = root.Position - Vector3.new(0, 6, 0)
+                local below = root.Position - Vector3.new(0, State.AttackDistance, 0)
                 for _, npc in ipairs(enemies:GetChildren()) do
                     local humanoid = npc:FindFirstChildOfClass("Humanoid")
                     local npcRoot = npc:FindFirstChild("HumanoidRootPart")
                     local isTarget = npc.Name == AnchorName or Priority == 4
                     if humanoid and npcRoot and humanoid.Health > 0 and isTarget
-                        and (npcRoot.Position - root.Position).Magnitude <= 400 then
+                        and (npcRoot.Position - root.Position).Magnitude <= 375 then
                         if not BringNPCOriginals[npc] then
                             BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
                         end
@@ -2250,7 +2360,7 @@ task.spawn(function()
     end
 end)
 
--- ===== NATAL: trenรณ e chaminรฉ (formatos capturados com Cobalt) =====
+-- ===== NATAL: trenó e chaminé (formatos capturados com Cobalt) =====
 LastChimney = 0
 ChimneyRoomId = 294   -- sala capturada; troque se a sala mudar
 ChimneyHouseId = 1298 -- casa capturada
@@ -2259,7 +2369,7 @@ function ServerNow()
     return workspace:GetServerTimeNow()
 end
 
--- Viagem completa do trenรณ: Call, Bergs, Pickup, Depart, Landing, Done
+-- Viagem completa do trenó: Call, Bergs, Pickup, Depart, Landing, Done
 function SleighRide()
     local r = Remotes:FindFirstChild("ChristmasSleigh")
     if not r then return end
@@ -2284,19 +2394,19 @@ function SleighRide()
     r:FireServer("Done")
 end
 
--- Chaminรฉ: protocolo real do cliente (ChristmasLocal):
---   1) FireServer("ChimneyJump", mouth, tempo)  -> pula na boca da chaminรฉ
+-- Chaminé: protocolo real do cliente (ChristmasLocal):
+--   1) FireServer("ChimneyJump", mouth, tempo)  -> pula na boca da chaminé
 --   2) FireServer("ChimneyClimb", tempo)         -> sobe
 --   3) Servidor manda "RoomHouse" (casa) e "RoomScene" "Ring" (sala)
 --      e o cliente responde com "RoomHouse" (casa, true) e "RoomRing" (sala)
 ChimneyEvt = nil
--- Sรณ considera uma chaminรฉ se vocรช estiver encostado nela (atรฉ 25 studs)
+-- Só considera uma chaminé se você estiver encostado nela (até 25 studs)
 CHIMNEY_RANGE = 25
 ChimneyBusy = false
 ChimneyBusySince = 0
 ChimneyStatus = "Aguardando"
 
--- Chaminรฉ aberta mais perto, em qualquer lugar (para voar atรฉ ela)
+-- Chaminé aberta mais perto, em qualquer lugar (para voar até ela)
 function ChimneyNearestOpen()
     local root = Root()
     if not root then return nil end
@@ -2324,9 +2434,9 @@ function ChimneyMouth()
 end
 
 function ChimneyJumpNow()
-    if not ChimneyEvt then ChimneyStatus = "Remote ChristmasEvent nรฃo achado"; return false end
+    if not ChimneyEvt then ChimneyStatus = "Remote ChristmasEvent não achado"; return false end
     local mouth = ChimneyMouth()
-    if not mouth then ChimneyStatus = "Chegue perto de uma chaminรฉ aberta"; return false end
+    if not mouth then ChimneyStatus = "Chegue perto de uma chaminé aberta"; return false end
     ChimneyBusy = true
     ChimneyStatus = "Pulando"
     ChimneyBusySince = os.clock()
@@ -2348,30 +2458,30 @@ function ChimneyListen(cmd, a, b, c, d)
         -- o servidor pediu a casa: responde com o ID dela
         task.wait(0.5)
         ChimneyEvt:FireServer("RoomHouse", c, true)
-        XmasLogAdd("Chaminรฉ: casa " .. tostring(c))
+        XmasLogAdd("Chaminé: casa " .. tostring(c))
     elseif cmd == "RoomScene" and a == "Ring" then
-        -- o servidor pediu a sala: responde com o primeiro nรบmero que recebeu
+        -- o servidor pediu a sala: responde com o primeiro número que recebeu
         local id = typeof(b) == "number" and b or (typeof(c) == "number" and c) or (typeof(d) == "number" and d) or ChimneyRoomId
         task.wait(1)
         ChimneyEvt:FireServer("RoomRing", id)
-        XmasLogAdd("Chaminรฉ: sala " .. tostring(id))
+        XmasLogAdd("Chaminé: sala " .. tostring(id))
     end
 end
 
--- Voa atรฉ a chaminรฉ aberta mais perto e pula sem esperar cooldown
+-- Voa até a chaminé aberta mais perto e pula sem esperar cooldown
 function ChimneyTrip()
     if ChimneyBusy then return end
     local mouth, distance = ChimneyNearestOpen()
     if not mouth then
-        ChimneyStatus = "Nenhuma chaminรฉ aberta"
+        ChimneyStatus = "Nenhuma chaminé aberta"
         return
     end
     if distance > 12 then
-        ChimneyStatus = "Voando atรฉ a chaminรฉ"
+        ChimneyStatus = "Voando até a chaminé"
         MoveTo(mouth.Position + Vector3.new(0, 3, 0))
         return
     end
-    if ChimneyJumpNow() then XmasLogAdd("Chaminรฉ: pulou") end
+    if ChimneyJumpNow() then XmasLogAdd("Chaminé: pulou") end
 end
 
 task.spawn(function()
@@ -2390,12 +2500,12 @@ task.spawn(function()
     end
 end)
 
--- ===== AUTO CHAMINร (lรณgica portada do Chimney Farm que funciona) =====
+-- ===== AUTO CHAMINÉ (lógica portada do Chimney Farm que funciona) =====
 do
     local CF = game:GetService("CollectionService")
     local RS2 = game:GetService("RunService")
     local UIS = game:GetService("UserInputService")
-    -- Auto Chimney fica restrito ร s entregas. Restock e Stockings tรชm automaรงรตes prรณprias no hub.
+    -- Auto Chimney fica restrito às entregas. Restock e Stockings têm automações próprias no hub.
     local CHIM = { AttackDelay = 0.12, WeaponCategory = "Melee",
         AutoRestockSanta = false, AutoFarmStockings = false }
     local visitedChimneys = {}
@@ -2486,7 +2596,7 @@ do
                 regH:FireServer(part, model and {{model, part}} or {})
             end)
         end
-        -- Combate do Chimney nรฃo deve simular mouse/toque nem ativar clique na tela.
+        -- Combate do Chimney não deve simular mouse/toque nem ativar clique na tela.
     end
 
     local function inRoom(hrp)
@@ -2509,7 +2619,7 @@ do
                 if (visitedChimneys[m] or 0) <= now then table.insert(candidates, m) end
             end
         end
-        -- Nรฃo reutiliza chaminรฉs jรก tentadas/concluรญdas. O cache sรณ รฉ limpo apรณs Restock.
+        -- Não reutiliza chaminés já tentadas/concluídas. O cache só é limpo após Restock.
         local best, bd = nil, math.huge
         for _, m in ipairs(candidates) do
             local d = (m.Position - origin).Magnitude
@@ -2534,7 +2644,7 @@ do
             task.wait(0.4)
         end
         if hum.Sit then
-            -- Nรฃo injeta cliques na tela para ativar o SnowGlobe.
+            -- Não injeta cliques na tela para ativar o SnowGlobe.
             task.wait(0.45)
         end
         return true
@@ -2615,12 +2725,12 @@ do
                 end
             end
         end
-        -- A saรญda pode permanecer ativa por alguns segundos. Inicia o trajeto uma vez.
+        -- A saída pode permanecer ativa por alguns segundos. Inicia o trajeto uma vez.
         if Workspace:FindFirstChild("ChimneyPointer") and exitStartedRoom ~= room then
             exitStartedRoom = room
             local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
             if ez and ez:IsA("BasePart") then
-                State.CurrentTask = "XMas: saindo da chaminรฉ"
+                State.CurrentTask = "XMas: saindo da chaminé"
                 State.CurrentTarget = "Exit"
                 ChimneyStatus = "Saindo da sala"
                 tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
@@ -2724,7 +2834,7 @@ do
         if room then return insideRoom(char, hrp, hum, room) end
         if exitStartedRoom then
             exitStartedRoom = nil
-            ChimneyStatus = "Saรญda concluรญda"
+            ChimneyStatus = "Saída concluída"
         end
         table.clear(talkedRingKeys)
         table.clear(usedRoomPrompts)
@@ -2741,30 +2851,30 @@ do
         ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
         if (status.Left or 0) == 0 then
             State.CurrentTask = "XMas: sem entregas"
-            -- Nรฃo mistura tarefas: Auto Chimney nรฃo farma caixas/meias nem faz restock automรกtico.
+            -- Não mistura tarefas: Auto Chimney não farma caixas/meias nem faz restock automático.
             return false
         end
         if status.Round and (status.Left or 0) > 0 then
-            State.CurrentTask = "XMas: procurando chaminรฉ"
+            State.CurrentTask = "XMas: procurando chaminé"
             State.CurrentTarget = "Candy Cane Island"
             local mouth = nearestOpenChimney(hrp.Position)
             if not mouth and (hrp.Position - CANDY_CANE_POS).Magnitude > 600 then
-                ChimneyStatus = "Indo atรฉ as chaminรฉs"
+                ChimneyStatus = "Indo até as chaminés"
                 tweenTo(CFrame.new(CANDY_CANE_POS), function() return nearestOpenChimney(hrp.Position) == nil end)
                 mouth = nearestOpenChimney(hrp.Position)
             end
             if mouth then
                 visitedChimneys[mouth] = os.clock() + 45
-                State.CurrentTask = "XMas: indo atรฉ a chaminรฉ"
+                State.CurrentTask = "XMas: indo até a chaminé"
                 State.CurrentTarget = mouth.Name
-                ChimneyStatus = "Indo atรฉ a chaminรฉ"
+                ChimneyStatus = "Indo até a chaminé"
                 tweenTo(mouth.CFrame * CFrame.new(0, 6, 4), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
                 if not Running or not State.AutoChimney then return false end
                 tweenTo(mouth.CFrame * CFrame.new(0, 4, 0), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
                 if not Running or not State.AutoChimney then return false end
                 release(hrp, hum)
                 hrp.CFrame = mouth.CFrame * CFrame.new(0, 1.5, 0)
-                ChimneyStatus = "Entrando na chaminรฉ"
+                ChimneyStatus = "Entrando na chaminé"
                 for _ = 1, 25 do
                     if not Running or not State.AutoChimney then break end
                     if inRoom(hrp) or (char:GetAttribute("DisableMovement") or 0) > 0 then break end
@@ -2802,7 +2912,7 @@ do
     end
 end
 
--- ===== EVENTO DE NATAL: automaรงรตes (remotes do scan) =====
+-- ===== EVENTO DE NATAL: automações (remotes do scan) =====
 -- RemoteFunction (InvokeServer): ChristmasSanta (Status, Restock), ChristmasTreeElf (Status, Summon)
 -- RemoteEvent (FireServer): ChristmasSleigh, ChristmasKrampusExpress, ChristmasKrampusGate
 State.AutoSantaRestock = false
@@ -2830,7 +2940,7 @@ end
 function XmasLogAdd(text)
     table.insert(XmasLog, 1, os.date("%H:%M:%S") .. " " .. text)
     while #XmasLog > 6 do table.remove(XmasLog) end
-    table.insert(State.FruitLog, 1, "๐ " .. text)
+    table.insert(State.FruitLog, 1, "🎄 " .. text)
 end
 
 task.spawn(function()
@@ -2862,7 +2972,7 @@ task.spawn(function()
         if State.AutoSleigh and now - LastSleigh >= 120 then
             LastSleigh = now
             task.spawn(SleighRide)
-            XmasLogAdd("Trenรณ: viagem iniciada")
+            XmasLogAdd("Trenó: viagem iniciada")
         end
         if State.AutoKrampusExpress and now - LastExpress >= 120 then
             LastExpress = now
@@ -2879,7 +2989,7 @@ end)
 
 
 -- ===== PRESENTE GRATUITO DE 1 HORA =====
--- Usa o contador da CandyCane, o trenรณ ChristmasSleigh e o StoreHolidayGift.
+-- Usa o contador da CandyCane, o trenó ChristmasSleigh e o StoreHolidayGift.
 local GiftCallAt = 0
 local GiftStoreAt = 0
 local GiftActionAt = 0
@@ -2926,7 +3036,7 @@ local function GiftCallSleigh()
     if os.clock() - GiftCallAt < 30 then return false end
     local remote = Remotes:FindFirstChild("ChristmasSleigh")
     if not remote or not remote:IsA("RemoteEvent") then
-        GiftStatus = "ChristmasSleigh nรฃo encontrado"
+        GiftStatus = "ChristmasSleigh não encontrado"
         return false
     end
     GiftCallAt = os.clock()
@@ -2956,7 +3066,7 @@ local function GiftMoveToCenter()
     local root = Root()
     if not root then return false end
     if (root.Position - GiftCenterPosition).Magnitude > 250 then
-        GiftStatus = "Chamando trenรณ para ilha de Natal"
+        GiftStatus = "Chamando trenó para ilha de Natal"
         GiftCallSleigh()
         local started = os.clock()
         repeat
@@ -2969,7 +3079,7 @@ local function GiftMoveToCenter()
     end
     root = Root()
     if root and (root.Position - GiftCenterPosition).Magnitude > 12 then
-        GiftStatus = "Voando atรฉ o centro de Natal"
+        GiftStatus = "Voando até o centro de Natal"
         return MoveTo(GiftCenterPosition)
     end
     return true
@@ -3067,7 +3177,7 @@ local function ProcessHolidayGift()
             GiftStatus = ok and ("Presente guardado: " .. tostring(result)) or "Falha ao guardar presente"
         end
     elseif State.GiftAction == "Open" then
-        GiftStatus = "Presente equipado; abertura manual para evitar ativaรงรฃo automรกtica."
+        GiftStatus = "Presente equipado; abertura manual para evitar ativação automática."
     end
 end
 
@@ -3188,7 +3298,7 @@ local function RunHolidayGift()
                     end
                 elseif countdown and countdown > 0 and countdown <= 90 then
                     lastSeen = os.clock()
-                    GiftStatus = "Esperando na praรงa: " .. countdown .. "s"
+                    GiftStatus = "Esperando na praça: " .. countdown .. "s"
                     local center = GiftCenter()
                     if center then MoveTo(center.Position + Vector3.new(0, 5, 0)) end
                 elseif os.clock() - lastSeen > 45 then
