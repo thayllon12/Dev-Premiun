@@ -3337,7 +3337,7 @@ function SnowLib:CreateWindow(config)
 	}, Window)
 
 	self._premiumRefreshers = {}
-	if type(config.KeySystem) == "table" then self:SetKeySystem(config.KeySystem) end
+	self:SetKeySystem(type(config.KeySystem) == "table" and config.KeySystem or {})
 	self._configTab = self:_buildPage("Configurações")
 	self._configTab._page.Visible = false
 
