@@ -1299,7 +1299,7 @@ local function QuestTextMatchesMob(text, mobName)
         return true, true
     end
 
-    return false, translated == source
+    return false, translated ~= source
 end
 
 local function TakeBakerQuest()
