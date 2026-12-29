@@ -404,6 +404,8 @@ local function HitNearby()
 end
 
 -- ===== WINDY ATTACK (adapted from the supplied Windy Hub combat module) =====
+local FindFruitForFastAttack
+local HitNearbyFruit
 local WindyAttackCombo = 0
 local WindyAttackLast = 0
 local WindyAttackInterval = 0.1
@@ -522,7 +524,7 @@ local function HitNearbyWindy()
     WindyAttackLast = now
 end
 
-local function FindFruitForFastAttack()
+FindFruitForFastAttack = function()
     local character = Character()
     local backpack = Player:FindFirstChildOfClass("Backpack")
     if character then
@@ -542,7 +544,7 @@ local function FindFruitForFastAttack()
     return nil
 end
 
-local function HitNearbyFruit(tool)
+HitNearbyFruit = function(tool)
     local root = Root()
     local remote = tool and tool:FindFirstChild("LeftClickRemote")
     if not root or not remote or not remote:IsA("RemoteEvent") then return end
