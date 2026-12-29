@@ -1799,9 +1799,68 @@ function Tab:AddLabel2(text, config)
 	return label
 end
 
+local function applyPremiumLock(tab, row, config)
+	if not config or config.Premium ~= true then return nil end
+	local win = tab._window
+	local lock = new("TextButton", {
+		Name = "PremiumLock",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(13, 16, 24),
+		BackgroundTransparency = 0.22,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Text = "",
+		ZIndex = 50,
+		Active = true,
+		Parent = row,
+	})
+	addCorner(lock, 5)
+	local iconLabel = new("ImageLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -54, 0.5, 0),
+		Size = UDim2.fromOffset(15, 15),
+		Image = icon("lock"),
+		ImageColor3 = Color3.fromRGB(255, 197, 91),
+		ZIndex = 51,
+		Parent = lock,
+	})
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(48, 20),
+		Font = Enum.Font.GothamBold,
+		TextSize = 9,
+		Text = "PREMIUM",
+		TextColor3 = Color3.fromRGB(255, 197, 91),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 51,
+		Parent = lock,
+	})
+	local function refresh()
+		local unlocked = win and win:IsPremiumUnlocked()
+		lock.Visible = not unlocked
+	end
+	refresh()
+	lock.MouseButton1Click:Connect(function()
+		if win and not win:IsPremiumUnlocked() then
+			win:ShowKeySystem()
+		else
+			refresh()
+		end
+	end)
+	if win then
+		win._premiumRefreshers = win._premiumRefreshers or {}
+		table.insert(win._premiumRefreshers, refresh)
+	end
+	return lock
+end
+
 function Tab:AddButton(name, config)
 	config = config or {}
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "target", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 
 	local b = new("ImageButton", {
 		Position = UDim2.new(1, -120, 0.5, -13),
@@ -1850,6 +1909,7 @@ end
 function Tab:AddToggle(name, config)
 	config = config or {}
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "user", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 	local opt = registerOption(name, config.Default == true)
 
 	local toggleTrack = new("TextButton", {
@@ -1918,6 +1978,7 @@ function Tab:AddSlider(name, config)
 	end
 
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "charge", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 	local opt = registerOption(name, defV)
 
 	local sliderTrack = new("Frame", {
@@ -2037,6 +2098,7 @@ function Tab:AddDropdown(name, config)
 
 	local opt = registerOption(name, default)
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "list", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 	local winRef = self._window
 
 	local btn = new("TextButton", {
@@ -2301,6 +2363,7 @@ function Tab:AddKeybind(name, config)
 	config = config or {}
 	local opt = registerOption(name, config.Default or Enum.KeyCode.RightShift)
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "keyboard", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 
 	local function keyName(k)
 		return typeof(k) == "EnumItem" and k.Name or tostring(k)
@@ -2356,6 +2419,7 @@ function Tab:AddInput(name, config)
 	config = config or {}
 	local opt = registerOption(name, config.Default or "")
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "info", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 
 	local box = new("Frame", {
 		Position = UDim2.new(1, -120, 0.5, -13),
@@ -2410,6 +2474,7 @@ function Tab:AddColorPicker(name, config)
 	config = config or {}
 	local opt = registerOption(name, config.Default or Color3.fromRGB(255, 200, 0))
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "palette", config.Title or name, config.Description or "")
+	applyPremiumLock(self, row, config)
 	local winRef = self._window
 
 	local function currentColor()
@@ -2862,6 +2927,190 @@ function Window:GetTab(name)
 	return nil
 end
 
+function Window:SetKeySystem(config)
+	config = config or {}
+	self._keySystem = {
+		URL = tostring(config.URL or config.Url or ""),
+		SecretKey = tostring(config.SecretKey or ""),
+		Validate = type(config.Validate) == "function" and config.Validate or nil,
+		Unlocked = false,
+		Status = "Insira sua Key para liberar o Premium.",
+	}
+	if self._keySystem.SecretKey ~= "" then
+		self._keySystem.Unlocked = true
+		self._keySystem.Status = "Premium liberado pela SecretKey."
+	end
+	self:_refreshPremiumLocks()
+	return self._keySystem.Unlocked
+end
+
+function Window:IsPremiumUnlocked()
+	return self._keySystem ~= nil and self._keySystem.Unlocked == true
+end
+
+function Window:_refreshPremiumLocks()
+	for _, refresh in ipairs(self._premiumRefreshers or {}) do
+		pcall(refresh)
+	end
+end
+
+function Window:ShowKeySystem()
+	if self:IsPremiumUnlocked() then return true end
+	if self._keyPanel and self._keyPanel.Parent then
+		self._keyPanel.Visible = true
+		return false
+	end
+	local overlay = self._overlay
+	if not overlay then return false end
+	local panel = new("Frame", {
+		Name = "SnowKeySystem",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(300, 190),
+		BackgroundColor3 = MENU_BG,
+		BorderSizePixel = 0,
+		ZIndex = 120,
+		Parent = overlay,
+	})
+	self._keyPanel = panel
+	addCorner(panel, 9)
+	addStroke(panel, GOLD, 1.5, 0.12)
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 12),
+		Size = UDim2.new(1, -32, 0, 25),
+		Font = Enum.Font.GothamBold,
+		Text = "Premium Access",
+		TextSize = 16,
+		TextColor3 = CREAM,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 121,
+		Parent = panel,
+	})
+	new("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 40),
+		Size = UDim2.new(1, -32, 0, 30),
+		Font = Enum.Font.Gotham,
+		Text = "Insira sua Key para desbloquear as opções Premium.",
+		TextWrapped = true,
+		TextSize = 10,
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 121,
+		Parent = panel,
+	})
+	local input = new("TextBox", {
+		Name = "KeyInput",
+		Position = UDim2.fromOffset(16, 78),
+		Size = UDim2.new(1, -32, 0, 34),
+		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextColor3 = CREAM,
+		PlaceholderText = "Enter your key",
+		PlaceholderColor3 = MUTED,
+		ClearTextOnFocus = false,
+		Text = "",
+		ZIndex = 121,
+		Parent = panel,
+	})
+	addCorner(input, 6)
+	addStroke(input, BORDER, 1, 0.15)
+	local status = new("TextLabel", {
+		Name = "KeyStatus",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(16, 116),
+		Size = UDim2.new(1, -32, 0, 20),
+		Font = Enum.Font.Gotham,
+		TextSize = 9,
+		Text = (self._keySystem and self._keySystem.Status) or "Configure a URL de validação.",
+		TextColor3 = MUTED,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 121,
+		Parent = panel,
+	})
+	local verify = new("TextButton", {
+		Position = UDim2.new(1, -116, 1, -38),
+		Size = UDim2.fromOffset(100, 26),
+		BackgroundColor3 = GOLD,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamBold,
+		Text = "VERIFY KEY",
+		TextSize = 10,
+		TextColor3 = DARK,
+		ZIndex = 121,
+		Parent = panel,
+	})
+	addCorner(verify, 6)
+	local close = new("TextButton", {
+		Position = UDim2.fromOffset(16, 152),
+		Size = UDim2.fromOffset(72, 26),
+		BackgroundColor3 = INNER,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamMedium,
+		Text = "CLOSE",
+		TextSize = 10,
+		TextColor3 = CREAM,
+		ZIndex = 121,
+		Parent = panel,
+	})
+	addCorner(close, 6)
+	close.MouseButton1Click:Connect(function() panel.Visible = false end)
+	verify.MouseButton1Click:Connect(function()
+		local key = tostring(input.Text or "")
+		if key == "" then status.Text = "Digite uma Key."; return end
+		local system = self._keySystem
+		if not system then status.Text = "Key System não configurado."; return end
+		if system.SecretKey ~= "" and key == system.SecretKey then
+			system.Unlocked = true
+			system.Status = "Premium liberado."
+		elseif system.URL == "" and not system.Validate then
+			status.Text = "Configure uma URL de validação primeiro."
+			return
+		else
+			status.Text = "Validando..."
+			local ok, result = pcall(function()
+				if system.Validate then return system.Validate(key) end
+				local separator = system.URL:find("?", 1, true) and "&" or "?"
+				local url
+				if system.URL:find("{key}", 1, true) then
+					url = system.URL:gsub("{key}", game:GetService("HttpService"):UrlEncode(key))
+				else
+					url = system.URL .. separator .. "key=" .. game:GetService("HttpService"):UrlEncode(key)
+				end
+				local body = game:HttpGet(url)
+				local decodedOk, decoded = pcall(function()
+					return game:GetService("HttpService"):JSONDecode(body)
+				end)
+				if decodedOk and type(decoded) == "table" then
+					return decoded.valid == true or decoded.success == true or decoded.status == "valid"
+				end
+				local normalized = tostring(body):lower():gsub("%s+", "")
+				return normalized == "true" or normalized == "valid" or normalized == "ok"
+			end)
+			if ok and result == true then
+				system.Unlocked = true
+				system.Status = "Key validada. Premium liberado."
+			else
+				system.Status = "Key inválida ou erro na validação."
+				status.TextColor3 = Color3.fromRGB(255, 110, 110)
+				status.Text = system.Status
+				return
+			end
+		end
+		status.TextColor3 = Color3.fromRGB(110, 230, 140)
+		status.Text = system.Status
+		self:_refreshPremiumLocks()
+		task.delay(0.8, function()
+			if panel and panel.Parent then panel:Destroy() end
+		end)
+	end)
+	return false
+end
+
 function Window:Destroy()
 	self:_closePopupNow()
 	if self._gui then pcall(function() self._gui:Destroy() end) end
@@ -3087,6 +3336,8 @@ function SnowLib:CreateWindow(config)
 		_config = config,
 	}, Window)
 
+	self._premiumRefreshers = {}
+	if type(config.KeySystem) == "table" then self:SetKeySystem(config.KeySystem) end
 	self._configTab = self:_buildPage("Configurações")
 	self._configTab._page.Visible = false
 
