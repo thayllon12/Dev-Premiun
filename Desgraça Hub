@@ -1240,9 +1240,10 @@ local function QuestText()
     local title = header and header:FindFirstChild("Title")
     if not title then return nil end
 
-    local questTitle = title:IsA("TextLabel") or title:IsA("TextButton")
-        and title.Text or nil
-    if questTitle == nil then
+    local questTitle
+    if title:IsA("TextLabel") or title:IsA("TextButton") then
+        questTitle = title.Text
+    else
         local textObject = title:FindFirstChildWhichIsA("TextLabel", true)
             or title:FindFirstChildWhichIsA("TextButton", true)
         questTitle = textObject and textObject.Text or nil
