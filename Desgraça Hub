@@ -3267,7 +3267,6 @@ end
 -- ===== TABS (ordem e nomes definidos pelo usuário) =====
 local TabInfo = Window:AddTab({Title = "Info And Status", Icon = "info"})
 local TabFarming = Window:AddTab({Title = "Farming", Icon = "swords"})
-local TabSecretQuest = Window:AddTab({Title = "Secret Quest", Icon = "crown"})
 local TabEvents = Window:AddTab({Title = "Events", Icon = "gift"})
 local TabSettings = Window:AddTab({Title = "Settings", Icon = "settings"})
 local TabFishing = Window:AddTab({Title = "Fishing", Icon = "globe"})
@@ -3403,73 +3402,94 @@ task.spawn(function()
 end)
 
 -- ===== FARMING =====
-TabFarming:AddSection("Geral")
+TabFarming:AddSection("GENERAL")
 TabFarming:AddDropdown("F_SelectWeapon", {Title = "Select Weapon", Icon = "sword",
-    Values = {"Melee", "Sword", "Blox Fruit", "Gun"}, Default = "Melee",
+    Values = {"Melee", "Sword", "Blox Fruits", "Gun"}, Default = "Melee",
     Callback = function(v) State.ManualWeapon = v end})
 Real(TabFarming, "F_AutoWeapon", "Auto Weapon", "AutoWeapon", "sword")
 
-TabFarming:AddSection("Farm Level")
+TabFarming:AddSection("FARMING")
 Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
 Real(TabFarming, "F_AutoFarmNearest", "Auto Farm Nearest", "AutoFarmNearest", "target")
+Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "factory")
+TabFarming:AddToggle("F_AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "ship", Default = State.AutoPirateRaid,
+    Callback = function(v) State.AutoPirateRaid = v State.Raid = v or State.AutoRaidFull end})
+
+TabFarming:AddSection("CHEST")
+Stub(TabFarming, "Toggle", "F_AutoFarmChest", "Auto Farm Chest", "treasure-chest")
+Stub(TabFarming, "Toggle", "F_AutoChestBypass", "Auto Chest Bypass", "lock-open")
+Stub(TabFarming, "Toggle", "F_StopIfItems", "Stop If Items", "package")
+Stub(TabFarming, "Toggle", "F_AutoSpawnDarkbeard", "Auto Spawn Darkbeard", "skull")
+
+TabFarming:AddSection("COLLECT BERRY")
+Stub(TabFarming, "Toggle", "F_AutoFarmBerry", "Auto Farm Berry", "cherry")
+Stub(TabFarming, "Toggle", "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "globe")
+
+TabFarming:AddSection("FARM MOB")
+Stub(TabFarming, "Dropdown", "F_SelectMob", "Select Mob", "skull")
+Stub(TabFarming, "Toggle", "F_AutoKillMob", "Auto Kill Mob", "skull")
+
+TabFarming:AddSection("FARM ALL ISLAND")
+Stub(TabFarming, "Dropdown", "F_SelectIsland", "Select Island", "globe")
 Stub(TabFarming, "Toggle", "F_AutoFarmIsland", "Auto Farm Island", "globe")
 
-TabFarming:AddSection("Factory")
-Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "factory")
+TabFarming:AddSection("ELITE HUNTER")
+Stub(TabFarming, "Label", "F_EliteProgress", "Elite Progress: -", "crown")
+Stub(TabFarming, "Label", "F_EliteSpawn", "Elite Spawn: -", "crown")
+Stub(TabFarming, "Toggle", "F_AutoFarmElite", "Auto Farm Elite", "crown")
+Stub(TabFarming, "Toggle", "F_AutoEliteHop", "Auto Farm Elite + Hop", "crown")
 
-TabFarming:AddSection("Katakuri / Cake Prince")
+TabFarming:AddSection("RIP INDRA")
+Stub(TabFarming, "Toggle", "F_AutoAttackIndra", "Auto Attack Rip Indra", "ghost")
+Stub(TabFarming, "Toggle", "F_AutoUnlockHaki", "Auto Unlocked Haki", "eye")
+Stub(TabFarming, "Toggle", "F_AutoSummonIndra", "Auto Summon Rip Indra", "ghost")
+Stub(TabFarming, "Label", "F_IndraInstructions", "Find the required item from Elite Bosses and chests; wait for Haki unlocks, then summon Rip Indra.", "info")
+
+TabFarming:AddSection("KATAKURI / CAKE PRINCE")
 Stub(TabFarming, "Label", "F_CakeProgress", "Progress: -", "swords")
 Real(TabFarming, "F_AutoCakePrince", "Auto Farm Cake Prince", "Katakuri", "swords")
 Real(TabFarming, "F_AcceptQuestsCake", "Accept Quests", "AutoQuest", "swords")
 Real(TabFarming, "F_AutoSummonCake", "Auto Summon Cake Prince", "AutoSpawnCake", "swords")
 Real(TabFarming, "F_AutoKillCake", "Auto Kill Cake Prince", "AutoKillCake", "swords")
-
-TabFarming:AddSection("Dough King")
-Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
-Real(TabFarming, "F_AutoKillDough", "Auto Kill Dough King", "AutoKillDough", "box")
 Stub(TabFarming, "Toggle", "F_AutoDoughFully", "Auto Dough King [Fully]", "box")
+Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
+Real(TabFarming, "F_AutoKillDough", "Auto Farm Dough King", "AutoKillDough", "box")
 Stub(TabFarming, "Toggle", "F_AutoDoughHop", "Auto Farm Dough King + Hop", "box")
 
-TabFarming:AddSection("Mob / Boss / Material")
-Stub(TabFarming, "Dropdown", "F_SelectMob", "Select Mob", "skull")
-Stub(TabFarming, "Toggle", "F_AutoKillMob", "Auto Kill Mob", "skull")
-Stub(TabFarming, "Dropdown", "F_SelectBoss", "Select Boss", "trophy")
-Stub(TabFarming, "Toggle", "F_AutoFarmBoss", "Auto Farm Boss", "trophy")
+TabFarming:AddSection("BONES")
+Stub(TabFarming, "Label", "F_Bones", "Bones: -", "bug")
+Stub(TabFarming, "Toggle", "F_AutoBone", "Auto Farm Bone", "bug")
+Stub(TabFarming, "Toggle", "F_AcceptQuestsBone", "Accept Quests", "bug")
+Stub(TabFarming, "Toggle", "F_AutoSoulReaper", "Auto Soul Reaper", "ghost")
+Stub(TabFarming, "Toggle", "F_AutoRandomBones", "Auto Random Bones", "bug")
+Stub(TabFarming, "Toggle", "F_AutoGravestoneLuck", "Auto Try Luck Gravestone", "ghost")
+Stub(TabFarming, "Toggle", "F_AutoGravestonePray", "Auto Pray Gravestone", "ghost")
+
+TabFarming:AddSection("TYRANT OF THE SKIES")
+Stub(TabFarming, "Label", "F_BossSpawn", "Boss Spawn: -", "flame")
+Stub(TabFarming, "Label", "F_EyesStatus", "Check Status Eyes: -", "eye")
+Stub(TabFarming, "Toggle", "F_AutoFarmTyrant", "Auto Farm Boss", "flame")
+Stub(TabFarming, "Toggle", "F_AutoSummonTyrant", "Auto Summon Boss", "flame")
+
+TabFarming:AddSection("MATERIAL")
 Stub(TabFarming, "Dropdown", "F_ChooseMaterial", "Choose Material", "box")
 Stub(TabFarming, "Toggle", "F_AutoFarmMaterial", "Auto Farm Materials", "box")
 
-TabFarming:AddSection("Mastery")
-Stub(TabFarming, "Dropdown", "F_MasteryIsland", "Choose Island", "star", {"-"})
+TabFarming:AddSection("BOSS")
+Stub(TabFarming, "Dropdown", "F_SelectBoss", "Select Boss", "trophy")
+Stub(TabFarming, "Toggle", "F_AutoFarmBoss", "Auto Farm Boss", "trophy")
+Stub(TabFarming, "Toggle", "F_AcceptBossQuests", "Accept Quests", "scroll")
+Stub(TabFarming, "Toggle", "F_AutoFarmAllBoss", "Auto Farm All Boss", "trophy")
+Stub(TabFarming, "Toggle", "F_AutoCursedCaptain", "Auto Cursed Captain", "skull")
+Stub(TabFarming, "Toggle", "F_AutoAwakenedBoss", "Auto Awakened Boss", "flame")
+
+TabFarming:AddSection("MASTERY")
+Stub(TabFarming, "Dropdown", "F_MasteryIsland", "Choose Island", "star")
+Stub(TabFarming, "Label", "F_MasteryHealthSwitch", "NPC Health % Switch to Weapon: -", "heart-pulse")
+Stub(TabFarming, "Dropdown", "F_MasterySkills", "Select Skills to Use", "star")
 Stub(TabFarming, "Toggle", "F_AutoMasteryFruits", "Auto Mastery Fruits", "star")
 Stub(TabFarming, "Toggle", "F_AutoMasteryGun", "Auto Mastery Gun", "star")
 Stub(TabFarming, "Toggle", "F_AutoMasteryAllSwords", "Auto Mastery All Swords", "star")
-
--- ===== SECRET QUEST =====
-TabSecretQuest:AddSection("Bones")
-Stub(TabSecretQuest, "Label", "F_Bones", "Bones: -", "bug")
-Stub(TabSecretQuest, "Toggle", "F_AutoBone", "Auto Farm Bone", "bug")
-Stub(TabSecretQuest, "Toggle", "F_AcceptQuestsBone", "Accept Quests", "bug")
-Stub(TabSecretQuest, "Toggle", "F_AutoSoulReaper", "Auto Soul Reaper", "ghost")
-Stub(TabSecretQuest, "Toggle", "F_AutoRandomBones", "Auto Random Bones", "bug")
-Stub(TabSecretQuest, "Toggle", "F_AutoGravestoneLuck", "Auto Try Luck Gravestone", "ghost")
-Stub(TabSecretQuest, "Toggle", "F_AutoGravestonePray", "Auto Pray Gravestone", "ghost")
-
-TabSecretQuest:AddSection("Rip Indra")
-Stub(TabSecretQuest, "Toggle", "F_AutoAttackIndra", "Auto Attack Rip Indra", "ghost")
-Stub(TabSecretQuest, "Toggle", "F_AutoUnlockHaki", "Auto Unlocked Haki", "eye")
-Stub(TabSecretQuest, "Toggle", "F_AutoSummonIndra", "Auto Summon Rip Indra", "ghost")
-
-TabSecretQuest:AddSection("Tyrant of the Skies")
-Stub(TabSecretQuest, "Label", "F_BossSpawn", "Boss Spawn: -", "flame")
-Stub(TabSecretQuest, "Label", "F_EyesStatus", "Eyes: -", "flame")
-Stub(TabSecretQuest, "Toggle", "F_AutoFarmTyrant", "Auto Farm Boss", "flame")
-Stub(TabSecretQuest, "Toggle", "F_AutoSummonTyrant", "Auto Summon Boss", "flame")
-
-TabSecretQuest:AddSection("Elite Hunter")
-Stub(TabSecretQuest, "Label", "F_EliteProgress", "Elite Progress: -", "crown")
-Stub(TabSecretQuest, "Label", "F_EliteSpawn", "Elite Spawn: -", "crown")
-Stub(TabSecretQuest, "Toggle", "F_AutoFarmElite", "Auto Farm Elite", "crown")
-Stub(TabSecretQuest, "Toggle", "F_AutoEliteHop", "Auto Farm Elite + Hop", "crown")
 
 -- ===== EVENTS =====
 TabEvents:AddSection("Halloween")
