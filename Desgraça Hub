@@ -2320,11 +2320,10 @@ function LevelFarmStep()
     end
 
     if questState == "unknown" then
-        State.CurrentTask = "Aguardando dados de QuestUpdate"
-        return
-    end
-
-    if questState == "active" then
+        -- Não trava o farm se o hub foi injetado depois do evento inicial.
+        -- Vai até o NPC e solicita a missão desejada; o QuestUpdate atualiza o snapshot.
+        State.CurrentTask = "Estado da missão não recebido; solicitando " .. q.NameMon
+    elseif questState == "active" then
         State.CurrentTask = "Missão atual: " .. tostring(activeQuest.QuestName or activeQuest.InternalQuestName or "desconhecida")
             .. " | indo para " .. q.NameMon
     else
