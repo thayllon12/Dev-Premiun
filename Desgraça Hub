@@ -3407,7 +3407,7 @@ TabFarming:AddSection("Geral")
 TabFarming:AddDropdown("F_SelectWeapon", {Title = "Select Weapon", Icon = "sword",
     Values = {"Melee", "Sword", "Blox Fruit", "Gun"}, Default = "Melee",
     Callback = function(v) State.ManualWeapon = v end})
-Real(TabFarming, "F_AutoWeapon", "Auto Weapon (Existing System)", "AutoWeapon", "sword")
+Real(TabFarming, "F_AutoWeapon", "Auto Weapon", "AutoWeapon", "sword")
 
 TabFarming:AddSection("Farm Level")
 Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
