@@ -1236,29 +1236,26 @@ local function QuestText()
     local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
     if not questWindow or not questWindow.Visible then return nil end
 
-    local header = questWindow:FindFirstChild("Header")
-    local title = header and header:FindFirstChild("Title")
-    if not title then return nil end
+    local questTitle = questWindow:FindFirstChild("Title_1")
+    if not questTitle then return nil end
 
-    local candidates = {}
-    if title:IsA("TextLabel") or title:IsA("TextButton") then
-        table.insert(candidates, title.Text)
-    end
-    for _, child in ipairs(title:GetDescendants()) do
-        if child:IsA("TextLabel") or child:IsA("TextButton") then
-            table.insert(candidates, child.Text)
+    if questTitle:IsA("TextLabel") or questTitle:IsA("TextButton") then
+        local value = tostring(questTitle.Text or "")
+        value = value:gsub("^%s+", ""):gsub("%s+$", "")
+        if value ~= "" and value:lower() ~= "quest" then
+            return value
         end
+        return nil
     end
-    local best
-    for _, value in ipairs(candidates) do
-        if type(value) == "string" then
-            value = value:gsub("^%s+", ""):gsub("%s+$", "")
-            if value ~= "" and value:lower() ~= "quest" and (not best or #value > #best) then
-                best = value
-            end
-        end
+
+    local textObject = questTitle:FindFirstChildWhichIsA("TextLabel", true)
+        or questTitle:FindFirstChildWhichIsA("TextButton", true)
+    local value = textObject and tostring(textObject.Text or "") or ""
+    value = value:gsub("^%s+", ""):gsub("%s+$", "")
+    if value ~= "" and value:lower() ~= "quest" then
+        return value
     end
-    return best
+    return nil
 end
 
 local function TakeBakerQuest()
