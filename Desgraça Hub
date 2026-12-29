@@ -3413,7 +3413,10 @@ Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
 Real(TabFarming, "F_AutoFarmNearest", "Auto Farm Nearest", "AutoFarmNearest", "target")
 Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "factory")
 TabFarming:AddToggle("F_AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "ship", Default = State.AutoPirateRaid,
-    Callback = function(v) State.AutoPirateRaid = v State.Raid = v or State.AutoRaidFull end})
+    Callback = function(v)
+        State.AutoPirateRaid = v
+        State.Raid = v or State.AutoRaidFull
+    end})
 
 TabFarming:AddSection("CHEST")
 Stub(TabFarming, "Toggle", "F_AutoFarmChest", "Auto Farm Chest", "treasure-chest")
@@ -3453,7 +3456,7 @@ Real(TabFarming, "F_AutoSummonCake", "Auto Summon Cake Prince", "AutoSpawnCake",
 Real(TabFarming, "F_AutoKillCake", "Auto Kill Cake Prince", "AutoKillCake", "swords")
 Stub(TabFarming, "Toggle", "F_AutoDoughFully", "Auto Dough King [Fully]", "box")
 Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
-Real(TabFarming, "F_AutoKillDough", "Auto Farm Dough King", "AutoKillDough", "box")
+Real(TabFarming, "F_AutoKillDough", "Auto Kill Dough King", "AutoKillDough", "box")
 Stub(TabFarming, "Toggle", "F_AutoDoughHop", "Auto Farm Dough King + Hop", "box")
 
 TabFarming:AddSection("BONES")
