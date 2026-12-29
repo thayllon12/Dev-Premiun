@@ -1240,16 +1240,25 @@ local function QuestText()
     local title = header and header:FindFirstChild("Title")
     if not title then return nil end
 
-    local questTitle
+    local candidates = {}
     if title:IsA("TextLabel") or title:IsA("TextButton") then
-        questTitle = title.Text
-    else
-        local textObject = title:FindFirstChildWhichIsA("TextLabel", true)
-            or title:FindFirstChildWhichIsA("TextButton", true)
-        questTitle = textObject and textObject.Text or nil
+        table.insert(candidates, title.Text)
     end
-    if type(questTitle) ~= "string" or questTitle == "" then return nil end
-    return questTitle
+    for _, child in ipairs(title:GetDescendants()) do
+        if child:IsA("TextLabel") or child:IsA("TextButton") then
+            table.insert(candidates, child.Text)
+        end
+    end
+    local best
+    for _, value in ipairs(candidates) do
+        if type(value) == "string" then
+            value = value:gsub("^%s+", ""):gsub("%s+$", "")
+            if value ~= "" and value:lower() ~= "quest" and (not best or #value > #best) then
+                best = value
+            end
+        end
+    end
+    return best
 end
 
 local function TakeBakerQuest()
@@ -1941,42 +1950,81 @@ local QuestEntrances = {
     FrostQuest = Vector3.new(-6508.5581054688, 5000.034996032715, -132.83953857422),
 }
 
+local QuestStartCooldown = 0
+local QuestAbandonCooldown = 0
+local QuestMismatchSince = 0
+local QuestMismatchKey = nil
+
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
     local q = LevelCheckQuest(level)
     if not q or not q.NameMon or not q.CFrameQuest then return end
     local root = Root()
     if not root then return end
+
     State.CurrentTarget = q.NameMon
     local text = QuestText()
-    local onQuest = text and string.find(text, q.NameMon, 1, true) ~= nil
-    if not onQuest then
-        State.CurrentTask = "Pegando quest: " .. q.NameQuest
-        local entrance = QuestEntrances[q.NameQuest]
-        if entrance and (root.Position - q.CFrameQuest.Position).Magnitude > 10000 then
-            Invoke("requestEntrance", entrance)
-            task.wait(1)
-            return
+    local normalizedText = text and text:lower() or nil
+    local normalizedMob = tostring(q.NameMon):lower()
+    local onQuest = normalizedText and normalizedText:find(normalizedMob, 1, true) ~= nil
+
+    if onQuest then
+        QuestMismatchSince = 0
+        QuestMismatchKey = nil
+        State.CurrentTask = "Farmando " .. q.NameMon
+        local mob = FindMob({q.NameMon})
+        if mob then
+            Attack(mob)
+        else
+            MoveTo(q.CFrameMon.Position)
         end
-        if (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
-            MoveTo(q.CFrameQuest.Position)
-            return
-        end
-        if text then
-            Invoke("AbandonQuest")
-            task.wait(0.3)
-        end
-        Invoke("StartQuest", q.NameQuest, q.LevelQuest)
-        task.wait(0.6)
         return
     end
-    State.CurrentTask = "Farmando " .. q.NameMon
-    local mob = FindMob({q.NameMon})
-    if mob then
-        Attack(mob)
-    else
-        MoveTo(q.CFrameMon.Position)
+
+    local entrance = QuestEntrances[q.NameQuest]
+    if entrance and (root.Position - q.CFrameQuest.Position).Magnitude > 10000 then
+        State.CurrentTask = "Indo para a área da quest"
+        Invoke("requestEntrance", entrance)
+        task.wait(1)
+        return
     end
+
+    if (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
+        State.CurrentTask = text and "Indo trocar a quest" or ("Indo pegar quest: " .. q.NameQuest)
+        MoveTo(q.CFrameQuest.Position)
+        return
+    end
+
+    if text then
+        local mismatchKey = tostring(q.NameQuest) .. "|" .. tostring(text)
+        if QuestMismatchKey ~= mismatchKey then
+            QuestMismatchKey = mismatchKey
+            QuestMismatchSince = os.clock()
+            State.CurrentTask = "Confirmando quest atual..."
+            return
+        end
+        if os.clock() - QuestMismatchSince < 1.5 or os.clock() < QuestAbandonCooldown then
+            State.CurrentTask = "Confirmando quest atual..."
+            return
+        end
+        State.CurrentTask = "Trocando para " .. q.NameQuest
+        Invoke("AbandonQuest")
+        QuestAbandonCooldown = os.clock() + 3
+        QuestMismatchSince = 0
+        QuestMismatchKey = nil
+        return
+    end
+
+    QuestMismatchSince = 0
+    QuestMismatchKey = nil
+    if os.clock() < QuestAbandonCooldown or os.clock() < QuestStartCooldown then
+        State.CurrentTask = "Aguardando confirmação da quest..."
+        return
+    end
+
+    State.CurrentTask = "Pegando quest: " .. q.NameQuest
+    Invoke("StartQuest", q.NameQuest, q.LevelQuest)
+    QuestStartCooldown = os.clock() + 5
 end
 
 -- ===== CHIMNEY (lógica de entregas) =====
