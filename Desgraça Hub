@@ -437,6 +437,7 @@ end
 
 local function GetWindyAnimationDelay(tool, humanoid)
     local delay = 0.5
+    WindyAttackCombo = WindyAttackCombo % 3 + 1
     if not WindyCombatUtil then return delay end
 
     pcall(function()
@@ -445,7 +446,7 @@ local function GetWindyAnimationDelay(tool, humanoid)
         local basic = weaponData and weaponData.Moveset and weaponData.Moveset.Basic
         if type(basic) ~= "table" or #basic == 0 then return end
 
-        WindyAttackCombo = (WindyAttackCombo % math.clamp(#basic, 1, 3)) + 1
+        WindyAttackCombo = (WindyAttackCombo - 1) % math.clamp(#basic, 1, 3) + 1
         local cache = WindyCombatUtil:GetMovesetAnimCache(humanoid) or {}
         local pureName = WindyCombatUtil:GetPureWeaponName(weaponName)
         local animation = cache[pureName .. "-basic" .. tostring(WindyAttackCombo)]
@@ -3585,7 +3586,7 @@ task.spawn(function()
                                 CanCollide = npcRoot.CanCollide
                             }
                             -- Snapshot único: o destino não acompanha o jogador depois.
-                            BringNPCPositions[npc] = Anchor or npcRoot.Position
+                            BringNPCPositions[npc] = root.Position - Vector3.new(0, State.AttackDistance, 0)
                         end
 
                         local holdPosition = BringNPCPositions[npc]
