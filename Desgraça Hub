@@ -6,6 +6,8 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local Window = SnowLib:CreateWindow({
@@ -31,7 +33,11 @@ local State = {
     TrackedEnemies = setmetatable({}, {__mode = "k"}),
     LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false,
     AutoCollect1hGift = false, AutoBringGift = false, AutoGiftAction = false,
-    GiftAction = "Storage"
+    GiftAction = "Storage", Turbo = false, AutoV3 = false, AutoV4 = false,
+    AutoFarmLevel = false, AutoCandy = false, AutoChimney = false,
+    AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
+    AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
+    AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-"
 }
 
 local function Character()
@@ -59,9 +65,9 @@ Priority = 1
 RaidStarting = 0
 LastPosition = nil
 TurboBlocked = 0
-TurboMax = 2.8      -- margem antes dos 3s
-TurboRecharge = 30  -- espera só depois de rollback
-TurboPause = 0.6    -- desacelerado por esse tempo, o contador zera
+TurboMax = 2.8
+TurboRecharge = 30
+TurboPause = 0.6
 TurboUsed = 0
 TurboLastFast = 0
 LastError = nil
@@ -95,6 +101,7 @@ SeaRules = {
 function SeaAllows(name)
     return Sea >= (SeaRules[name] or 1)
 end
+
 LastSantaCheck = 0
 SantaCache = nil
 GiftCooldown = 0
@@ -102,13 +109,13 @@ local GiftPriorityActive = false
 local GiftRaidReset = false
 local GiftBusy = false
 
--- Segura o personagem no ponto de destino (ex.: Zioles, chip, centro de Natal)
 HoldPos = nil
 HoldUntil = 0
 function HoldAt(pos, seconds)
     HoldPos = pos
     HoldUntil = os.clock() + (seconds or 20)
 end
+
 Connections.Hold = RunService.Stepped:Connect(function()
     if not HoldPos or os.clock() >= HoldUntil then return end
     local root = Root()
@@ -122,7 +129,6 @@ Connections.Hold = RunService.Stepped:Connect(function()
     end
 end)
 
--- Posições fixas por mar (Sea 3 confirmado pelo usuário)
 SeaPoints = {
     [1] = {
         zioles = Vector3.new(-1004, 9, 1725),
@@ -144,7 +150,7 @@ local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
         or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit or State.AutoXmasRoll
-        or State.AutoQuest or State.AutoBuyChip
+        or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel
 end
 
 local FlightCollisionPrepared = false
@@ -229,7 +235,6 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
             limit = 1000
         end
     end
-    -- parou ou desacelerou: zera o contador
     if os.clock() - TurboLastFast >= TurboPause then TurboUsed = 0 end
     local dt = math.min(delta, 0.1)
     if limit > 0 and TurboUsed < TurboMax and offset.Magnitude > speed * dt then
@@ -319,9 +324,6 @@ end
 
 local function GetHitSender()
     if type(HitSender) == "function" then return HitSender end
-
-    -- O sender do combate fica no ambiente do módulo Net, não em qualquer
-    -- LocalScript aleatório do PlayerScripts.
     local getter = getmenv or getsenv
     local modules = ReplicatedStorage:FindFirstChild("Modules")
     local net = modules and modules:FindFirstChild("Net")
@@ -332,7 +334,6 @@ local function GetHitSender()
             return HitSender
         end
     end
-
     local globalEnv = getgenv and getgenv()
     if globalEnv and type(globalEnv.SendHitsToServer) == "function" then
         HitSender = globalEnv.SendHitsToServer
@@ -345,7 +346,6 @@ local FruitFastCombo = 1
 local LastFruitAttack = 0
 local BASE_FRUIT_ATTACK_INTERVAL = 0.1
 
--- Usa o mesmo multiplicador de cooldown do controlador oficial de M1 de frutas.
 local FruitM1Speed
 do
     local modules = ReplicatedStorage:FindFirstChild("Modules")
@@ -362,11 +362,7 @@ end
 local function GetFruitAttackInterval()
     local scale = 1
     if FruitM1Speed then
-        local ok, result = pcall(
-            FruitM1Speed.getWeaponCooldownScale,
-            Player,
-            "Demon Fruit"
-        )
+        local ok, result = pcall(FruitM1Speed.getWeaponCooldownScale, Player, "Demon Fruit")
         if ok and type(result) == "number" then
             scale = math.clamp(result, 0.05, 1)
         end
@@ -393,8 +389,6 @@ local function HitNearby()
     end
     if #bladeHits == 0 then return end
 
-    -- Mesmo formato usado pelo controlador de combate: remove o alvo primário
-    -- da lista e envia os demais como hits secundários.
     local primary = table.remove(bladeHits)
     local primaryPart = primary and primary[2]
     if not primaryPart then return end
@@ -411,7 +405,6 @@ end
 local function FindFruitForFastAttack()
     local character = Character()
     local backpack = Player:FindFirstChildOfClass("Backpack")
-    -- Prioriza a fruta que já está equipada; se não houver, usa a da mochila.
     if character then
         for _, tool in ipairs(character:GetChildren()) do
             if tool:IsA("Tool") and (tool.ToolTip == "Blox Fruit" or tool.Name:match(" Fruit$") ~= nil) and tool:FindFirstChild("LeftClickRemote") then
@@ -442,8 +435,6 @@ local function HitNearbyFruit(tool)
     local combo = FruitFastCombo
     FruitFastCombo = FruitFastCombo % 4 + 1
 
-    -- Frutas M1 comuns aceitam o vetor de clique padrão; frutas com M1
-    -- direcional recebem um disparo por alvo próximo.
     local directionalFruit = fruitName == "Blade Fruit" or fruitName == "Gas Fruit"
         or fruitName == "Blade-Blade" or fruitName == "Gas-Gas"
     if directionalFruit then
@@ -465,6 +456,7 @@ local function HitNearbyFruit(tool)
         remote:FireServer(Vector3.new(0.01, -500, 0.01), combo)
     end
 end
+
 task.spawn(function()
     while Running do
         task.wait(0.1)
@@ -472,19 +464,11 @@ task.spawn(function()
             local character = Character()
             local equipped = character and character:FindFirstChildOfClass("Tool")
             local fruitTool = FindFruitForFastAttack()
-
-            -- Ataque de fruta independente da ferramenta equipada.
             if fruitTool then
                 pcall(HitNearbyFruit, fruitTool)
             end
-
-            -- Mantém o ataque normal ativo; não deixa uma fruta guardada
-            -- na Backpack bloquear o FastAttack de Melee/Sword.
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
-                -- Fast Attack usa somente os remotes de combate; sem clique virtual na tela.
                 pcall(HitNearby)
-            elseif equipped and equipped.ToolTip == "Blox Fruit" and not fruitTool then
-                -- Não injeta clique de tela para tentar ativar a fruta.
             end
         end
         if State.FastAttack or State.AutoCandy or os.clock() < AttackingUntil then
@@ -529,8 +513,6 @@ local function Attack(model)
     local click = tool and tool:FindFirstChild("LeftClickRemote")
     if click and tool.ToolTip == "Blox Fruit" and not State.FastAttack then
         click:FireServer((targetRoot.Position - root.Position).Unit, 1)
-    elseif tool and (not State.FastAttack or tool.ToolTip == "Gun") then
-        -- Nenhuma entrada de mouse/toque é simulada pelo hub.
     end
     return true
 end
@@ -600,7 +582,6 @@ GIFT_RANGE = 60
 GIFT_HOVER = Vector3.new(0, 6, 0)
 CandyBroken = 0
 
--- Parte que o servidor aceita: Model.GiftBox.BoxBody (igual ao código do Cobalt)
 function GiftPart(box)
     if not box then return nil end
     local rig = box:FindFirstChild("GiftBox")
@@ -615,7 +596,6 @@ function GiftPart(box)
     return box:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Caixa mais perto que ainda não quebrou e tem menos de 3 hits
 function GiftTarget()
     local root = Root()
     local folder = Workspace:FindFirstChild(GIFT_FOLDER)
@@ -634,7 +614,6 @@ function GiftTarget()
     return best
 end
 
--- Bate na caixa igual ao código do Cobalt: RE/RegisterHit:FireServer(BoxBody)
 function HitGift()
     local box = GiftTarget()
     local part = box and GiftPart(box)
@@ -644,13 +623,11 @@ function HitGift()
     local registerAttack = net and net:FindFirstChild("RE/RegisterAttack")
     local registerHit = net and net:FindFirstChild("RE/RegisterHit")
     if not registerAttack or not registerHit then return false end
-    -- mesmo fluxo de bater no NPC: RegisterAttack e depois RegisterHit
     registerAttack:FireServer(0)
     registerHit:FireServer(part)
     return true
 end
 
--- Melee ou Sword, o que tiver mais nível (usado no auto box)
 function EquipCandyWeapon()
     local humanoid = Humanoid(Character())
     if not humanoid then return nil end
@@ -663,8 +640,6 @@ function EquipCandyWeapon()
     return tool
 end
 
--- NPCs que nascem das caixas (tag ChristmasGiftMob)
-CollectionService = game:GetService("CollectionService")
 function GiftMob()
     local root = Root()
     if not root then return nil, nil end
@@ -680,7 +655,6 @@ function GiftMob()
     return best, bestDistance
 end
 
--- Farm de candy: vai até a caixa e bate até quebrar, depois troca
 CandyBroken = 0
 LastGiftBox = nil
 XmasRolls = 0
@@ -833,22 +807,6 @@ local function Invoke(...)
     return ok, result
 end
 
-local function GetTools()
-    local list, seen = {}, {}
-    for _, container in ipairs({Player:FindFirstChildOfClass("Backpack"), Character()}) do
-        if container then
-            for _, tool in ipairs(container:GetChildren()) do
-                if tool:IsA("Tool") and not seen[tool.Name] then
-                    seen[tool.Name] = true
-                    table.insert(list, tool.Name)
-                end
-            end
-        end
-    end
-    table.sort(list)
-    return list
-end
-
 local KnownFruitNames = {
     "Rocket Fruit","Spin Fruit","Blade Fruit","Spring Fruit","Bomb Fruit","Smoke Fruit","Spike Fruit",
     "Flame Fruit","Eagle Fruit","Ice Fruit","Sand Fruit","Diamond Fruit","Dark Fruit","Light Fruit",
@@ -894,7 +852,6 @@ local function StoreFruitTool(tool)
     return true
 end
 
--- Frutas guardadas com preço em Beli dentro do filtro
 function UnstoreCandidates()
     local list = {}
     local stored, _, ready = GetFruitSnapshot()
@@ -958,6 +915,8 @@ local function GetBackpackFruitCounts()
     end
     return counts
 end
+
+SessionStored = {}
 
 local function RefreshFruitEvents()
     local stored, cap, ready = GetFruitSnapshot()
@@ -1053,32 +1012,19 @@ local function RaidIslandPosition()
     return nil
 end
 
-local function FindRaidFruitFromBackpack()
-    -- Mesmo critério do StoreFruitTool: usa uma Tool de fruta real na Backpack.
-    -- Não procura em getnilinstances e não pega a fruta equipada no Character.
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    if not backpack then return nil end
-
-    for _, tool in ipairs(backpack:GetChildren()) do
-        if IsFruitTool(tool) then
-            return tool
-        end
-    end
-    return nil
-end
 local function HasRaidChip()
     return FindTool(function(item)
         return item.Name == "Special Microchip" or item.Name == "Microchip"
     end) ~= nil
 end
 
--- Confere no servidor se a compra do chip está disponível antes de voar até o NPC
 local function ChipAvailable()
     local ok, result = Invoke("RaidsNpc", "Check")
-    return ok and result ~= nil and result ~= false and result ~= "" 
+    return ok and result ~= nil and result ~= false and result ~= ""
 end
 
--- Teletransporte pelo requestEntrance quando o destino está longe (Sea 3 castelo)
+CastleEntrance = Vector3.new(-5083, 315, -3176)
+
 local function FastTravelIfFar(target)
     local root = Root()
     if not root or Sea ~= 3 then return end
@@ -1149,7 +1095,7 @@ end
 local function FindZiolesPosition()
     local bestPart = nil
     local npcFolder = Workspace:FindFirstChild("NPCs")
-    local searchRoots = {npcFolder, game:GetService("ReplicatedStorage"):FindFirstChild("NPCs"), Workspace}
+    local searchRoots = {npcFolder, ReplicatedStorage:FindFirstChild("NPCs"), Workspace}
     local checked = {}
     for _, searchRoot in ipairs(searchRoots) do
         if searchRoot and not checked[searchRoot] then
@@ -1252,7 +1198,6 @@ CakeSpots = {
 }
 QuestGiver = Vector3.new(-1928, 38, -12843)
 PirateCastle = Vector3.new(-5515, 343, -3013)
-CastleEntrance = Vector3.new(-5083, 315, -3176)
 Sea2Lab = Vector3.new(-6438.7, 252, -4501.5)
 Sea3Lab = Vector3.new(-5017.4, 316, -2823)
 Sea2 = game.PlaceId == 4442272183 or game.PlaceId == 79091703265657
@@ -1325,7 +1270,6 @@ local function HasItem(name)
     return FindTool(function(item) return item.Name == name end) ~= nil
 end
 
--- Conta um item pelo nome (aceita nome de exibição ou StorageKey, ex.: "Conjured Cocoa")
 function ItemCount(key)
     local lowerKey = key:lower()
     local function same(name)
@@ -1403,7 +1347,6 @@ local function FarmDough()
     end
 end
 
--- Usa o portal do Castelo quando estiver longe (Sea 3)
 function EnterCastle()
     local root = Root()
     if not Sea3 or not root or (root.Position - CastleEntrance).Magnitude <= 2500
@@ -1419,7 +1362,6 @@ function EnterCastle()
     return true
 end
 
--- Voa até o laboratório da raid e aperta o botão
 function StartRaid()
     local root = Root()
     if not root then return end
@@ -1602,6 +1544,1780 @@ function RollFruit()
     return true
 end
 
+local function LevelCheckQuest(LevelNow)
+	local Mon, LevelQuest, NameQuest, NameMon, CFrameQuest, CFrameMon
+	local MyLevel = LevelNow
+	local World1, World2, World3 = Sea == 1, Sea == 2, Sea == 3
+	if World1 then
+		if MyLevel == 1 or MyLevel <= 9 then
+			Mon = "Bandit"; LevelQuest = 1; NameQuest = "BanditQuest1"; NameMon = "Bandit"
+			CFrameQuest = CFrame.new(1059.37195, 15.4495068, 1550.4231, 0.939700544, -0, -0.341998369, 0, 1, -0, 0.341998369, 0, 0.939700544)
+			CFrameMon = CFrame.new(1045.962646484375, 27.00250816345215, 1560.8203125)
+		elseif MyLevel == 10 or MyLevel <= 14 then
+			Mon = "Monkey"; LevelQuest = 1; NameQuest = "JungleQuest"; NameMon = "Monkey"
+			CFrameQuest = CFrame.new(-1598.08911, 35.5501175, 153.377838, 0, 0, 1, 0, 1, -0, -1, 0, 0)
+			CFrameMon = CFrame.new(-1448.51806640625, 67.85301208496094, 11.46579647064209)
+		elseif MyLevel == 15 or MyLevel <= 29 then
+			Mon = "Gorilla"; LevelQuest = 2; NameQuest = "JungleQuest"; NameMon = "Gorilla"
+			CFrameQuest = CFrame.new(-1598.08911, 35.5501175, 153.377838, 0, 0, 1, 0, 1, -0, -1, 0, 0)
+			CFrameMon = CFrame.new(-1129.8836669921875, 40.46354675292969, -525.4237060546875)
+		elseif MyLevel == 30 or MyLevel <= 39 then
+			Mon = "Pirate"; LevelQuest = 1; NameQuest = "BuggyQuest1"; NameMon = "Pirate"
+			CFrameQuest = CFrame.new(-1141.07483, 4.10001802, 3831.5498, 0.965929627, -0, -0.258804798, 0, 1, -0, 0.258804798, 0, 0.965929627)
+			CFrameMon = CFrame.new(-1103.513427734375, 13.752052307128906, 3896.091064453125)
+		elseif MyLevel == 40 or MyLevel <= 59 then
+			Mon = "Brute"; LevelQuest = 2; NameQuest = "BuggyQuest1"; NameMon = "Brute"
+			CFrameQuest = CFrame.new(-1141.07483, 4.10001802, 3831.5498, 0.965929627, -0, -0.258804798, 0, 1, -0, 0.258804798, 0, 0.965929627)
+			CFrameMon = CFrame.new(-1140.083740234375, 14.809885025024414, 4322.92138671875)
+		elseif MyLevel == 60 or MyLevel <= 74 then
+			Mon = "Desert Bandit"; LevelQuest = 1; NameQuest = "DesertQuest"; NameMon = "Desert Bandit"
+			CFrameQuest = CFrame.new(894.488647, 5.14000702, 4392.43359, 0.819155693, -0, -0.573571265, 0, 1, -0, 0.573571265, 0, 0.819155693)
+			CFrameMon = CFrame.new(924.7998046875, 6.44867467880249, 4481.5859375)
+		elseif MyLevel == 75 or MyLevel <= 89 then
+			Mon = "Desert Officer"; LevelQuest = 2; NameQuest = "DesertQuest"; NameMon = "Desert Officer"
+			CFrameQuest = CFrame.new(894.488647, 5.14000702, 4392.43359, 0.819155693, -0, -0.573571265, 0, 1, -0, 0.573571265, 0, 0.819155693)
+			CFrameMon = CFrame.new(1608.2822265625, 8.614224433898926, 4371.00732421875)
+		elseif MyLevel == 90 or MyLevel <= 99 then
+			Mon = "Snow Bandit"; LevelQuest = 1; NameQuest = "SnowQuest"; NameMon = "Snow Bandit"
+			CFrameQuest = CFrame.new(1389.74451, 88.1519318, -1298.90796, -0.342042685, 0, 0.939684391, 0, 1, 0, -0.939684391, 0, -0.342042685)
+			CFrameMon = CFrame.new(1354.347900390625, 87.27277374267578, -1393.946533203125)
+		elseif MyLevel == 100 or MyLevel <= 119 then
+			Mon = "Snowman"; LevelQuest = 2; NameQuest = "SnowQuest"; NameMon = "Snowman"
+			CFrameQuest = CFrame.new(1389.74451, 88.1519318, -1298.90796, -0.342042685, 0, 0.939684391, 0, 1, 0, -0.939684391, 0, -0.342042685)
+			CFrameMon = CFrame.new(1201.6412353515625, 144.57958984375, -1550.0670166015625)
+		elseif MyLevel == 120 or MyLevel <= 149 then
+			Mon = "Chief Petty Officer"; LevelQuest = 1; NameQuest = "MarineQuest2"; NameMon = "Chief Petty Officer"
+			CFrameQuest = CFrame.new(-5039.58643, 27.3500385, 4324.68018, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-4881.23095703125, 22.65204429626465, 4273.75244140625)
+		elseif MyLevel == 150 or MyLevel <= 174 then
+			Mon = "Sky Bandit"; LevelQuest = 1; NameQuest = "SkyQuest"; NameMon = "Sky Bandit"
+			CFrameQuest = CFrame.new(-4839.53027, 716.368591, -2619.44165, 0.866007268, 0, 0.500031412, 0, 1, 0, -0.500031412, 0, 0.866007268)
+			CFrameMon = CFrame.new(-4953.20703125, 295.74420166015625, -2899.22900390625)
+		elseif MyLevel == 175 or MyLevel <= 189 then
+			Mon = "Dark Master"; LevelQuest = 2; NameQuest = "SkyQuest"; NameMon = "Dark Master"
+			CFrameQuest = CFrame.new(-4839.53027, 716.368591, -2619.44165, 0.866007268, 0, 0.500031412, 0, 1, 0, -0.500031412, 0, 0.866007268)
+			CFrameMon = CFrame.new(-5259.8447265625, 391.3976745605469, -2229.035400390625)
+		elseif MyLevel == 190 or MyLevel <= 209 then
+			Mon = "Prisoner"; LevelQuest = 1; NameQuest = "PrisonerQuest"; NameMon = "Prisoner"
+			CFrameQuest = CFrame.new(5308.93115, 1.65517521, 475.120514, -0.0894274712, -0.00000000500292918, -0.995993316, 0.00000000160817859, 1, -0.00000000516744869, 0.995993316, -0.00000000206384709, -0.0894274712)
+			CFrameMon = CFrame.new(5098.9736328125, -0.3204058110713959, 474.2373352050781)
+		elseif MyLevel == 210 or MyLevel <= 249 then
+			Mon = "Dangerous Prisoner"; LevelQuest = 2; NameQuest = "PrisonerQuest"; NameMon = "Dangerous Prisoner"
+			CFrameQuest = CFrame.new(5308.93115, 1.65517521, 475.120514, -0.0894274712, -0.00000000500292918, -0.995993316, 0.00000000160817859, 1, -0.00000000516744869, 0.995993316, -0.00000000206384709, -0.0894274712)
+			CFrameMon = CFrame.new(5654.5634765625, 15.633401870727539, 866.2991943359375)
+		elseif MyLevel == 250 or MyLevel <= 274 then
+			Mon = "Toga Warrior"; LevelQuest = 1; NameQuest = "ColosseumQuest"; NameMon = "Toga Warrior"
+			CFrameQuest = CFrame.new(-1580.04663, 6.35000277, -2986.47534, -0.515037298, 0, -0.857167721, 0, 1, 0, 0.857167721, 0, -0.515037298)
+			CFrameMon = CFrame.new(-1820.21484375, 51.68385696411133, -2740.6650390625)
+		elseif MyLevel == 275 or MyLevel <= 299 then
+			Mon = "Gladiator"; LevelQuest = 2; NameQuest = "ColosseumQuest"; NameMon = "Gladiator"
+			CFrameQuest = CFrame.new(-1580.04663, 6.35000277, -2986.47534, -0.515037298, 0, -0.857167721, 0, 1, 0, 0.857167721, 0, -0.515037298)
+			CFrameMon = CFrame.new(-1292.838134765625, 56.380882263183594, -3339.031494140625)
+		elseif MyLevel == 300 or MyLevel <= 324 then
+			Mon = "Military Soldier"; LevelQuest = 1; NameQuest = "MagmaQuest"; NameMon = "Military Soldier"
+			CFrameQuest = CFrame.new(-5313.37012, 10.9500084, 8515.29395, -0.499959469, 0, 0.866048813, 0, 1, 0, -0.866048813, 0, -0.499959469)
+			CFrameMon = CFrame.new(-5411.16455078125, 11.081554412841797, 8454.29296875)
+		elseif MyLevel == 325 or MyLevel <= 374 then
+			Mon = "Military Spy"; LevelQuest = 2; NameQuest = "MagmaQuest"; NameMon = "Military Spy"
+			CFrameQuest = CFrame.new(-5313.37012, 10.9500084, 8515.29395, -0.499959469, 0, 0.866048813, 0, 1, 0, -0.866048813, 0, -0.499959469)
+			CFrameMon = CFrame.new(-5802.8681640625, 86.26241302490234, 8828.859375)
+		elseif MyLevel == 375 or MyLevel <= 399 then
+			Mon = "Fishman Warrior"; LevelQuest = 1; NameQuest = "FishmanQuest"; NameMon = "Fishman Warrior"
+			CFrameQuest = CFrame.new(61122.65234375, 18.497442245483, 1569.3997802734)
+			CFrameMon = CFrame.new(60878.30078125, 18.482830047607422, 1543.7574462890625)
+		elseif MyLevel == 400 or MyLevel <= 449 then
+			Mon = "Fishman Commando"; LevelQuest = 2; NameQuest = "FishmanQuest"; NameMon = "Fishman Commando"
+			CFrameQuest = CFrame.new(61122.65234375, 18.497442245483, 1569.3997802734)
+			CFrameMon = CFrame.new(61922.6328125, 18.482830047607422, 1493.934326171875)
+		elseif MyLevel == 450 or MyLevel <= 474 then
+			Mon = "God's Guard"; LevelQuest = 1; NameQuest = "SkyExp1Quest"; NameMon = "God's Guard"
+			CFrameQuest = CFrame.new(-4721.88867, 843.874695, -1949.96643, 0.996191859, -0, -0.0871884301, 0, 1, -0, 0.0871884301, 0, 0.996191859)
+			CFrameMon = CFrame.new(-4710.04296875, 845.2769775390625, -1927.3079833984375)
+		elseif MyLevel == 475 or MyLevel <= 524 then
+			Mon = "Shanda"; LevelQuest = 2; NameQuest = "SkyExp1Quest"; NameMon = "Shanda"
+			CFrameQuest = CFrame.new(-7859.09814, 5544.19043, -381.476196, -0.422592998, 0, 0.906319618, 0, 1, 0, -0.906319618, 0, -0.422592998)
+			CFrameMon = CFrame.new(-7678.48974609375, 5566.40380859375, -497.2156066894531)
+		elseif MyLevel == 525 or MyLevel <= 549 then
+			Mon = "Royal Squad"; LevelQuest = 1; NameQuest = "SkyExp2Quest"; NameMon = "Royal Squad"
+			CFrameQuest = CFrame.new(-7906.81592, 5634.6626, -1411.99194, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-7624.25244140625, 5658.13330078125, -1467.354248046875)
+		elseif MyLevel == 550 or MyLevel <= 624 then
+			Mon = "Royal Soldier"; LevelQuest = 2; NameQuest = "SkyExp2Quest"; NameMon = "Royal Soldier"
+			CFrameQuest = CFrame.new(-7906.81592, 5634.6626, -1411.99194, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-7836.75341796875, 5645.6640625, -1790.6236572265625)
+		elseif MyLevel == 625 or MyLevel <= 649 then
+			Mon = "Galley Pirate"; LevelQuest = 1; NameQuest = "FountainQuest"; NameMon = "Galley Pirate"
+			CFrameQuest = CFrame.new(5259.81982, 37.3500175, 4050.0293, 0.087131381, 0, 0.996196866, 0, 1, 0, -0.996196866, 0, 0.087131381)
+			CFrameMon = CFrame.new(5551.02197265625, 78.90135192871094, 3930.412841796875)
+		elseif MyLevel >= 650 then
+			Mon = "Galley Captain"; LevelQuest = 2; NameQuest = "FountainQuest"; NameMon = "Galley Captain"
+			CFrameQuest = CFrame.new(5259.81982, 37.3500175, 4050.0293, 0.087131381, 0, 0.996196866, 0, 1, 0, -0.996196866, 0, 0.087131381)
+			CFrameMon = CFrame.new(5441.95166015625, 42.50205993652344, 4950.09375)
+		end
+	elseif World2 then
+		if MyLevel == 700 or MyLevel <= 724 then
+			Mon = "Raider"; LevelQuest = 1; NameQuest = "Area1Quest"; NameMon = "Raider"
+			CFrameQuest = CFrame.new(-429.543518, 71.7699966, 1836.18188, -0.22495985, 0, -0.974368095, 0, 1, 0, 0.974368095, 0, -0.22495985)
+			CFrameMon = CFrame.new(-728.3267211914062, 52.779319763183594, 2345.7705078125)
+		elseif MyLevel == 725 or MyLevel <= 774 then
+			Mon = "Mercenary"; LevelQuest = 2; NameQuest = "Area1Quest"; NameMon = "Mercenary"
+			CFrameQuest = CFrame.new(-429.543518, 71.7699966, 1836.18188, -0.22495985, 0, -0.974368095, 0, 1, 0, 0.974368095, 0, -0.22495985)
+			CFrameMon = CFrame.new(-1004.3244018554688, 80.15886688232422, 1424.619384765625)
+		elseif MyLevel == 775 or MyLevel <= 799 then
+			Mon = "Swan Pirate"; LevelQuest = 1; NameQuest = "Area2Quest"; NameMon = "Swan Pirate"
+			CFrameQuest = CFrame.new(638.43811, 71.769989, 918.282898, 0.139203906, 0, 0.99026376, 0, 1, 0, -0.99026376, 0, 0.139203906)
+			CFrameMon = CFrame.new(1068.664306640625, 137.61428833007812, 1322.1060791015625)
+		elseif MyLevel == 800 or MyLevel <= 874 then
+			Mon = "Factory Staff"; NameQuest = "Area2Quest"; LevelQuest = 2; NameMon = "Factory Staff"
+			CFrameQuest = CFrame.new(632.698608, 73.1055908, 918.666321, -0.0319722369, 0.000000000896074881, -0.999488771, 0.000000000136326533, 1, 0.000000000892172336, 0.999488771, -0.000000000107732087, -0.0319722369)
+			CFrameMon = CFrame.new(73.07867431640625, 81.86344146728516, -27.470672607421875)
+		elseif MyLevel == 875 or MyLevel <= 899 then
+			Mon = "Marine Lieutenant"; LevelQuest = 1; NameQuest = "MarineQuest3"; NameMon = "Marine Lieutenant"
+			CFrameQuest = CFrame.new(-2440.79639, 71.7140732, -3216.06812, 0.866007268, 0, 0.500031412, 0, 1, 0, -0.500031412, 0, 0.866007268)
+			CFrameMon = CFrame.new(-2821.372314453125, 75.89727783203125, -3070.089111328125)
+		elseif MyLevel == 900 or MyLevel <= 949 then
+			Mon = "Marine Captain"; LevelQuest = 2; NameQuest = "MarineQuest3"; NameMon = "Marine Captain"
+			CFrameQuest = CFrame.new(-2440.79639, 71.7140732, -3216.06812, 0.866007268, 0, 0.500031412, 0, 1, 0, -0.500031412, 0, 0.866007268)
+			CFrameMon = CFrame.new(-1861.2310791015625, 80.17658233642578, -3254.697509765625)
+		elseif MyLevel == 950 or MyLevel <= 974 then
+			Mon = "Zombie"; LevelQuest = 1; NameQuest = "ZombieQuest"; NameMon = "Zombie"
+			CFrameQuest = CFrame.new(-5497.06152, 47.5923004, -795.237061, -0.29242146, 0, -0.95628953, 0, 1, 0, 0.95628953, 0, -0.29242146)
+			CFrameMon = CFrame.new(-5657.77685546875, 78.96973419189453, -928.68701171875)
+		elseif MyLevel == 975 or MyLevel <= 999 then
+			Mon = "Vampire"; LevelQuest = 2; NameQuest = "ZombieQuest"; NameMon = "Vampire"
+			CFrameQuest = CFrame.new(-5497.06152, 47.5923004, -795.237061, -0.29242146, 0, -0.95628953, 0, 1, 0, 0.95628953, 0, -0.29242146)
+			CFrameMon = CFrame.new(-6037.66796875, 32.18463897705078, -1340.6597900390625)
+		elseif MyLevel == 1000 or MyLevel <= 1049 then
+			Mon = "Snow Trooper"; LevelQuest = 1; NameQuest = "SnowMountainQuest"; NameMon = "Snow Trooper"
+			CFrameQuest = CFrame.new(609.858826, 400.119904, -5372.25928, -0.374604106, 0, 0.92718488, 0, 1, 0, -0.92718488, 0, -0.374604106)
+			CFrameMon = CFrame.new(549.1473388671875, 427.3870544433594, -5563.69873046875)
+		elseif MyLevel == 1050 or MyLevel <= 1099 then
+			Mon = "Winter Warrior"; LevelQuest = 2; NameQuest = "SnowMountainQuest"; NameMon = "Winter Warrior"
+			CFrameQuest = CFrame.new(609.858826, 400.119904, -5372.25928, -0.374604106, 0, 0.92718488, 0, 1, 0, -0.92718488, 0, -0.374604106)
+			CFrameMon = CFrame.new(1142.7451171875, 475.6398010253906, -5199.41650390625)
+		elseif MyLevel == 1100 or MyLevel <= 1124 then
+			Mon = "Lab Subordinate"; LevelQuest = 1; NameQuest = "IceSideQuest"; NameMon = "Lab Subordinate"
+			CFrameQuest = CFrame.new(-6064.06885, 15.2422857, -4902.97852, 0.453972578, -0, -0.891015649, 0, 1, -0, 0.891015649, 0, 0.453972578)
+			CFrameMon = CFrame.new(-5707.4716796875, 15.951709747314453, -4513.39208984375)
+		elseif MyLevel == 1125 or MyLevel <= 1174 then
+			Mon = "Horned Warrior"; LevelQuest = 2; NameQuest = "IceSideQuest"; NameMon = "Horned Warrior"
+			CFrameQuest = CFrame.new(-6064.06885, 15.2422857, -4902.97852, 0.453972578, -0, -0.891015649, 0, 1, -0, 0.891015649, 0, 0.453972578)
+			CFrameMon = CFrame.new(-6341.36669921875, 15.951770782470703, -5723.162109375)
+		elseif MyLevel == 1175 or MyLevel <= 1199 then
+			Mon = "Magma Ninja"; LevelQuest = 1; NameQuest = "FireSideQuest"; NameMon = "Magma Ninja"
+			CFrameQuest = CFrame.new(-5428.03174, 15.0622921, -5299.43457, -0.882952213, 0, 0.469463557, 0, 1, 0, -0.469463557, 0, -0.882952213)
+			CFrameMon = CFrame.new(-5449.6728515625, 76.65874481201172, -5808.20068359375)
+		elseif MyLevel == 1200 or MyLevel <= 1249 then
+			Mon = "Lava Pirate"; LevelQuest = 2; NameQuest = "FireSideQuest"; NameMon = "Lava Pirate"
+			CFrameQuest = CFrame.new(-5428.03174, 15.0622921, -5299.43457, -0.882952213, 0, 0.469463557, 0, 1, 0, -0.469463557, 0, -0.882952213)
+			CFrameMon = CFrame.new(-5213.33154296875, 49.73788070678711, -4701.451171875)
+		elseif MyLevel == 1250 or MyLevel <= 1274 then
+			Mon = "Ship Deckhand"; LevelQuest = 1; NameQuest = "ShipQuest1"; NameMon = "Ship Deckhand"
+			CFrameQuest = CFrame.new(1037.80127, 125.092171, 32911.6016)
+			CFrameMon = CFrame.new(1212.0111083984375, 150.79205322265625, 33059.24609375)
+		elseif MyLevel == 1275 or MyLevel <= 1299 then
+			Mon = "Ship Engineer"; LevelQuest = 2; NameQuest = "ShipQuest1"; NameMon = "Ship Engineer"
+			CFrameQuest = CFrame.new(1037.80127, 125.092171, 32911.6016)
+			CFrameMon = CFrame.new(919.4786376953125, 43.54401397705078, 32779.96875)
+		elseif MyLevel == 1300 or MyLevel <= 1324 then
+			Mon = "Ship Steward"; LevelQuest = 1; NameQuest = "ShipQuest2"; NameMon = "Ship Steward"
+			CFrameQuest = CFrame.new(968.80957, 125.092171, 33244.125)
+			CFrameMon = CFrame.new(919.4385375976562, 129.55599975585938, 33436.03515625)
+		elseif MyLevel == 1325 or MyLevel <= 1349 then
+			Mon = "Ship Officer"; LevelQuest = 2; NameQuest = "ShipQuest2"; NameMon = "Ship Officer"
+			CFrameQuest = CFrame.new(968.80957, 125.092171, 33244.125)
+			CFrameMon = CFrame.new(1036.0179443359375, 181.4390411376953, 33315.7265625)
+		elseif MyLevel == 1350 or MyLevel <= 1374 then
+			Mon = "Arctic Warrior"; LevelQuest = 1; NameQuest = "FrostQuest"; NameMon = "Arctic Warrior"
+			CFrameQuest = CFrame.new(5667.6582, 26.7997818, -6486.08984, -0.933587909, 0, -0.358349502, 0, 1, 0, 0.358349502, 0, -0.933587909)
+			CFrameMon = CFrame.new(5966.24609375, 62.97002029418945, -6179.3828125)
+		elseif MyLevel == 1375 or MyLevel <= 1424 then
+			Mon = "Snow Lurker"; LevelQuest = 2; NameQuest = "FrostQuest"; NameMon = "Snow Lurker"
+			CFrameQuest = CFrame.new(5667.6582, 26.7997818, -6486.08984, -0.933587909, 0, -0.358349502, 0, 1, 0, 0.358349502, 0, -0.933587909)
+			CFrameMon = CFrame.new(5407.07373046875, 69.19437408447266, -6880.88037109375)
+		elseif MyLevel == 1425 or MyLevel <= 1449 then
+			Mon = "Sea Soldier"; LevelQuest = 1; NameQuest = "ForgottenQuest"; NameMon = "Sea Soldier"
+			CFrameQuest = CFrame.new(-3054.44458, 235.544281, -10142.8193, 0.990270376, -0, -0.13915664, 0, 1, -0, 0.13915664, 0, 0.990270376)
+			CFrameMon = CFrame.new(-3028.2236328125, 64.67451477050781, -9775.4267578125)
+		elseif MyLevel >= 1450 then
+			Mon = "Water Fighter"; LevelQuest = 2; NameQuest = "ForgottenQuest"; NameMon = "Water Fighter"
+			CFrameQuest = CFrame.new(-3054.44458, 235.544281, -10142.8193, 0.990270376, -0, -0.13915664, 0, 1, -0, 0.13915664, 0, 0.990270376)
+			CFrameMon = CFrame.new(-3352.9013671875, 285.01556396484375, -10534.841796875)
+		end
+	elseif World3 then
+		if MyLevel == 1500 or MyLevel <= 1524 then
+			Mon = "Pirate Millionaire"; LevelQuest = 1; NameQuest = "PiratePortQuest"; NameMon = "Pirate Millionaire"
+			CFrameQuest = CFrame.new(-290.074677, 42.9034653, 5581.58984, 0.965929627, -0, -0.258804798, 0, 1, -0, 0.258804798, 0, 0.965929627)
+			CFrameMon = CFrame.new(-245.9963836669922, 47.30615234375, 5584.1005859375)
+		elseif MyLevel == 1525 or MyLevel <= 1574 then
+			Mon = "Pistol Billionaire"; LevelQuest = 2; NameQuest = "PiratePortQuest"; NameMon = "Pistol Billionaire"
+			CFrameQuest = CFrame.new(-290.074677, 42.9034653, 5581.58984, 0.965929627, -0, -0.258804798, 0, 1, -0, 0.258804798, 0, 0.965929627)
+			CFrameMon = CFrame.new(-187.3301544189453, 86.23987579345703, 6013.513671875)
+		elseif MyLevel == 1575 or MyLevel <= 1599 then
+			Mon = "Dragon Crew Warrior"; LevelQuest = 1; NameQuest = "AmazonQuest"; NameMon = "Dragon Crew Warrior"
+			CFrameQuest = CFrame.new(5832.83594, 51.6806107, -1101.51563, 0.898790359, -0, -0.438378751, 0, 1, -0, 0.438378751, 0, 0.898790359)
+			CFrameMon = CFrame.new(6141.140625, 51.35136413574219, -1340.738525390625)
+		elseif MyLevel == 1600 or MyLevel <= 1624 then
+			Mon = "Dragon Crew Archer [Lv. 1600]"; NameQuest = "AmazonQuest"; LevelQuest = 2; NameMon = "Dragon Crew Archer"
+			CFrameQuest = CFrame.new(5833.1147460938, 51.60498046875, -1103.0693359375)
+			CFrameMon = CFrame.new(6616.41748046875, 441.7670593261719, 446.0469970703125)
+		elseif MyLevel == 1625 or MyLevel <= 1649 then
+			Mon = "Female Islander"; NameQuest = "AmazonQuest2"; LevelQuest = 1; NameMon = "Female Islander"
+			CFrameQuest = CFrame.new(5446.8793945313, 601.62945556641, 749.45672607422)
+			CFrameMon = CFrame.new(4685.25830078125, 735.8078002929688, 815.3425903320312)
+		elseif MyLevel == 1650 or MyLevel <= 1699 then
+			Mon = "Giant Islander [Lv. 1650]"; NameQuest = "AmazonQuest2"; LevelQuest = 2; NameMon = "Giant Islander"
+			CFrameQuest = CFrame.new(5446.8793945313, 601.62945556641, 749.45672607422)
+			CFrameMon = CFrame.new(4729.09423828125, 590.436767578125, -36.97627639770508)
+		elseif MyLevel == 1700 or MyLevel <= 1724 then
+			Mon = "Marine Commodore"; LevelQuest = 1; NameQuest = "MarineTreeIsland"; NameMon = "Marine Commodore"
+			CFrameQuest = CFrame.new(2180.54126, 27.8156815, -6741.5498, -0.965929747, 0, 0.258804798, 0, 1, 0, -0.258804798, 0, -0.965929747)
+			CFrameMon = CFrame.new(2286.0078125, 73.13391876220703, -7159.80908203125)
+		elseif MyLevel == 1725 or MyLevel <= 1774 then
+			Mon = "Marine Rear Admiral [Lv. 1725]"; NameMon = "Marine Rear Admiral"; NameQuest = "MarineTreeIsland"; LevelQuest = 2
+			CFrameQuest = CFrame.new(2179.98828125, 28.731239318848, -6740.0551757813)
+			CFrameMon = CFrame.new(3656.773681640625, 160.52406311035156, -7001.5986328125)
+		elseif MyLevel == 1775 or MyLevel <= 1799 then
+			Mon = "Fishman Raider"; LevelQuest = 1; NameQuest = "DeepForestIsland3"; NameMon = "Fishman Raider"
+			CFrameQuest = CFrame.new(-10581.6563, 330.872955, -8761.18652, -0.882952213, 0, 0.469463557, 0, 1, 0, -0.469463557, 0, -0.882952213)
+			CFrameMon = CFrame.new(-10407.5263671875, 331.76263427734375, -8368.5166015625)
+		elseif MyLevel == 1800 or MyLevel <= 1824 then
+			Mon = "Fishman Captain"; LevelQuest = 2; NameQuest = "DeepForestIsland3"; NameMon = "Fishman Captain"
+			CFrameQuest = CFrame.new(-10581.6563, 330.872955, -8761.18652, -0.882952213, 0, 0.469463557, 0, 1, 0, -0.469463557, 0, -0.882952213)
+			CFrameMon = CFrame.new(-10994.701171875, 352.38140869140625, -9002.1103515625)
+		elseif MyLevel == 1825 or MyLevel <= 1849 then
+			Mon = "Forest Pirate"; LevelQuest = 1; NameQuest = "DeepForestIsland"; NameMon = "Forest Pirate"
+			CFrameQuest = CFrame.new(-13234.04, 331.488495, -7625.40137, 0.707134247, -0, -0.707079291, 0, 1, -0, 0.707079291, 0, 0.707134247)
+			CFrameMon = CFrame.new(-13274.478515625, 332.3781433105469, -7769.58056640625)
+		elseif MyLevel == 1850 or MyLevel <= 1899 then
+			Mon = "Mythological Pirate"; LevelQuest = 2; NameQuest = "DeepForestIsland"; NameMon = "Mythological Pirate"
+			CFrameQuest = CFrame.new(-13234.04, 331.488495, -7625.40137, 0.707134247, -0, -0.707079291, 0, 1, -0, 0.707079291, 0, 0.707134247)
+			CFrameMon = CFrame.new(-13680.607421875, 501.08154296875, -6991.189453125)
+		elseif MyLevel == 1900 or MyLevel <= 1924 then
+			Mon = "Jungle Pirate"; LevelQuest = 1; NameQuest = "DeepForestIsland2"; NameMon = "Jungle Pirate"
+			CFrameQuest = CFrame.new(-12680.3818, 389.971039, -9902.01953, -0.0871315002, 0, 0.996196866, 0, 1, 0, -0.996196866, 0, -0.0871315002)
+			CFrameMon = CFrame.new(-12256.16015625, 331.73828125, -10485.8369140625)
+		elseif MyLevel == 1925 or MyLevel <= 1974 then
+			Mon = "Musketeer Pirate"; LevelQuest = 2; NameQuest = "DeepForestIsland2"; NameMon = "Musketeer Pirate"
+			CFrameQuest = CFrame.new(-12680.3818, 389.971039, -9902.01953, -0.0871315002, 0, 0.996196866, 0, 1, 0, -0.996196866, 0, -0.0871315002)
+			CFrameMon = CFrame.new(-13457.904296875, 391.545654296875, -9859.177734375)
+		elseif MyLevel == 1975 or MyLevel <= 1999 then
+			Mon = "Reborn Skeleton"; LevelQuest = 1; NameQuest = "HauntedQuest1"; NameMon = "Reborn Skeleton"
+			CFrameQuest = CFrame.new(-9479.2168, 141.215088, 5566.09277, 0, 0, 1, 0, 1, -0, -1, 0, 0)
+			CFrameMon = CFrame.new(-8763.7236328125, 165.72299194335938, 6159.86181640625)
+		elseif MyLevel == 2000 or MyLevel <= 2024 then
+			Mon = "Living Zombie"; LevelQuest = 2; NameQuest = "HauntedQuest1"; NameMon = "Living Zombie"
+			CFrameQuest = CFrame.new(-9479.2168, 141.215088, 5566.09277, 0, 0, 1, 0, 1, -0, -1, 0, 0)
+			CFrameMon = CFrame.new(-10144.1318359375, 138.62667846679688, 5838.0888671875)
+		elseif MyLevel == 2025 or MyLevel <= 2049 then
+			Mon = "Demonic Soul"; LevelQuest = 1; NameQuest = "HauntedQuest2"; NameMon = "Demonic Soul"
+			CFrameQuest = CFrame.new(-9516.99316, 172.017181, 6078.46533, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-9505.8720703125, 172.10482788085938, 6158.9931640625)
+		elseif MyLevel == 2050 or MyLevel <= 2074 then
+			Mon = "Posessed Mummy"; LevelQuest = 2; NameQuest = "HauntedQuest2"; NameMon = "Posessed Mummy"
+			CFrameQuest = CFrame.new(-9516.99316, 172.017181, 6078.46533, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-9582.0224609375, 6.251527309417725, 6205.478515625)
+		elseif MyLevel == 2075 or MyLevel <= 2099 then
+			Mon = "Peanut Scout"; LevelQuest = 1; NameQuest = "NutsIslandQuest"; NameMon = "Peanut Scout"
+			CFrameQuest = CFrame.new(-2104.3908691406, 38.104167938232, -10194.21875, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-2143.241943359375, 47.72198486328125, -10029.9951171875)
+		elseif MyLevel == 2100 or MyLevel <= 2124 then
+			Mon = "Peanut President"; LevelQuest = 2; NameQuest = "NutsIslandQuest"; NameMon = "Peanut President"
+			CFrameQuest = CFrame.new(-2104.3908691406, 38.104167938232, -10194.21875, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-1859.35400390625, 38.10316848754883, -10422.4296875)
+		elseif MyLevel == 2125 or MyLevel <= 2149 then
+			Mon = "Ice Cream Chef"; LevelQuest = 1; NameQuest = "IceCreamIslandQuest"; NameMon = "Ice Cream Chef"
+			CFrameQuest = CFrame.new(-820.64825439453, 65.819526672363, -10965.795898438, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-872.24658203125, 65.81957244873047, -10919.95703125)
+		elseif MyLevel == 2150 or MyLevel <= 2199 then
+			Mon = "Ice Cream Commander"; LevelQuest = 2; NameQuest = "IceCreamIslandQuest"; NameMon = "Ice Cream Commander"
+			CFrameQuest = CFrame.new(-820.64825439453, 65.819526672363, -10965.795898438, 0, 0, -1, 0, 1, 0, 1, 0, 0)
+			CFrameMon = CFrame.new(-558.06103515625, 112.04895782470703, -11290.7744140625)
+		elseif MyLevel == 2200 or MyLevel <= 2224 then
+			Mon = "Cookie Crafter"; LevelQuest = 1; NameQuest = "CakeQuest1"; NameMon = "Cookie Crafter"
+			CFrameQuest = CFrame.new(-2021.32007, 37.7982254, -12028.7295, 0.957576931, -0.0000000880302053, 0.288177818, 0.000000069301187, 1, 0.0000000751931211, -0.288177818, -0.000000052032135, 0.957576931)
+			CFrameMon = CFrame.new(-2374.13671875, 37.79826354980469, -12125.30859375)
+		elseif MyLevel == 2225 or MyLevel <= 2249 then
+			Mon = "Cake Guard"; LevelQuest = 2; NameQuest = "CakeQuest1"; NameMon = "Cake Guard"
+			CFrameQuest = CFrame.new(-2021.32007, 37.7982254, -12028.7295, 0.957576931, -0.0000000880302053, 0.288177818, 0.000000069301187, 1, 0.0000000751931211, -0.288177818, -0.000000052032135, 0.957576931)
+			CFrameMon = CFrame.new(-1598.3070068359375, 43.773197174072266, -12244.5810546875)
+		elseif MyLevel == 2250 or MyLevel <= 2274 then
+			Mon = "Baking Staff"; LevelQuest = 1; NameQuest = "CakeQuest2"; NameMon = "Baking Staff"
+			CFrameQuest = CFrame.new(-1927.91602, 37.7981339, -12842.5391, -0.96804446, 0.0000000422142143, 0.250778586, 0.0000000474911062, 1, 0.0000000149904711, -0.250778586, 0.0000000264211941, -0.96804446)
+			CFrameMon = CFrame.new(-1887.8099365234375, 77.6185073852539, -12998.3505859375)
+		elseif MyLevel == 2275 or MyLevel <= 2299 then
+			Mon = "Head Baker"; LevelQuest = 2; NameQuest = "CakeQuest2"; NameMon = "Head Baker"
+			CFrameQuest = CFrame.new(-1927.91602, 37.7981339, -12842.5391, -0.96804446, 0.0000000422142143, 0.250778586, 0.0000000474911062, 1, 0.0000000149904711, -0.250778586, 0.0000000264211941, -0.96804446)
+			CFrameMon = CFrame.new(-2216.188232421875, 82.884521484375, -12869.2939453125)
+		elseif MyLevel == 2300 or MyLevel <= 2324 then
+			Mon = "Cocoa Warrior"; LevelQuest = 1; NameQuest = "ChocQuest1"; NameMon = "Cocoa Warrior"
+			CFrameQuest = CFrame.new(233.22836303710938, 29.876001358032227, -12201.2333984375)
+			CFrameMon = CFrame.new(-21.55328369140625, 80.57499694824219, -12352.3876953125)
+		elseif MyLevel == 2325 or MyLevel <= 2349 then
+			Mon = "Chocolate Bar Battler"; LevelQuest = 2; NameQuest = "ChocQuest1"; NameMon = "Chocolate Bar Battler"
+			CFrameQuest = CFrame.new(233.22836303710938, 29.876001358032227, -12201.2333984375)
+			CFrameMon = CFrame.new(582.590576171875, 77.18809509277344, -12463.162109375)
+		elseif MyLevel == 2350 or MyLevel <= 2374 then
+			Mon = "Sweet Thief"; LevelQuest = 1; NameQuest = "ChocQuest2"; NameMon = "Sweet Thief"
+			CFrameQuest = CFrame.new(150.5066375732422, 30.693693161010742, -12774.5029296875)
+			CFrameMon = CFrame.new(165.1884765625, 76.05885314941406, -12600.8369140625)
+		elseif MyLevel == 2375 or MyLevel <= 2399 then
+			Mon = "Candy Rebel"; LevelQuest = 2; NameQuest = "ChocQuest2"; NameMon = "Candy Rebel"
+			CFrameQuest = CFrame.new(150.5066375732422, 30.693693161010742, -12774.5029296875)
+			CFrameMon = CFrame.new(134.86563110351562, 77.2476806640625, -12876.5478515625)
+		elseif MyLevel == 2400 or MyLevel <= 2424 then
+			Mon = "Candy Pirate"; LevelQuest = 1; NameQuest = "CandyQuest1"; NameMon = "Candy Pirate"
+			CFrameQuest = CFrame.new(-1150.0400390625, 20.378934860229492, -14446.3349609375)
+			CFrameMon = CFrame.new(-1310.5003662109375, 26.016523361206055, -14562.404296875)
+		elseif MyLevel == 2425 or MyLevel <= 2449 then
+			Mon = "Snow Demon"; LevelQuest = 2; NameQuest = "CandyQuest1"; NameMon = "Snow Demon"
+			CFrameQuest = CFrame.new(-1150.0400390625, 20.378934860229492, -14446.3349609375)
+			CFrameMon = CFrame.new(-880.2006225585938, 71.24776458740234, -14538.609375)
+		elseif MyLevel == 2450 or MyLevel <= 2474 then
+			Mon = "Isle Outlaw"; LevelQuest = 1; NameQuest = "TikiQuest1"; NameMon = "Isle Outlaw"
+			CFrameQuest = CFrame.new(-16547.748046875, 61.13533401489258, -173.41360473632812)
+			CFrameMon = CFrame.new(-16442.814453125, 116.13899993896484, -264.4637756347656)
+		elseif MyLevel == 2475 or MyLevel <= 2524 then
+			Mon = "Island Boy"; LevelQuest = 2; NameQuest = "TikiQuest1"; NameMon = "Island Boy"
+			CFrameQuest = CFrame.new(-16547.748046875, 61.13533401489258, -173.41360473632812)
+			CFrameMon = CFrame.new(-16901.26171875, 84.06756591796875, -192.88906860351562)
+		elseif MyLevel == 2525 or MyLevel <= 2549 then
+			Mon = "Isle Champion"; LevelQuest = 2; NameQuest = "TikiQuest2"; NameMon = "Isle Champion"
+			CFrameQuest = CFrame.new(-16539.078125, 55.68632888793945, 1051.5738525390625)
+			CFrameMon = CFrame.new(-16641.6796875, 235.7825469970703, 1031.282958984375)
+		elseif MyLevel == 2550 or MyLevel <= 2574 then
+			Mon = "Serpent Hunter"; LevelQuest = 1; NameQuest = "TikiQuest3"; NameMon = "Serpent Hunter"
+			CFrameQuest = CFrame.new(-16661.890625, 105.2862319946289, 1576.69775390625)
+			CFrameMon = CFrame.new(-16587.896484375, 154.21299743652344, 1533.40966796875)
+		elseif MyLevel == 2575 or MyLevel <= 2599 then
+			Mon = "Skull Slayer"; LevelQuest = 2; NameQuest = "TikiQuest3"; NameMon = "Skull Slayer"
+			CFrameQuest = CFrame.new(-16661.890625, 105.2862319946289, 1576.69775390625)
+			CFrameMon = CFrame.new(-16885.203125, 114.12911224365234, 1627.949951171875)
+		elseif MyLevel == 2600 or MyLevel <= 2624 then
+			Mon = "Reef Bandit"; LevelQuest = 1; NameQuest = "SubmergedQuest1"; NameMon = "Reef Bandit"
+			CFrameQuest = CFrame.new(10782.134765625, -2087.722412109375, 9268.5205078125)
+			CFrameMon = CFrame.new(10918.134765625, -2115.56103515625, 9055.9892578125)
+		elseif MyLevel == 2625 or MyLevel <= 2649 then
+			Mon = "Coral Pirate"; LevelQuest = 2; NameQuest = "SubmergedQuest1"; NameMon = "Coral Pirate"
+			CFrameQuest = CFrame.new(10782.134765625, -2087.722412109375, 9268.5205078125)
+			CFrameMon = CFrame.new(10656.0869140625, -2018.734375, 9258.4365234375)
+		elseif MyLevel == 2650 or MyLevel <= 2674 then
+			Mon = "Sea Chanter"; LevelQuest = 1; NameQuest = "SubmergedQuest2"; NameMon = "Sea Chanter"
+			CFrameQuest = CFrame.new(10879.5546875, -2086.19921875, 10027.486328125)
+			CFrameMon = CFrame.new(10691.50390625, -2023.15234375, 10026.27734375)
+		elseif MyLevel == 2675 or MyLevel <= 2699 then
+			Mon = "Ocean Prophet"; LevelQuest = 2; NameQuest = "SubmergedQuest2"; NameMon = "Ocean Prophet"
+			CFrameQuest = CFrame.new(10879.5546875, -2086.19921875, 10027.486328125)
+			CFrameMon = CFrame.new(10900.3876953125, -1973.1259765625, 10233.232421875)
+		elseif MyLevel == 2700 or MyLevel >= 2700 then
+			Mon = "Grand Devotee"; LevelQuest = 2; NameQuest = "SubmergedQuest3"; NameMon = "Grand Devotee"
+			CFrameQuest = CFrame.new(9634.6875, -1992.443603515625, 9608.3154296875)
+			CFrameMon = CFrame.new(9653.1376953125, -1928.2684326171875, 9915.9423828125)
+		end
+	end
+	return {Mon = Mon, LevelQuest = LevelQuest, NameQuest = NameQuest, NameMon = NameMon, CFrameQuest = CFrameQuest, CFrameMon = CFrameMon}
+end
+
+local QuestEntrances = {
+    FishmanQuest = Vector3.new(61163.8515625, 11.6796875, 1819.7841796875),
+    SkyExp1Quest = Vector3.new(-4607.82275, 872.54248, -1667.55688),
+    SkyExp2Quest = Vector3.new(-7894.6176757813, 5547.1416015625, -380.29119873047),
+    ShipQuest1 = Vector3.new(923.21252441406, 126.9760055542, 32852.83203125),
+    ShipQuest2 = Vector3.new(923.21252441406, 126.9760055542, 32852.83203125),
+    FrostQuest = Vector3.new(-6508.5581054688, 5000.034996032715, -132.83953857422),
+}
+
+function LevelFarmStep()
+    local level = tonumber(DataValue("Level")) or 1
+    local q = LevelCheckQuest(level)
+    if not q or not q.NameMon or not q.CFrameQuest then return end
+    local root = Root()
+    if not root then return end
+    State.CurrentTarget = q.NameMon
+    local text = QuestText()
+    local onQuest = text and string.find(text, q.NameMon, 1, true) ~= nil
+    if not onQuest then
+        State.CurrentTask = "Pegando quest: " .. q.NameQuest
+        local entrance = QuestEntrances[q.NameQuest]
+        if entrance and (root.Position - q.CFrameQuest.Position).Magnitude > 10000 then
+            Invoke("requestEntrance", entrance)
+            task.wait(1)
+            return
+        end
+        if (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
+            MoveTo(q.CFrameQuest.Position)
+            return
+        end
+        if text then
+            Invoke("AbandonQuest")
+            task.wait(0.3)
+        end
+        Invoke("StartQuest", q.NameQuest, q.LevelQuest)
+        task.wait(0.6)
+        return
+    end
+    State.CurrentTask = "Farmando " .. q.NameMon
+    local mob = FindMob({q.NameMon})
+    if mob then
+        Attack(mob)
+    else
+        MoveTo(q.CFrameMon.Position)
+    end
+end
+
+-- ===== CHIMNEY (lógica de entregas) =====
+LastChimney = 0
+ChimneyRoomId = 294
+ChimneyHouseId = 1298
+ChimneyEvt = nil
+CHIMNEY_RANGE = 25
+ChimneyBusy = false
+ChimneyBusySince = 0
+ChimneyStatus = "Aguardando"
+XmasLog = {}
+SantaLog = "-"
+ElfLog = "-"
+ElfStatus = "-"
+SantaStatus = "-"
+
+function XmasLogAdd(text)
+    table.insert(XmasLog, 1, os.date("%H:%M:%S") .. " " .. text)
+    while #XmasLog > 6 do table.remove(XmasLog) end
+    table.insert(State.FruitLog, 1, "🎄 " .. text)
+end
+
+function ServerNow()
+    return workspace:GetServerTimeNow()
+end
+
+function ChimneyHasPriority()
+    return ChimneyBusy == true
+end
+
+function ChimneyNearestOpen()
+    local root = Root()
+    if not root then return nil end
+    local best, bestDistance = nil, math.huge
+    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
+            local distance = (mouth.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = mouth, distance end
+        end
+    end
+    return best, bestDistance
+end
+
+function ChimneyMouth()
+    local root = Root()
+    if not root then return nil end
+    local best, bestDistance = nil, CHIMNEY_RANGE
+    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
+            local distance = (mouth.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = mouth, distance end
+        end
+    end
+    return best
+end
+
+function ChimneyJumpNow()
+    if not ChimneyEvt then ChimneyStatus = "Remote ChristmasEvent não achado"; return false end
+    local mouth = ChimneyMouth()
+    if not mouth then ChimneyStatus = "Chegue perto de uma chaminé aberta"; return false end
+    ChimneyBusy = true
+    ChimneyBusySince = os.clock()
+    ChimneyStatus = "Pulando"
+    ChimneyEvt:FireServer("ChimneyJump", mouth, ServerNow())
+    task.wait(0.3)
+    ChimneyEvt:FireServer("ChimneyClimb", ServerNow())
+    return true
+end
+
+function ChimneyListen(cmd, a, b, c, d)
+    ChimneyBusySince = os.clock()
+    if cmd == "ChimneyCancel" or (cmd == "RoomScene" and a == "End") then
+        ChimneyBusy = false
+        ChimneyStatus = "Terminou"
+    end
+    if not State.AutoChimney then return end
+    if cmd == "RoomHouse" and typeof(c) == "number" then
+        task.wait(0.5)
+        ChimneyEvt:FireServer("RoomHouse", c, true)
+        XmasLogAdd("Chaminé: casa " .. tostring(c))
+    elseif cmd == "RoomScene" and a == "Ring" then
+        local id = typeof(b) == "number" and b or (typeof(c) == "number" and c) or (typeof(d) == "number" and d) or ChimneyRoomId
+        task.wait(1)
+        ChimneyEvt:FireServer("RoomRing", id)
+        XmasLogAdd("Chaminé: sala " .. tostring(id))
+    end
+end
+
+task.spawn(function()
+    ChimneyEvt = Remotes:WaitForChild("ChristmasEvent", 30)
+    if ChimneyEvt then
+        Connections.Chimney = ChimneyEvt.OnClientEvent:Connect(ChimneyListen)
+    end
+end)
+
+-- ===== AUTO CHAMINÉ (entregas, salas, Papai Noel) =====
+do
+    local visitedChimneys = {}
+    local talkedRingKeys = {}
+    local usedRoomPrompts = {}
+    local currentRoom, roomEnteredAt = nil, 0
+    local exitStartedRoom = nil
+    local SANTA_FALLBACK_POS = Vector3.new(-1042, 22.3, -14511)
+    local CANDY_CANE_POS = Vector3.new(-1070, 97, -14570)
+    local CHIM = {AttackDelay = 0.12}
+
+    local function parts()
+        local char = Player.Character
+        if not char then return nil end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then return nil end
+        return char, hrp, hum
+    end
+
+    local function release()
+        StopFlight()
+    end
+
+    local function tweenTo(target, keepGoing)
+        local _, hrp, hum = parts()
+        if not hrp then return false end
+        if keepGoing and not keepGoing() then return false end
+        if not MoveTo(target.Position) then return false end
+        if keepGoing and not keepGoing() then return false end
+        local currentRoot = Root()
+        if currentRoot and hum and hum.Health > 0 then
+            currentRoot.CFrame = CFrame.new(currentRoot.Position) * target.Rotation
+        end
+        return true
+    end
+
+    local function prompt(p)
+        if not p or not p.Parent or not p.Enabled then return end
+        if fireproximityprompt and pcall(fireproximityprompt, p) then return end
+        pcall(function()
+            p:InputHoldBegin()
+            task.wait((p.HoldDuration or 0) + 0.05)
+            p:InputHoldEnd()
+        end)
+    end
+
+    local function dialogue()
+        local gui = Player:FindFirstChild("PlayerGui")
+        local dg = gui and gui:FindFirstChild("DialogueGui")
+        if not dg or not dg.Enabled then return false end
+        local win = dg:FindFirstChild("DialogueWindow")
+        if not win or not win.Visible then return false end
+        local list = win:FindFirstChild("OptionsList")
+        local scroller = list and list:FindFirstChild("Scroller")
+        local opt = scroller and scroller:FindFirstChild("Option1")
+        local btn = opt and opt:FindFirstChild("Button")
+        local target = (btn and btn:IsA("TextButton") and btn.Visible) and btn or win
+        if firesignal then
+            pcall(function() firesignal(target.MouseButton1Click) end)
+            pcall(function() firesignal(target.Activated) end)
+        end
+        task.wait(0.25)
+        return true
+    end
+
+    local function equipMelee()
+        local char, _, hum = parts()
+        if not char then return nil end
+        for _, t in ipairs(char:GetChildren()) do
+            if t:IsA("Tool") and (t.ToolTip == "Melee" or t.ToolTip == "Sword") then return t end
+        end
+        local tool = ToolByTip("Melee") or ToolByTip("Sword")
+        if tool then hum:EquipTool(tool); task.wait(0.1) end
+        return tool
+    end
+
+    local function attack(part, model)
+        local _, _, hum = parts()
+        if hum then hum.PlatformStand = false end
+        equipMelee()
+        local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
+        local regA = net and net:FindFirstChild("RE/RegisterAttack")
+        local regH = net and net:FindFirstChild("RE/RegisterHit")
+        if regA and regH then
+            pcall(function()
+                regA:FireServer(0)
+                regH:FireServer(part, model and {{model, part}} or {})
+            end)
+        end
+    end
+
+    local function inRoom(hrp)
+        local map = Workspace:FindFirstChild("Map")
+        local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
+        if not rooms then return nil end
+        for _, room in ipairs(rooms:GetChildren()) do
+            local a = room:FindFirstChild("GiftAnchor") or room:FindFirstChild("ExitZone")
+            if a and a:IsA("BasePart") and (a.Position - hrp.Position).Magnitude <= 250 then return room end
+        end
+        return nil
+    end
+
+    local function nearestOpenChimney(origin)
+        local now = os.clock()
+        local candidates = {}
+        for _, m in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
+            if m:IsA("BasePart") and m:IsDescendantOf(Workspace) and m:GetAttribute("Open") == true then
+                if (visitedChimneys[m] or 0) <= now then table.insert(candidates, m) end
+            end
+        end
+        local best, bd = nil, math.huge
+        for _, m in ipairs(candidates) do
+            local d = (m.Position - origin).Magnitude
+            if d < bd then best, bd = m, d end
+        end
+        return best
+    end
+
+    local function insideRoom(char, hrp, hum, room)
+        if currentRoom ~= room then
+            currentRoom = room
+            roomEnteredAt = os.clock()
+            State.CurrentTask = "XMas: processando sala"
+            State.CurrentTarget = tostring(room:GetAttribute("House") or room.Name)
+            ChimneyStatus = "Dentro da sala"
+        end
+        if exitStartedRoom == room then
+            task.wait(0.2)
+            return true
+        end
+        if dialogue() then return true end
+        if (char:GetAttribute("DisableMovement") or 0) > 0 then
+            release()
+            task.wait(0.25)
+            return true
+        end
+        local anchor = room:FindFirstChild("GiftAnchor")
+        local gp = anchor and anchor:FindFirstChild("GiveGift")
+        if gp and gp:IsA("ProximityPrompt") and gp.Enabled then
+            tweenTo(anchor.CFrame * CFrame.new(0, 2, 3), function() return gp.Parent ~= nil and gp.Enabled end)
+            release()
+            prompt(gp)
+            task.wait(0.35)
+            return true
+        end
+        local rings = Workspace:FindFirstChild("ChristmasTalkRings")
+        local ring = rings and (rings:FindFirstChild("TalkHint", true) or rings:FindFirstChildWhichIsA("BasePart", true))
+        if ring and (ring.Position - hrp.Position).Magnitude <= 200 then
+            local p = ring.Position
+            local key = string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z)
+            if not talkedRingKeys[key] then
+                tweenTo(CFrame.new(p + Vector3.new(0, 1, 0)))
+                release()
+                task.wait(0.55)
+                for _ = 1, 10 do if not dialogue() then break end end
+                talkedRingKeys[key] = true
+                return true
+            end
+        end
+        local now = os.clock()
+        for _, d in ipairs(room:GetDescendants()) do
+            if d:IsA("ProximityPrompt") and d.Enabled and d ~= gp then
+                local exp = usedRoomPrompts[d]
+                local pp = d.Parent
+                if (not exp or now >= exp) and pp and pp:IsA("BasePart") and (pp.Position - hrp.Position).Magnitude <= 180 then
+                    usedRoomPrompts[d] = now + 2.5
+                    tweenTo(pp.CFrame * CFrame.new(0, 2, 3), function() return d.Parent ~= nil and d.Enabled end)
+                    release()
+                    prompt(d)
+                    task.wait(0.35)
+                    return true
+                end
+            end
+        end
+        local enemies = Workspace:FindFirstChild("Enemies")
+        if enemies then
+            for _, en in ipairs(enemies:GetChildren()) do
+                local er = en:FindFirstChild("HumanoidRootPart")
+                local eh = en:FindFirstChildOfClass("Humanoid")
+                if er and eh and eh.Health > 0 and (er.Position - hrp.Position).Magnitude <= 180 then
+                    local t = er.CFrame * CFrame.new(0, 8, 0)
+                    if (hrp.Position - t.Position).Magnitude > 10 then
+                        tweenTo(t, function() return en.Parent ~= nil and eh.Health > 0 end)
+                    else
+                        hrp.CFrame = CFrame.lookAt(hrp.Position, er.Position)
+                        attack(er, en)
+                    end
+                    return true
+                end
+            end
+        end
+        if Workspace:FindFirstChild("ChimneyPointer") and exitStartedRoom ~= room then
+            exitStartedRoom = room
+            local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
+            if ez and ez:IsA("BasePart") then
+                State.CurrentTask = "XMas: saindo da chaminé"
+                State.CurrentTarget = "Exit"
+                ChimneyStatus = "Saindo da sala"
+                tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
+                release()
+            end
+        end
+        release()
+        task.wait(0.25)
+        return true
+    end
+
+    local function restock(hrp, hum, santaRemote)
+        local npcs = Workspace:FindFirstChild("NPCs")
+        local santa = npcs and npcs:FindFirstChild("Santa Claus")
+        local pos = santa and santa:GetPivot().Position or SANTA_FALLBACK_POS
+        State.CurrentTask = "XMas: indo ao Papai Noel"
+        State.CurrentTarget = "Santa Claus"
+        ChimneyStatus = "Restock no Papai Noel"
+        tweenTo(CFrame.new(pos + Vector3.new(0, 2, 5)))
+        release()
+        local ok, res = pcall(function() return santaRemote:InvokeServer("Restock") end)
+        if ok and res == "Restocked" then table.clear(visitedChimneys) end
+        XmasLogAdd("Papai Noel: restock " .. (ok and tostring(res) or "erro"))
+        task.wait(0.4)
+        return true
+    end
+
+    local function delivery(char, hrp, hum)
+        local room = inRoom(hrp)
+        if room then return insideRoom(char, hrp, hum, room) end
+        if exitStartedRoom then
+            exitStartedRoom = nil
+            ChimneyStatus = "Saída concluída"
+        end
+        table.clear(talkedRingKeys)
+        table.clear(usedRoomPrompts)
+        currentRoom, roomEnteredAt = nil, 0
+        local santaRemote = Remotes:FindFirstChild("ChristmasSanta")
+        if not santaRemote then return false end
+        if os.clock() - LastSantaCheck >= 3 then
+            LastSantaCheck = os.clock()
+            local ok, result = pcall(function() return santaRemote:InvokeServer("Status") end)
+            SantaCache = ok and type(result) == "table" and result or nil
+        end
+        local status = SantaCache
+        if not status then return false end
+        ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
+        if (status.Left or 0) == 0 then
+            State.CurrentTask = "XMas: sem entregas"
+            return false
+        end
+        if status.Round and (status.Left or 0) > 0 then
+            State.CurrentTask = "XMas: procurando chaminé"
+            State.CurrentTarget = "Candy Cane Island"
+            local mouth = nearestOpenChimney(hrp.Position)
+            if not mouth and (hrp.Position - CANDY_CANE_POS).Magnitude > 600 then
+                ChimneyStatus = "Indo até as chaminés"
+                tweenTo(CFrame.new(CANDY_CANE_POS), function() return nearestOpenChimney(hrp.Position) == nil end)
+                mouth = nearestOpenChimney(hrp.Position)
+            end
+            if mouth then
+                visitedChimneys[mouth] = os.clock() + 45
+                State.CurrentTask = "XMas: indo até a chaminé"
+                State.CurrentTarget = mouth.Name
+                ChimneyStatus = "Indo até a chaminé"
+                tweenTo(mouth.CFrame * CFrame.new(0, 6, 4), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
+                if not Running or not State.AutoChimney then return false end
+                tweenTo(mouth.CFrame * CFrame.new(0, 4, 0), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
+                if not Running or not State.AutoChimney then return false end
+                release()
+                hrp.CFrame = mouth.CFrame * CFrame.new(0, 1.5, 0)
+                ChimneyStatus = "Entrando na chaminé"
+                for _ = 1, 25 do
+                    if not Running or not State.AutoChimney then break end
+                    if inRoom(hrp) or (char:GetAttribute("DisableMovement") or 0) > 0 then break end
+                    task.wait(0.1)
+                end
+                return true
+            end
+        end
+        return false
+    end
+
+    local ChimneyRest = Remotes:FindFirstChild("ChristmasEvent")
+    if ChimneyRest then
+        Connections.ChimneyRest = ChimneyRest.OnClientEvent:Connect(function(cmd, arg1)
+            if cmd == "ChimneyRest" and typeof(arg1) == "Instance" then
+                visitedChimneys[arg1] = os.clock() + 600
+            end
+        end)
+    end
+
+    ChimneyInside = function()
+        local _, hrp = parts()
+        return hrp ~= nil and inRoom(hrp) ~= nil
+    end
+
+    ChimneyStep = function()
+        local char, hrp, hum = parts()
+        if not char then return false end
+        local ok, result = pcall(delivery, char, hrp, hum)
+        if not ok then
+            ChimneyStatus = "Erro: " .. tostring(result):sub(1, 60)
+            return false
+        end
+        return result
+    end
+end
+
+-- ===== NATAL: trenó, Papai Noel, Tree Elf e Krampus =====
+State.AutoSantaRestock = false
+State.AutoTreeElf = false
+State.AutoSleigh = false
+State.AutoKrampusExpress = false
+State.AutoKrampusGate = false
+LastRestock, LastElf, LastSleigh, LastExpress, LastGate = 0, 0, 0, 0, 0
+LastSantaCheck = LastSantaCheck or 0
+
+function XmasInvoke(remoteName, command)
+    local remote = Remotes:FindFirstChild(remoteName)
+    if not remote or not remote:IsA("RemoteFunction") then return false, "sem remote" end
+    local ok, result = pcall(function() return remote:InvokeServer(command) end)
+    return ok, ok and tostring(result) or "erro"
+end
+
+function XmasFire(remoteName, command, ...)
+    local remote = Remotes:FindFirstChild(remoteName)
+    if not remote or not remote:IsA("RemoteEvent") then return false end
+    return (pcall(function(...) remote:FireServer(command, ...) end, ...))
+end
+
+function SleighRide()
+    local r = Remotes:FindFirstChild("ChristmasSleigh")
+    if not r then return end
+    r:FireServer("Call")
+    task.wait(3)
+    r:FireServer("Bergs",
+        CFrame.new(2124.032470703125, 18.007211685180664, -6925.806640625, 0.92019671201705933, 0, -0.39145636558532715, -0, 1.0000001192092896, -0, 0.39145636558532715, 0, 0.92019671201705933),
+        CFrame.new(2096.7119140625, 18.457210540771484, -6951.5556640625, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
+        Vector3.new(15.520000457763672, 60, 169.55999755859375))
+    task.wait(2)
+    r:FireServer("Pickup",
+        CFrame.new(2124.032470703125, 21.892856597900391, -6925.806640625, 0.071317106485366821, -4.157110655711449e-09, -0.99745368957519531, 1.5326395708115115e-09, 1, -4.0581404903150542e-09, 0.99745368957519531, -1.2393222004192239e-09, 0.071317106485366821),
+        CFrame.new(2129.121337890625, 18.457210540771484, -6937.76904296875, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
+        ServerNow())
+    task.wait(2)
+    r:FireServer("Depart")
+    task.wait(8)
+    r:FireServer("Landing",
+        CFrame.new(-1097.0006103515625, 16.120002746582031, -14446, 0.99922573566436768, -0.014074774459004402, 0.036741383373737335, 0.014392057433724403, 0.99986141920089722, -0.0083853807300329208, -0.036618262529373169, 0.0089076720178127289, 0.99928969144821167),
+        ServerNow())
+    task.wait(2)
+    r:FireServer("Done")
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(30)
+        local ok, result = XmasInvoke("ChristmasSanta", "Status")
+        if ok then SantaStatus = result end
+        ok, result = XmasInvoke("ChristmasTreeElf", "Status")
+        if ok then ElfStatus = result end
+    end
+end)
+
+task.spawn(function()
+    while Running do
+        task.wait(2)
+        local now = os.clock()
+        if State.AutoSantaRestock and now - LastRestock >= 60 then
+            LastRestock = now
+            local _, result = XmasInvoke("ChristmasSanta", "Restock")
+            SantaLog = result
+            XmasLogAdd("Papai Noel Restock: " .. result)
+        end
+        if State.AutoTreeElf and now - LastElf >= 60 then
+            LastElf = now
+            local _, result = XmasInvoke("ChristmasTreeElf", "Summon")
+            ElfLog = result
+            XmasLogAdd("Tree Elf Summon: " .. result)
+        end
+        if State.AutoSleigh and now - LastSleigh >= 120 then
+            LastSleigh = now
+            task.spawn(SleighRide)
+            XmasLogAdd("Trenó: viagem iniciada")
+        end
+        if State.AutoKrampusExpress and now - LastExpress >= 120 then
+            LastExpress = now
+            XmasFire("ChristmasKrampusExpress", "Begin")
+            XmasLogAdd("Krampus Express: Begin")
+        end
+        if State.AutoKrampusGate and now - LastGate >= 60 then
+            LastGate = now
+            XmasFire("ChristmasKrampusGate", "Enter")
+            XmasLogAdd("Krampus Gate: Enter")
+        end
+    end
+end)
+
+-- ===== PRESENTE GRATUITO DE 1 HORA =====
+local GiftCallAt = 0
+local GiftStoreAt = 0
+local GiftActionAt = 0
+local GiftCenterPosition = nil
+GiftStatus = "Desligado"
+GiftPresentCache = nil
+GiftPresentScanned = false
+GiftPrompts = {}
+
+local function GiftCountdownSeconds()
+    local now = workspace:GetServerTimeNow()
+    local dropped = workspace:GetAttribute("ChristmasPresentsDropped")
+    if type(dropped) == "number" and now - dropped >= 0 and now - dropped < 90 then return 0 end
+    local at = workspace:GetAttribute("ChristmasPresentsAt")
+    if type(at) ~= "number" or at - now < -90 then return nil end
+    return math.max(0, math.floor(at - now))
+end
+
+local function GiftCenter()
+    local map = Workspace:FindFirstChild("Map")
+    local candy = map and map:FindFirstChild("CandyCane")
+    local center = candy and candy:FindFirstChild("CenterFloor", true)
+    local target = center and center:FindFirstChild("christmasrework1_Cylinder", true)
+    if target and target:IsA("BasePart") then return target end
+    for _, obj in ipairs(candy and candy:GetDescendants() or {}) do
+        if obj.Name == "christmasrework1_Cylinder" and obj:IsA("BasePart") then return obj end
+    end
+    return nil
+end
+
+local function GiftCallSleigh()
+    if os.clock() - GiftCallAt < 30 then return false end
+    local remote = Remotes:FindFirstChild("ChristmasSleigh")
+    if not remote or not remote:IsA("RemoteEvent") then
+        GiftStatus = "ChristmasSleigh não encontrado"
+        return false
+    end
+    GiftCallAt = os.clock()
+    return (pcall(function() remote:FireServer("Call") end))
+end
+
+local function GiftCenterPos()
+    local fixed = SeaPoints[Sea] and SeaPoints[Sea].giftCenter
+    if fixed then return fixed + Vector3.new(0, 5, 0) end
+    local target = GiftCenter()
+    return target and (target.Position + Vector3.new(0, 5, 0)) or nil
+end
+
+local function GiftMoveToCenter()
+    local center = GiftCenterPos()
+    if not center then
+        GiftStatus = "Esperando ilha de Natal"
+        local started = os.clock()
+        while Running and State.AutoCollect1hGift and os.clock() - started < 30 and not center do
+            task.wait(0.4)
+            center = GiftCenterPos()
+        end
+    end
+    if not center then return false end
+    GiftCenterPosition = center
+    local root = Root()
+    if not root then return false end
+    if (root.Position - GiftCenterPosition).Magnitude > 250 then
+        GiftStatus = "Chamando trenó para ilha de Natal"
+        GiftCallSleigh()
+        local started = os.clock()
+        repeat
+            task.wait(0.25)
+            root = Root()
+            GiftCenterPosition = GiftCenterPos() or GiftCenterPosition
+        until not Running or not State.AutoCollect1hGift or not root
+            or (root.Position - GiftCenterPosition).Magnitude <= 250
+            or os.clock() - started >= 12
+    end
+    root = Root()
+    if root and (root.Position - GiftCenterPosition).Magnitude > 12 then
+        GiftStatus = "Voando até o centro de Natal"
+        return MoveTo(GiftCenterPosition)
+    end
+    return true
+end
+
+local function CacheHolidayPresent(obj)
+    if not obj or obj.Name ~= "Present" then return end
+    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+    if prompt and prompt.Enabled and part then GiftPresentCache = obj end
+end
+
+Connections.GiftPresentAdded = Workspace.DescendantAdded:Connect(function(obj)
+    local current = obj
+    while current and current ~= Workspace do
+        if current.Name == "Present" then
+            CacheHolidayPresent(current)
+            break
+        end
+        current = current.Parent
+    end
+end)
+
+local function FindHolidayPresent()
+    if not GiftPresentScanned then
+        GiftPresentScanned = true
+        local map = Workspace:FindFirstChild("Map")
+        local candy = map and map:FindFirstChild("CandyCane")
+        if candy then
+            for _, obj in ipairs(candy:GetDescendants()) do
+                if obj.Name == "Present" then
+                    CacheHolidayPresent(obj)
+                    if GiftPresentCache then break end
+                end
+            end
+        end
+    end
+    local cached = GiftPresentCache
+    if cached and cached.Parent then
+        local prompt = cached:FindFirstChildWhichIsA("ProximityPrompt", true)
+        local part = cached:IsA("BasePart") and cached or cached:FindFirstChildWhichIsA("BasePart", true)
+        if prompt and prompt.Enabled and part then return cached, part, prompt end
+    end
+    GiftPresentCache = nil
+    GiftPresentScanned = false
+    return nil
+end
+
+local function GiftPrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt.Enabled then return false end
+    if fireproximityprompt then
+        local ok = pcall(fireproximityprompt, prompt)
+        if ok then return true end
+    end
+    return pcall(function()
+        prompt:InputHoldBegin()
+        task.wait((prompt.HoldDuration or 0) + 0.1)
+        prompt:InputHoldEnd()
+    end)
+end
+
+local function FindHolidayGiftTool()
+    local backpack = Player:FindFirstChildOfClass("Backpack")
+    for _, container in ipairs({Character(), backpack}) do
+        if container then
+            for _, tool in ipairs(container:GetChildren()) do
+                if tool:IsA("Tool") and (tool.Name == "Gift" or string.find(string.lower(tool.Name), "holiday gift", 1, true)) then
+                    return tool
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function ProcessHolidayGift()
+    if not State.AutoGiftAction then return end
+    if os.clock() - GiftActionAt < 2 then return end
+    local tool = FindHolidayGiftTool()
+    if not tool then return end
+    GiftActionAt = os.clock()
+    local humanoid = Humanoid(Character())
+    if humanoid and tool.Parent ~= Character() then
+        pcall(function() humanoid:EquipTool(tool) end)
+        task.wait(0.25)
+    end
+    if State.GiftAction == "Storage" then
+        if os.clock() - GiftStoreAt < 3 then return end
+        GiftStoreAt = os.clock()
+        if CommF and CommF:IsA("RemoteFunction") then
+            GiftStatus = "Guardando presente"
+            local ok, result = pcall(function() return CommF:InvokeServer("StoreHolidayGift") end)
+            GiftStatus = ok and ("Presente guardado: " .. tostring(result)) or "Falha ao guardar presente"
+        end
+    elseif State.GiftAction == "Open" then
+        GiftStatus = "Presente equipado; abertura manual para evitar ativação automática."
+    end
+end
+
+local GiftToolCache = {}
+local GiftBringBusy = false
+
+local function IsHolidayGiftTool(obj)
+    return obj and obj:IsA("Tool")
+        and (obj.Name == "Gift" or string.find(string.lower(obj.Name), "holiday gift", 1, true) ~= nil)
+end
+
+local function TrackGiftTool(obj)
+    if IsHolidayGiftTool(obj) then GiftToolCache[obj] = true end
+end
+
+local function UntrackGiftTool(obj)
+    GiftToolCache[obj] = nil
+end
+
+for _, obj in ipairs(Workspace:GetChildren()) do TrackGiftTool(obj) end
+Connections.GiftToolAdded = Workspace.ChildAdded:Connect(TrackGiftTool)
+Connections.GiftToolRemoved = Workspace.ChildRemoved:Connect(UntrackGiftTool)
+
+local function BringHolidayGifts()
+    if not State.AutoBringGift or GiftBringBusy then return end
+    GiftBringBusy = true
+    local ok, err = pcall(function()
+        local root = Root()
+        if not root then return end
+        for tool in pairs(GiftToolCache) do
+            if not tool.Parent or not IsHolidayGiftTool(tool) then
+                GiftToolCache[tool] = nil
+            else
+                local handle = tool:FindFirstChild("Handle")
+                if handle and handle:IsA("BasePart") then
+                    handle.CFrame = root.CFrame
+                    if typeof(firetouchinterest) == "function" then
+                        firetouchinterest(root, handle, 0)
+                        firetouchinterest(root, handle, 1)
+                    end
+                    break
+                end
+            end
+        end
+    end)
+    GiftBringBusy = false
+    if not ok then GiftStatus = "Erro ao trazer presente: " .. tostring(err):sub(1, 60) end
+end
+
+local function TrackPrompt(object)
+    if not object:IsA("ProximityPrompt") then return end
+    local text = string.lower(object.ObjectText .. " " .. (object.Parent and object.Parent.Name or ""))
+    if text:find("present") then GiftPrompts[object] = true end
+end
+
+Connections.GiftPrompts = Workspace.DescendantAdded:Connect(TrackPrompt)
+
+local function NearestGiftPrompt()
+    local root = Root()
+    local best, bestPosition, bestDistance = nil, nil, math.huge
+    for prompt in pairs(GiftPrompts) do
+        local parent = prompt.Parent
+        if not prompt:IsDescendantOf(Workspace) then
+            GiftPrompts[prompt] = nil
+        elseif root and prompt.Enabled and parent then
+            local position = parent:IsA("Attachment") and parent.WorldPosition
+                or parent:IsA("BasePart") and parent.Position
+                or parent:IsA("Model") and parent:GetPivot().Position
+            local distance = position and (position - root.Position).Magnitude
+            if distance and distance < 600 and distance < bestDistance then
+                best, bestPosition, bestDistance = prompt, position, distance
+            end
+        end
+    end
+    return best, bestPosition
+end
+
+local function RunHolidayGift()
+    if GiftBusy then return end
+    GiftBusy = true
+    task.spawn(function()
+        local ok, err = pcall(function()
+            GiftStatus = "Preparando coleta"
+            if InRaid() then
+                local _, island = RaidIslandPosition()
+                if island and island < 4 then
+                    GiftStatus = "Pausando Raid para coletar presente"
+                    GiftRaidReset = true
+                    local hum = Humanoid(Character())
+                    if hum then hum.Health = 0 end
+                    repeat task.wait(0.25) until not Running or not State.AutoCollect1hGift or not InRaid()
+                elseif island and island >= 4 then
+                    GiftStatus = "Terminando Raid na ilha " .. tostring(island)
+                    repeat task.wait(0.5) until not Running or not State.AutoCollect1hGift or not InRaid()
+                end
+            end
+            if not Running or not State.AutoCollect1hGift then return end
+            GiftStatus = "Indo para o centro de Natal"
+            GiftMoveToCenter()
+            for _, object in ipairs(Workspace:GetDescendants()) do TrackPrompt(object) end
+            local started = os.clock()
+            local lastSeen = os.clock()
+            local collected = 0
+            while Running and State.AutoCollect1hGift and os.clock() - started < 200 do
+                local countdown = GiftCountdownSeconds()
+                local prompt, position = NearestGiftPrompt()
+                if prompt then
+                    lastSeen = os.clock()
+                    GiftStatus = "Abrindo presente " .. (collected + 1)
+                    if MoveTo(position + Vector3.new(0, 3, 0)) then
+                        GiftPrompt(prompt)
+                        task.wait(prompt.HoldDuration + 0.4)
+                        if not prompt.Parent or not prompt.Enabled then collected += 1 end
+                        ProcessHolidayGift()
+                    end
+                elseif countdown and countdown > 0 and countdown <= 90 then
+                    lastSeen = os.clock()
+                    GiftStatus = "Esperando na praça: " .. countdown .. "s"
+                    local center = GiftCenter()
+                    if center then MoveTo(center.Position + Vector3.new(0, 5, 0)) end
+                elseif os.clock() - lastSeen > 45 then
+                    break
+                end
+                task.wait(0.2)
+            end
+            GiftStatus = "Presentes pegos: " .. collected
+            StopFlight()
+            ProcessHolidayGift()
+        end)
+        if not ok then GiftStatus = "Erro: " .. tostring(err):sub(1, 90) end
+        GiftCooldown = os.clock() + 100
+        GiftBusy = false
+        GiftPriorityActive = false
+        GiftRaidReset = false
+    end)
+end
+
+task.spawn(function()
+    while Running do
+        task.wait(0.25)
+        if State.AutoCollect1hGift then
+            local seconds = GiftCountdownSeconds()
+            local present = FindHolidayPresent()
+            local due = (seconds ~= nil and seconds <= 60 and os.clock() >= GiftCooldown) or present ~= nil or GiftBusy
+            GiftPriorityActive = due
+            if due and InRaid() then
+                local _, island = RaidIslandPosition()
+                if island and island < 4 and not GiftRaidReset then
+                    GiftRaidReset = true
+                    GiftStatus = "Resetando para priorizar o presente"
+                    local hum = Humanoid(Character())
+                    if hum then hum.Health = 0 end
+                end
+            elseif due and not GiftBusy then
+                RunHolidayGift()
+            end
+        else
+            GiftPriorityActive = false
+            GiftRaidReset = false
+        end
+        if State.AutoBringGift then pcall(BringHolidayGifts) end
+        if State.AutoGiftAction then pcall(ProcessHolidayGift) end
+    end
+end)
+
+-- ===== STATUS: funções de texto =====
+local function Card(tab, title)
+    local box = tab:AddParagraph({Title = title, Content = "Carregando..."})
+    local labels = {}
+    for _, object in ipairs(box:GetDescendants()) do
+        if object:IsA("TextLabel") then table.insert(labels, object) end
+    end
+    local body = labels[2]
+    if body then
+        body.RichText = true
+        body.TextSize = 12
+        body.LineHeight = 1.15
+    end
+    return function(lines)
+        if body then body.Text = table.concat(lines, "\n") end
+    end
+end
+
+function Color(hex, text)
+    return '<font color="#' .. hex .. '"><b>' .. tostring(text) .. "</b></font>"
+end
+
+function Short(number)
+    number = tonumber(number) or 0
+    if number >= 1e9 then return string.format("%.1fB", number / 1e9) end
+    if number >= 1e6 then return string.format("%.1fM", number / 1e6) end
+    if number >= 1e3 then return string.format("%.1fK", number / 1e3) end
+    return tostring(math.floor(number))
+end
+
+function OnOff(value)
+    return value and Color("6EE678", "● ON") or Color("8296AA", "○ OFF")
+end
+
+function TurboText()
+    if not State.Turbo then return Color("8296AA", "desligado") end
+    local now = os.clock()
+    if now < TurboBlocked then
+        return Color("FF8A80", "rollback, volta em " .. math.ceil(TurboBlocked - now) .. "s")
+    end
+    if now - TurboLastFast < 0.1 then
+        return Color("6EE678", string.format("rápido %.1fs/%.1fs", TurboUsed, TurboMax))
+    end
+    if now - TurboLastFast < TurboPause then return Color("FFD36E", "desacelerando") end
+    return Color("6EE678", "pronto")
+end
+
+SessionRaids = 0
+LastStoredCount = {}
+local wasInRaid = false
+SessionStart = os.time()
+
+function SessionTimeText()
+    local t = os.time() - SessionStart
+    return string.format("%02d:%02d:%02d", t // 3600, t // 60 % 60, t % 60)
+end
+
+function Countdown(untilClock)
+    local left = math.max(0, math.ceil(untilClock - os.clock()))
+    if left == 0 then return Color("6EE678", "agora") end
+    return Color("FFD36E", string.format("%02d:%02d", left // 60, left % 60))
+end
+
+-- ===== TABS (ordem e nomes definidos pelo usuário) =====
+local TabInfo = Window:AddTab({Title = "Info And Status", Icon = "info"})
+local TabFarming = Window:AddTab({Title = "Farming", Icon = "swords"})
+local TabSecretQuest = Window:AddTab({Title = "Secret Quest", Icon = "crown"})
+local TabEvents = Window:AddTab({Title = "Events", Icon = "gift"})
+local TabSettings = Window:AddTab({Title = "Settings", Icon = "settings"})
+local TabFishing = Window:AddTab({Title = "Fishing", Icon = "globe"})
+local TabQuestItems = Window:AddTab({Title = "Quest And Items", Icon = "tag"})
+local TabSeaEvents = Window:AddTab({Title = "Sea Events", Icon = "navigation"})
+local TabMirage = Window:AddTab({Title = "Miragem And Race", Icon = "star"})
+local TabVolcano = Window:AddTab({Title = "Volcano Event", Icon = "flame"})
+local TabStats = Window:AddTab({Title = "Stats And Esp", Icon = "sliders-horizontal"})
+local TabRaid = Window:AddTab({Title = "Fruits And Raid", Icon = "cherry"})
+local TabPlayer = Window:AddTab({Title = "Local Player", Icon = "user"})
+local TabTeleport = Window:AddTab({Title = "Teleport", Icon = "send"})
+local TabShopping = Window:AddTab({Title = "Shopping", Icon = "box"})
+local TabMisc = Window:AddTab({Title = "Miscellaneous", Icon = "bug"})
+
+local function NoopFn() end
+
+local function Real(tab, name, title, key, icon)
+    local option = tab:AddToggle(name, {Title = title, Icon = icon, Default = false,
+        Callback = function(v) State[key] = v end})
+    return option
+end
+
+local function Stub(tab, kind, name, title, icon, values, default)
+    if kind == "Toggle" then
+        return tab:AddToggle(name, {Title = title, Icon = icon, Default = false, Callback = NoopFn})
+    end
+    if kind == "Button" then
+        return tab:AddButton(name, {Title = title, ButtonTitle = "Executar", Icon = icon, Callback = NoopFn})
+    end
+    if kind == "Dropdown" then
+        return tab:AddDropdown(name, {Title = title, Icon = icon, Values = values or {"-"},
+            Default = default or (values and values[1]) or "-", Callback = NoopFn})
+    end
+    if kind == "Label" then
+        return tab:AddLabel2(title, {Icon = "info"})
+    end
+end
+
+-- ===== INFO AND STATUS =====
+TabInfo:AddSection("Ao vivo")
+local NowCard = Card(TabInfo, "⚡ Agora")
+local AccountCard = Card(TabInfo, "👤 Sua conta")
+local SessionCard = Card(TabInfo, "📊 Sessão")
+TabInfo:AddSection("Raid e frutas")
+local RaidCard = Card(TabInfo, "🌀 Raid")
+local InventoryCard = Card(TabInfo, "🎒 Inventário de frutas")
+local XmasCard = Card(TabInfo, "🎄 Natal")
+local SessionCardTwo = Card(TabInfo, "⏱️ Sessão detalhada")
+local FruitsSessionCard = Card(TabInfo, "🍎 Frutas guardadas nesta sessão")
+local LogCard = Card(TabInfo, "📜 Últimas atividades")
+
+function UpdateStatus()
+    local elapsed = math.floor(os.clock() - StartedAt)
+    local nowRaid = InRaid()
+    if nowRaid and not wasInRaid then SessionRaids += 1 end
+    wasInRaid = nowRaid
+    local humanoid = Humanoid(Character())
+    NowCard({
+        "Tarefa: " .. Color("70E2DA", State.CurrentTask),
+        "Alvo: " .. Color("B1A5FF", State.CurrentTarget),
+        "Turbo: " .. TurboText(),
+        "Último erro: " .. (LastError and Color("FF8A80", (LastError:gsub("[<>&]", " "))) or Color("6EE678", "nenhum")),
+        "Vida: " .. Color("6EE678", humanoid and (math.floor(humanoid.Health) .. "/" .. math.floor(humanoid.MaxHealth)) or "-"),
+        "Tempo ligado: " .. Color("FAFDFF", string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
+    })
+    AccountCard({
+        "Level: " .. Color("FFD36E", DataValue("Level") or "-") .. "   Raça: " .. Color("B1A5FF", DataValue("Race") or "-"),
+        "Beli: " .. Color("6EE678", "$" .. Short(DataValue("Beli"))) .. "   Fragmentos: " .. Color("D58CFF", "ƒ" .. Short(DataValue("Fragments")))
+    })
+    SessionCard({
+        "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
+            .. "  (" .. Short(State.NPCKillCount * 3600 / math.max(elapsed, 60)) .. "/h)",
+        "Frutas recebidas: " .. Color("FFD36E", State.FruitPickupCount) .. "   Guardadas: " .. Color("6EE678", State.FruitStoredCount),
+        "Farm Level " .. OnOff(State.AutoFarmLevel) .. "   Raid " .. OnOff(State.AutoRaidFull) .. "   Fast " .. OnOff(State.FastAttack)
+    })
+    local _, island = RaidIslandPosition()
+    RaidCard({
+        "Compra do chip: " .. Color("FFD36E", tostring(State.RaidChipStatus or "-")),
+        "Chip escolhido: " .. Color("70E2DA", State.SelectedChip),
+        "Microchip: " .. (HasItem("Special Microchip") and Color("6EE678", "na mochila") or Color("FF8A80", "não tem")),
+        "Situação: " .. (InRaid() and Color("6EE678", "em raid, ilha " .. tostring(island or "?")) or Color("8296AA", "fora da raid")),
+        "Desarmazenar: " .. Color("FFD36E", State.AutoUnstore and UnstoreStatus or "Desligado")
+    })
+    local stored, cap, ready, backpack = RefreshFruitEvents()
+    local lines, types, total = {}, 0, 0
+    for name, quantity in pairs(stored) do
+        types += 1
+        total += quantity
+        local color = (cap > 0 and quantity >= cap) and "FF8A80" or "6EE678"
+        table.insert(lines, "• " .. name .. "  " .. Color(color, quantity .. "/" .. cap)
+            .. "  " .. Color("FFD36E", FruitPrices[name] and ("$" .. Short(FruitPrices[name])) or "?"))
+    end
+    table.sort(lines)
+    table.insert(lines, 1, "Tipos: " .. Color("70E2DA", types) .. "   Total: " .. Color("70E2DA", total) .. "   Limite: " .. Color("FFD36E", cap))
+    for name, quantity in pairs(backpack) do
+        table.insert(lines, "🎒 " .. name .. " x" .. quantity)
+    end
+    if not ready then table.insert(lines, "Inventário ainda carregando...") end
+    InventoryCard(lines)
+    XmasCard({
+        "Caixas quebradas: " .. Color("70E2DA", CandyBroken) .. "   Roletas: " .. Color("FFD36E", XmasRolls),
+        "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
+        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog),
+        "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   Último: " .. Color("8296AA", ElfLog),
+        "Roleta: " .. Color("70E2DA", tostring(State.RandomFruitStatus or "-")),
+        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum"),
+        "Presente 1h: " .. Color("70E2DA", GiftStatus or "Desligado") .. "   Ação: " .. Color("FFD36E", State.GiftAction or "Storage")
+    })
+    local giftLeft = math.max(0, GiftCooldown - os.clock())
+    local candy = ItemCount("Candy") or 0
+    local sessionLines = {}
+    for name, count in pairs(SessionStored) do
+        table.insert(sessionLines, "• " .. name .. " x" .. count)
+    end
+    table.sort(sessionLines)
+    if #sessionLines == 0 then table.insert(sessionLines, "Nenhuma fruta guardada nesta sessão") end
+    SessionCardTwo({
+        "Início: " .. Color("70E2DA", os.date("%H:%M:%S", SessionStart)) .. "   Tempo: " .. Color("FAFDFF", SessionTimeText()),
+        "Próximo presente: " .. (giftLeft > 0 and Countdown(GiftCooldown) or Color("6EE678", "pronto")),
+        "Doces (Candy): " .. Color("FFD36E", candy),
+        "Próxima roleta: " .. Countdown(math.max(ZiolesNext or 0, XmasNext or 0)),
+        "Raids feitas nesta sessão: " .. Color("70E2DA", SessionRaids),
+    })
+    FruitsSessionCard(sessionLines)
+    LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
+end
+
+task.spawn(function()
+    while Running do
+        pcall(UpdateStatus)
+        task.wait(1)
+    end
+end)
+
+-- ===== FARMING =====
+TabFarming:AddSection("Geral")
+TabFarming:AddDropdown("F_SelectWeapon", {Title = "Select Weapon", Icon = "sword",
+    Values = {"Melee", "Sword", "Blox Fruit", "Gun"}, Default = "Melee",
+    Callback = function(v) State.ManualWeapon = v end})
+Real(TabFarming, "F_AutoWeapon", "Auto Weapon (Existing System)", "AutoWeapon", "sword")
+
+TabFarming:AddSection("Farm Level")
+Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
+Stub(TabFarming, "Toggle", "F_AutoFarmNearest", "Auto Farm Nearest", "map")
+Stub(TabFarming, "Toggle", "F_AutoFarmIsland", "Auto Farm Island", "globe")
+
+TabFarming:AddSection("Katakuri / Cake Prince")
+Stub(TabFarming, "Label", "F_CakeProgress", "Progress: -", "swords")
+Real(TabFarming, "F_AutoCakePrince", "Auto Farm Cake Prince", "Katakuri", "swords")
+Real(TabFarming, "F_AcceptQuestsCake", "Accept Quests", "AutoQuest", "swords")
+Real(TabFarming, "F_AutoSummonCake", "Auto Summon Cake Prince", "AutoSpawnCake", "swords")
+Real(TabFarming, "F_AutoKillCake", "Auto Kill Cake Prince", "AutoKillCake", "swords")
+
+TabFarming:AddSection("Dough King")
+Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
+Real(TabFarming, "F_AutoKillDough", "Auto Kill Dough King", "AutoKillDough", "box")
+Stub(TabFarming, "Toggle", "F_AutoDoughFully", "Auto Dough King [Fully]", "box")
+Stub(TabFarming, "Toggle", "F_AutoDoughHop", "Auto Farm Dough King + Hop", "box")
+
+TabFarming:AddSection("Mob / Boss / Material")
+Stub(TabFarming, "Dropdown", "F_SelectMob", "Select Mob", "skull")
+Stub(TabFarming, "Toggle", "F_AutoKillMob", "Auto Kill Mob", "skull")
+Stub(TabFarming, "Dropdown", "F_SelectBoss", "Select Boss", "trophy")
+Stub(TabFarming, "Toggle", "F_AutoFarmBoss", "Auto Farm Boss", "trophy")
+Stub(TabFarming, "Dropdown", "F_ChooseMaterial", "Choose Material", "box")
+Stub(TabFarming, "Toggle", "F_AutoFarmMaterial", "Auto Farm Materials", "box")
+
+TabFarming:AddSection("Mastery")
+Stub(TabFarming, "Dropdown", "F_MasteryIsland", "Choose Island", "star", {"-"})
+Stub(TabFarming, "Toggle", "F_AutoMasteryFruits", "Auto Mastery Fruits", "star")
+Stub(TabFarming, "Toggle", "F_AutoMasteryGun", "Auto Mastery Gun", "star")
+Stub(TabFarming, "Toggle", "F_AutoMasteryAllSwords", "Auto Mastery All Swords", "star")
+
+-- ===== SECRET QUEST =====
+TabSecretQuest:AddSection("Bones")
+Stub(TabSecretQuest, "Label", "F_Bones", "Bones: -", "bug")
+Stub(TabSecretQuest, "Toggle", "F_AutoBone", "Auto Farm Bone", "bug")
+Stub(TabSecretQuest, "Toggle", "F_AcceptQuestsBone", "Accept Quests", "bug")
+Stub(TabSecretQuest, "Toggle", "F_AutoSoulReaper", "Auto Soul Reaper", "ghost")
+Stub(TabSecretQuest, "Toggle", "F_AutoRandomBones", "Auto Random Bones", "bug")
+Stub(TabSecretQuest, "Toggle", "F_AutoGravestoneLuck", "Auto Try Luck Gravestone", "ghost")
+Stub(TabSecretQuest, "Toggle", "F_AutoGravestonePray", "Auto Pray Gravestone", "ghost")
+
+TabSecretQuest:AddSection("Rip Indra")
+Stub(TabSecretQuest, "Toggle", "F_AutoAttackIndra", "Auto Attack Rip Indra", "ghost")
+Stub(TabSecretQuest, "Toggle", "F_AutoUnlockHaki", "Auto Unlocked Haki", "eye")
+Stub(TabSecretQuest, "Toggle", "F_AutoSummonIndra", "Auto Summon Rip Indra", "ghost")
+
+TabSecretQuest:AddSection("Tyrant of the Skies")
+Stub(TabSecretQuest, "Label", "F_BossSpawn", "Boss Spawn: -", "flame")
+Stub(TabSecretQuest, "Label", "F_EyesStatus", "Eyes: -", "flame")
+Stub(TabSecretQuest, "Toggle", "F_AutoFarmTyrant", "Auto Farm Boss", "flame")
+Stub(TabSecretQuest, "Toggle", "F_AutoSummonTyrant", "Auto Summon Boss", "flame")
+
+TabSecretQuest:AddSection("Elite Hunter")
+Stub(TabSecretQuest, "Label", "F_EliteProgress", "Elite Progress: -", "crown")
+Stub(TabSecretQuest, "Label", "F_EliteSpawn", "Elite Spawn: -", "crown")
+Stub(TabSecretQuest, "Toggle", "F_AutoFarmElite", "Auto Farm Elite", "crown")
+Stub(TabSecretQuest, "Toggle", "F_AutoEliteHop", "Auto Farm Elite + Hop", "crown")
+
+-- ===== EVENTS =====
+TabEvents:AddSection("Halloween")
+Stub(TabEvents, "Toggle", "PH_Evt_Halloween", "Auto Halloween", "wand")
+
+TabEvents:AddSection("Natal")
+Real(TabEvents, "AutoSantaRestock", "Auto Restock Papai Noel", "AutoSantaRestock", "package")
+Real(TabEvents, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf", "trees")
+Real(TabEvents, "AutoSleigh", "Auto Trenó", "AutoSleigh", "navigation")
+Real(TabEvents, "AutoChimney", "Auto Chaminé", "AutoChimney", "home")
+Real(TabEvents, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress", "train")
+Real(TabEvents, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate", "map")
+Real(TabEvents, "AutoCandy", "Auto Farm Candy", "AutoCandy", "gift")
+Real(TabEvents, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll", "star")
+
+TabEvents:AddSection("Presentes de 1 hora")
+Real(TabEvents, "AutoCollect1hGift", "Auto Collect 1h Gift", "AutoCollect1hGift", "gift")
+Real(TabEvents, "AutoBringGift", "Auto Bring Gift", "AutoBringGift", "download")
+TabEvents:AddDropdown("SelectGiftAction", {Title = "Select Gift Action", Icon = "gift",
+    Values = {"Storage", "Open"}, Default = "Storage",
+    Callback = function(v) State.GiftAction = v end})
+Real(TabEvents, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction", "gift")
+
+-- ===== SETTINGS =====
+TabSettings:AddSection("Combat")
+Real(TabSettings, "FastAttack", "Fast Attack", "FastAttack", "sword")
+Real(TabSettings, "BringNPC", "Bring NPC", "BringNPC", "user")
+
+TabSettings:AddSection("Movement")
+Real(TabSettings, "Turbo", "Turbo", "Turbo", "charge")
+TabSettings:AddSlider("FlightSpeed", {Title = "Flight Speed", Min = 50, Max = 300, Default = 300, Rounding = 0,
+    Callback = function(v) FlightSpeed = v end})
+TabSettings:AddSlider("FarmAttackHeight", {Title = "Farm Height", Min = 5, Max = 40, Default = 20, Rounding = 0,
+    Callback = function(v) State.AttackDistance = v end})
+TabSettings:AddSlider("ActionDelay", {Title = "Action Delay", Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
+    Callback = function(v) State.ActionDelay = v end})
+
+TabSettings:AddSection("Config")
+Stub(TabSettings, "Button", "PH_Set_Config", "Config", "settings")
+Stub(TabSettings, "Button", "PH_Set_ResetConfig", "Reset Config", "settings")
+Stub(TabSettings, "Dropdown", "PH_Set_Lang", "Language", "settings", {"English", "Português"}, "English")
+Stub(TabSettings, "Toggle", "PH_Set_ExtraFruit", "Extra Fruit Damage", "settings")
+
+TabSettings:AddSection("Hub Controls")
+TabSettings:AddButton("StopAll", {
+    Title = "Stop All Automation", ButtonTitle = "Stop",
+    Callback = function()
+        for key, value in pairs(State) do
+            if value == true and key ~= "FruitSnapshotReady" then State[key] = false end
+        end
+        table.clear(Unstored)
+        StopFlight()
+        for name, option in pairs(Toggles) do
+            option:Set(false)
+            Saved[name] = false
+        end
+        Persist()
+        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
+    end
+})
+TabSettings:AddButton("UnloadHub", {
+    Title = "Unload Hub", ButtonTitle = "Unload",
+    Callback = function() Shutdown() end
+})
+
+-- ===== FISHING =====
+TabFishing:AddSection("Fishing")
+Stub(TabFishing, "Dropdown", "PH_Fish_Rod", "Rod", "globe", {"Default"}, "Default")
+Stub(TabFishing, "Dropdown", "PH_Fish_Bait", "Bait", "globe", {"Default"}, "Default")
+Stub(TabFishing, "Dropdown", "PH_Fish_Spot", "Spot", "globe", {"Default"}, "Default")
+Stub(TabFishing, "Button", "PH_Fish_SaveSpot", "Save Spot Here", "globe")
+
+-- ===== QUEST AND ITEMS =====
+TabQuestItems:AddSection("Swords")
+TabQuestItems:AddSection("Guns")
+TabQuestItems:AddSection("Accessories")
+
+-- ===== SEA EVENTS =====
+TabSeaEvents:AddSection("Setup")
+Stub(TabSeaEvents, "Dropdown", "PH_Sea_Boat", "Select Boat", "navigation", {"Default"}, "Default")
+Stub(TabSeaEvents, "Dropdown", "PH_Sea_Zone", "Select Zone", "navigation",
+    {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"}, "Level 1")
+Stub(TabSeaEvents, "Dropdown", "PH_Sea_Events", "Select Sea Events", "navigation",
+    {"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha"}, "Sea Beast")
+Stub(TabSeaEvents, "Dropdown", "PH_Sea_Weapon", "Select Weapon", "navigation",
+    {"Melee", "Sword", "Gun", "Blox Fruit"}, "Melee")
+TabSeaEvents:AddSection("Hunt")
+Stub(TabSeaEvents, "Toggle", "PH_Sea_Auto", "Auto Sea Event", "navigation")
+
+-- ===== MIRAGEM AND RACE =====
+TabMirage:AddSection("Race")
+Real(TabMirage, "AutoV3", "Auto V3", "AutoV3", "user")
+Real(TabMirage, "AutoV4", "Auto V4", "AutoV4", "charge")
+Stub(TabMirage, "Toggle", "PH_Race_Evolve", "Evolve", "star")
+
+-- ===== VOLCANO EVENT =====
+TabVolcano:AddSection("Volcano")
+Stub(TabVolcano, "Label", "PH_Volcano_Status", "Status: -", "flame")
+Stub(TabVolcano, "Toggle", "PH_Volcano_Auto", "Auto Volcano Event", "flame")
+
+-- ===== STATS AND ESP =====
+TabStats:AddSection("Points")
+Stub(TabStats, "Button", "PH_Stat_Reset", "Refund all points", "sliders-horizontal")
+TabStats:AddSection("ESP")
+Real(TabStats, "FruitsESP", "Fruits ESP", "FruitESP", "eye")
+
+-- ===== FRUITS AND RAID =====
+TabRaid:AddSection("Fruit Automation")
+Real(TabRaid, "AutoRandomFruits", "Auto Random Fruits", "AutoRandomFruit", "refresh-cw")
+StoreFilters = {["Todas"] = 1, ["Incomum+"] = 2, ["Raro+"] = 3, ["Lendário+"] = 4, ["Só Mítico"] = 5}
+TabRaid:AddDropdown("StoreFilter", {Title = "Filtro do Storage", Icon = "sliders-horizontal",
+    Values = {"Todas", "Incomum+", "Raro+", "Lendário+", "Só Mítico"}, Default = "Todas",
+    Callback = function(v) StoreMin = StoreFilters[v] or 1 end})
+Real(TabRaid, "AutoStorageFruits", "Auto Storage Fruits", "AutoStore", "save")
+Real(TabRaid, "AutoBringFruits", "Auto Bring Fruits", "BringFruit", "download")
+Real(TabRaid, "AutoTweenFruits", "Auto Tween Fruits", "TweenFruit", "send")
+Real(TabRaid, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover", "trash")
+
+TabRaid:AddSection("Raids")
+TabRaid:AddDropdown("SelectChip", {Title = "Select Chip", Icon = "list",
+    Values = {"Flame", "Ice", "Quake", "Light", "Dark", "Spider", "Magma", "Buddha", "Sand", "Phoenix", "Dough"},
+    Default = "Flame", Callback = function(v) State.SelectedChip = v end})
+TabRaid:AddButton("BuySelectedChip", {
+    Title = "Buy Selected Chip", ButtonTitle = "Buy", Icon = "download",
+    Callback = function()
+        ChipBlocked = 0
+        if BuyRaidChip() then
+            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Microchip na mochila")
+        else
+            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Não foi possível comprar")
+        end
+    end})
+Real(TabRaid, "AutoBuySelectedChip", "Auto Buy Selected Chip", "AutoBuyChip", "refresh-cw")
+Real(TabRaid, "AutoRaidFull", "Auto Raid", "AutoRaidFull", "charge")
+Real(TabRaid, "RaidAura45", "Kill Aura 4-5 Island", "RaidAura", "target")
+TabRaid:AddToggle("AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "bell", Default = false,
+    Callback = function(v)
+        State.AutoPirateRaid = v
+        State.Raid = v or State.AutoRaidFull
+    end})
+
+TabRaid:AddSection("Desarmazenar")
+UnstoreFilters = {["Até 100K"] = 100000, ["Até 500K"] = 500000, ["Até 1M"] = 1000000,
+    ["Até 2.5M"] = 2500000, ["Qualquer preço"] = math.huge}
+TabRaid:AddDropdown("UnstorePrice", {Title = "Filtro do Unstorage", Icon = "sliders-horizontal",
+    Values = {"Até 100K", "Até 500K", "Até 1M", "Até 2.5M", "Qualquer preço"}, Default = "Até 1M",
+    Callback = function(v) UnstoreMaxPrice = UnstoreFilters[v] or 1000000 end})
+TabRaid:AddToggle("AutoUnstorageFruits", {Title = "Auto Unstorage Fruits", Icon = "folder-open", Default = false,
+    Callback = function(v)
+        State.AutoUnstore = v
+        if not v then table.clear(Unstored) end
+    end})
+
+-- ===== LOCAL PLAYER =====
+TabPlayer:AddSection("Team")
+Stub(TabPlayer, "Toggle", "PH_Player_Items", "Show All Account Items", "user")
+Stub(TabPlayer, "Toggle", "PH_Player_FPS", "FPS Boost", "user")
+Stub(TabPlayer, "Toggle", "PH_Player_FixLag", "Ultra Fix Lag", "user")
+Stub(TabPlayer, "Button", "PH_Player_Codes", "Redeem All Codes", "user")
+Stub(TabPlayer, "Button", "PH_Player_Info", "Server Info", "user")
+
+-- ===== TELEPORT =====
+TabTeleport:AddSection("Server")
+Stub(TabTeleport, "Button", "PH_Travel_Hop", "Server", "send")
+Stub(TabTeleport, "Button", "PH_Travel_Switch", "Switch Team", "send")
+Stub(TabTeleport, "Toggle", "PH_Travel_ESP", "ESP", "eye")
+Stub(TabTeleport, "Toggle", "PH_Travel_Utility", "Utility", "settings")
+Stub(TabTeleport, "Button", "PH_Travel_Tween", "Tween To NPC", "send")
+Stub(TabTeleport, "Button", "PH_Travel_StopTween", "Stop Tween", "send")
+TabTeleport:AddInput("PH_Travel_JobId", {Title = "Join Job Id", Placeholder = "Job Id", Callback = NoopFn})
+
+-- ===== SHOPPING =====
+TabShopping:AddSection("Melee")
+Stub(TabShopping, "Button", "PH_Melee_OneClick", "Whole road to Godhuman", "box")
+
+-- ===== MISCELLANEOUS =====
+TabMisc:AddSection("Haki")
+TabMisc:AddSection("Instinct")
+TabMisc:AddSection("Colours")
+Stub(TabMisc, "Toggle", "PH_Haki_Abilities", "Abilities", "eye")
+
+-- ===== CONFIG, PERSISTÊNCIA E SHUTDOWN =====
+ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
+Saved = {}
+Toggles = {}
+Restore = {}
+pcall(function()
+    if isfile(ConfigFile) then Saved = HttpService:JSONDecode(readfile(ConfigFile)) end
+end)
+
+function Persist()
+    pcall(function() writefile(ConfigFile, HttpService:JSONEncode(Saved)) end)
+end
+
+function Shutdown()
+    Running = false
+    for key, value in pairs(State) do
+        if value == true then State[key] = false end
+    end
+    StopFlight()
+    for _, connection in pairs(Connections) do connection:Disconnect() end
+    pcall(function() SnowLib:Unload() end)
+end
+
+if getgenv then
+    if getgenv().DesgracaShutdown then pcall(getgenv().DesgracaShutdown) end
+    getgenv().DesgracaShutdown = Shutdown
+end
+
+-- ===== BRING NPC =====
+local BringNPCOriginals = {}
+local function RestoreBroughtNPCs()
+    for npc, saved in pairs(BringNPCOriginals) do
+        local humanoid = npc:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = saved.WalkSpeed
+            humanoid.JumpPower = saved.JumpPower
+        end
+        BringNPCOriginals[npc] = nil
+    end
+end
+
+task.spawn(function()
+    while Running do
+        task.wait()
+        local root = Root()
+        if not State.BringNPC or not Farming() or not root then
+            if next(BringNPCOriginals) then RestoreBroughtNPCs() end
+        else
+            pcall(function()
+                local enemies = Workspace:FindFirstChild("Enemies")
+                if not enemies then return end
+                if type(sethiddenproperty) == "function" then
+                    pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
+                end
+                local below = root.Position - Vector3.new(0, State.AttackDistance, 0)
+                for _, npc in ipairs(enemies:GetChildren()) do
+                    local humanoid = npc:FindFirstChildOfClass("Humanoid")
+                    local npcRoot = npc:FindFirstChild("HumanoidRootPart")
+                    local isTarget = npc.Name == AnchorName or Priority == 4
+                    if humanoid and npcRoot and humanoid.Health > 0 and isTarget
+                        and (npcRoot.Position - root.Position).Magnitude <= 375 then
+                        if not BringNPCOriginals[npc] then
+                            BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
+                        end
+                        humanoid.WalkSpeed = 0
+                        humanoid.JumpPower = 0
+                        npcRoot.CanCollide = false
+                        npcRoot.CFrame = CFrame.new(below)
+                        npcRoot.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- ===== LOOPS DE PRIORIDADE E AÇÃO =====
 local function Think()
     Priority = GetPriority()
     if Priority == 5 then
@@ -1647,6 +3363,10 @@ local function Think()
         return
     end
     if State.AutoChimney and ChimneyStep and ChimneyStep() then
+        return
+    end
+    if State.AutoFarmLevel and not ChimneyHasPriority() then
+        LevelFarmStep()
         return
     end
     if State.AutoCandy then
@@ -1751,1602 +3471,10 @@ task.spawn(function()
                     end
                 end
             end
-            local names = {}
-            for _, container in ipairs({character, Player:FindFirstChildOfClass("Backpack")}) do
-                for _, tool in ipairs(container:GetChildren()) do
-                    if tool:IsA("Tool") and table.find({"Melee", "Sword", "Gun", "Blox Fruit"}, tool.ToolTip) then
-                        table.insert(names, tool.Name)
-                    end
-                end
-            end
-            if #names > 0 then
-                table.sort(names)
-                table.clear(WeaponOptions)
-                for _, name in ipairs(names) do table.insert(WeaponOptions, name) end
-            end
         end)
     end
 end)
 
-HttpService = game:GetService("HttpService")
-
-ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
-Saved = {}
-Toggles = {}
-Restore = {}
-pcall(function()
-    if isfile(ConfigFile) then Saved = HttpService:JSONDecode(readfile(ConfigFile)) end
-end)
-
-function Persist()
-    pcall(function() writefile(ConfigFile, HttpService:JSONEncode(Saved)) end)
-end
-
-function Shutdown()
-    Running = false
-    for key, value in pairs(State) do
-        if value == true then State[key] = false end
-    end
-    StopFlight()
-    for _, connection in pairs(Connections) do connection:Disconnect() end
-    pcall(function() SnowLib:Unload() end)
-end
-
-if getgenv then
-    if getgenv().DesgracaShutdown then pcall(getgenv().DesgracaShutdown) end
-    getgenv().DesgracaShutdown = Shutdown
-end
-
-Details = {
-    SelectWeapon = {"sword", "Arma usada com o Auto Weapon desligado."},
-    AutoWeapon = {"sword", "Equipa a melhor pelos status. Sword ganha até 250 de diferença."},
-    AutoQuestCake = {"list", "Pega a missão do Head Baker e farma todos."},
-    AutoKatakuri = {"target", "Farma os 500 NPCs da ilha do bolo."},
-    AutoSpawnCakePrince = {"lock", "Spawna o Katakuri quando estiver liberado."},
-    AutoKillCakePrince = {"x-circle", "Mata o Katakuri quando ele spawnar."},
-    AutoDoughKingFarm = {"box", "Junta cacau, God's Chalice e Sweet Chalice."},
-    AutoKillDoughKing = {"target", "Mata o Dough King quando ele spawnar."},
-    AutoRandomFruits = {"refresh-cw", "Gira uma fruta aleatória quando puder."},
-    AutoStorageFruits = {"save", "Guarda no inventário as frutas coletadas."},
-    AutoBringFruits = {"download", "Puxa na hora as frutas do mapa."},
-    AutoTweenFruits = {"send", "Voa até a fruta em vez de puxar."},
-    AutoPirateRaid = {"bell", "Vai ao castelo só quando a raid começar."},
-    FruitsESP = {"eye", "Mostra nome e distância das frutas."},
-    SelectChip = {"list", "Escolhe o chip da raid."},
-    BuySelectedChip = {"download", "Compra o chip escolhido agora."},
-    AutoBuySelectedChip = {"refresh-cw", "Compra o chip sempre que puder."},
-    AutoRaidFull = {"charge", "Voa até o Castelo do Mar, começa e completa a raid."},
-    RaidAura45 = {"target", "Elimina os NPCs das ilhas 4 e 5."},
-    UnstorePrice = {"sliders-horizontal", "Preço máximo em Beli da fruta que pode sair."},
-    StoreFilter = {"sliders-horizontal", "Raridade mínima que será guardada."},
-    AutoUnstorageFruits = {"folder-open", "Tira primeiro a fruta mais barata dentro do filtro."},
-    AutoUseLeftoverFruits = {"trash", "Usa na raid as frutas que não couberam."},
-    FastAttack = {"sword", "Ataca rápido, mesmo sem farm ligado."},
-    BringNPC = {"user", "Junta os NPCs durante o farm e a raid."},
-    Turbo = {"charge", "Rajadas de até 3s. Rollback: volta em 30s. Raid: TP nos NPCs."},
-    FlightSpeed = {"scale", "Velocidade normal do voo."},
-    FarmAttackHeight = {"upload", "Altura acima dos NPCs."},
-    ActionDelay = {"settings", "Intervalo entre as ações do farm."},
-    AutoV3 = {"user", "Ativa a habilidade da raça V3."},
-    AutoCandy = {"gift", "Bate nas caixas, mata os NPCs que nascem e equipa Melee ou Sword."},
-    AutoSantaRestock = {"package", "Papai Noel: troca meias (Restock) a cada 60s."},
-    AutoTreeElf = {"trees", "Tree Elf: invoca (Summon) a cada 60s."},
-    AutoSleigh = {"navigation", "Trenó: faz a viagem completa (Call, Bergs, Pickup, Depart, Landing, Done) a cada 2 min."},
-    AutoChimney = {"home", "Chaminé: pula na mais perto, entra na sala e na casa a cada 60s."},
-    AutoKrampusExpress = {"train", "Krampus Express: Begin a cada 2min. Gasta meias/ornamentos. Experimental."},
-    AutoKrampusGate = {"map", "Krampus Gate: Enter a cada 60s. Experimental."},
-    AutoXmasRoll = {"star", "Roleta de Natal no Zioles. Sem candy, usa a normal."},
-    AutoV4 = {"charge", "Transforma na V4 com a barra cheia."},
-    StopAll = {"x-circle", "Desliga todas as automações."},
-    UnloadHub = {"x", "Fecha o hub."}
-}
-
-local function Describe(name, config)
-    local detail = Details[name]
-    if detail then
-        config.Icon = detail[1]
-        config.Description = detail[2]
-    end
-    return config
-end
-
-AddTab = Window.AddTab
-Window.AddTab = function(self, info)
-    local tab = AddTab(self, info)
-    for _, method in ipairs({"AddToggle", "AddSlider", "AddDropdown"}) do
-        local original = tab[method]
-        tab[method] = function(owner, name, config)
-            if not SeaAllows(name) then return {Set = function() end} end
-            Describe(name, config)
-            local callback = config.Callback
-            local value = Saved[name]
-            if value ~= nil then
-                config.Default = value
-                table.insert(Restore, function() callback(value) end)
-            end
-            config.Callback = function(new)
-                Saved[name] = new
-                Persist()
-                callback(new)
-            end
-            local option = original(owner, name, config)
-            if method == "AddToggle" then Toggles[name] = option end
-            return option
-        end
-    end
-    local addButton = tab.AddButton
-    tab.AddButton = function(owner, name, config)
-        if not SeaAllows(name) then return {Set = function() end} end
-        return addButton(owner, name, Describe(name, config))
-    end
-    return tab
-end
-
--- ===== 15 ABAS NA ORDEM DO HUB DE REFERÊNCIA =====
--- Componentes sem funções (nomes extraídos do arquivo de referência).
--- Nossas funções são ligadas a estas abas.
-local function Noop() end
-local function Add(tab, kind, name, cfg)
-    cfg = cfg or {}
-    cfg.Callback = cfg.Callback or Noop
-    if kind == "Toggle" then return tab:AddToggle(name, cfg) end
-    if kind == "Slider" then return tab:AddSlider(name, cfg) end
-    if kind == "Dropdown" then return tab:AddDropdown(name, cfg) end
-    if kind == "Button" then return tab:AddButton(name, cfg) end
-    if kind == "Input" then return tab:AddInput(name, cfg) end
-end
-
-TabFarm = Window:AddTab({Title = "Farm", Icon = "swords"})
-TabStats = Window:AddTab({Title = "Stats", Icon = "sliders-horizontal"})
-TabEvent = Window:AddTab({Title = "Event", Icon = "zap"})
-TabSea = Window:AddTab({Title = "Sea", Icon = "globe"})
-TabMelee = Window:AddTab({Title = "Melee", Icon = "swords"})
-TabHaki = Window:AddTab({Title = "Haki", Icon = "eye"})
-TabItems = Window:AddTab({Title = "Items", Icon = "tag"})
-TabRace = Window:AddTab({Title = "Race", Icon = "user"})
-TabRaid = Window:AddTab({Title = "Raid", Icon = "zap"})
-TabTravel = Window:AddTab({Title = "Travel", Icon = "globe"})
-TabBoss = Window:AddTab({Title = "Boss", Icon = "crown"})
-TabEvents = Window:AddTab({Title = "Events", Icon = "zap"})
-TabPlayer = Window:AddTab({Title = "Player", Icon = "user"})
-TabFishing = Window:AddTab({Title = "Fishing", Icon = "globe"})
-TabSettings = Window:AddTab({Title = "Settings", Icon = "settings"})
-
--- Componentes extraídos (sem função)
-TabFarm:AddSection("Level")
-Add(TabFarm, "Dropdown", "PH_Farm_Mode", {Title = "Select Mode", Values = {"Level"}, Default = "Level"})
-Add(TabFarm, "Toggle", "PH_Farm_Auto", {Title = "Auto Farm", Default = false})
-TabFarm:AddSection("Fruit")
-Add(TabFarm, "Toggle", "PH_Fruit_Find", {Title = "Auto Find Fruit", Default = false})
-Add(TabFarm, "Toggle", "PH_Fruit_Buy", {Title = "Auto Buy Fruit", Default = false})
-Add(TabFarm, "Toggle", "PH_Fruit_Store", {Title = "Auto Store Fruit", Default = false})
-TabFarm:AddSection("Mastery")
-Add(TabFarm, "Dropdown", "PH_Mast_Weapon", {Title = "Select Mastery", Values = {"Blox Fruit", "Gun"}, Default = "Blox Fruit"})
-Add(TabFarm, "Toggle", "PH_Mast_Farm", {Title = "Farm Mastery", Default = false})
-Add(TabFarm, "Toggle", "PH_Mast_V4", {Title = "Sword Mastery On V4", Default = false})
-
-TabStats:AddSection("Points")
-TabStats:AddSection("Reset")
-Add(TabStats, "Button", "PH_Stat_Reset", {Title = "Refund all points", ButtonTitle = "Reset"})
-
-TabEvent:AddSection("Halloween")
-Add(TabEvent, "Toggle", "PH_Evt_Halloween", {Title = "Auto Halloween", Default = false})
-
-TabSea:AddSection("Setup")
-Add(TabSea, "Dropdown", "PH_Sea_Boat", {Title = "Select Boat", Values = {"Default"}, Default = "Default"})
-Add(TabSea, "Dropdown", "PH_Sea_Zone", {Title = "Select Zone", Values = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6"}, Default = "Level 1"})
-Add(TabSea, "Dropdown", "PH_Sea_Events", {Title = "Select Sea Events", Values = {"Sea Beast", "Ship", "Shark", "Terrorshark", "Piranha"}, Default = "Sea Beast"})
-Add(TabSea, "Dropdown", "PH_Sea_Weapon", {Title = "Select Weapon", Values = {"Melee", "Sword", "Gun", "Blox Fruit"}, Default = "Melee"})
-TabSea:AddSection("Hunt")
-Add(TabSea, "Toggle", "PH_Sea_Auto", {Title = "Auto Sea Event", Default = false})
-
-TabMelee:AddSection("One Click")
-Add(TabMelee, "Button", "PH_Melee_OneClick", {Title = "Whole road to Godhuman", ButtonTitle = "Start"})
-TabHaki:AddSection("Abilities")
-TabHaki:AddSection("Instinct")
-TabHaki:AddSection("Colours")
-
-TabItems:AddSection("Swords")
-TabItems:AddSection("Guns")
-TabItems:AddSection("Accessories")
-
-TabRace:AddSection("Evolve")
-Add(TabRace, "Toggle", "PH_Race_Evolve", {Title = "Evolve", Default = false})
-
-TabRaid:AddSection("Raid")
-Add(TabRaid, "Dropdown", "PH_Raid_Chip", {Title = "Select Chip", Values = {"Flame", "Ice", "Quake", "Light", "Dark", "Magma"}, Default = "Flame"})
-Add(TabRaid, "Button", "PH_Raid_Buy", {Title = "Buy chip", ButtonTitle = "Buy"})
-
-TabTravel:AddSection("Server")
-Add(TabTravel, "Button", "PH_Travel_Hop", {Title = "Server", ButtonTitle = "Hop"})
-Add(TabTravel, "Button", "PH_Travel_Switch", {Title = "Switch Team", ButtonTitle = "Switch"})
-Add(TabTravel, "Toggle", "PH_Travel_ESP", {Title = "ESP", Default = false})
-Add(TabTravel, "Toggle", "PH_Travel_Utility", {Title = "Utility", Default = false})
-Add(TabTravel, "Button", "PH_Travel_Tween", {Title = "Tween To NPC", ButtonTitle = "Tween"})
-Add(TabTravel, "Button", "PH_Travel_StopTween", {Title = "Stop Tween", ButtonTitle = "Stop"})
-Add(TabTravel, "Input", "PH_Travel_JobId", {Title = "Join Job Id", Placeholder = "Job Id"})
-
-TabBoss:AddSection("Summon")
-TabBoss:AddSection("Hunt")
-
-TabEvents:AddSection("Leviathan")
-TabEvents:AddSection("Islands")
-TabEvents:AddSection("Chests")
-
-TabPlayer:AddSection("Team")
-Add(TabPlayer, "Toggle", "PH_Player_Items", {Title = "Show All Account Items", Default = false})
-Add(TabPlayer, "Toggle", "PH_Player_FPS", {Title = "FPS Boost", Default = false})
-Add(TabPlayer, "Toggle", "PH_Player_FixLag", {Title = "Ultra Fix Lag", Default = false})
-Add(TabPlayer, "Button", "PH_Player_Codes", {Title = "Redeem All Codes", ButtonTitle = "Redeem"})
-Add(TabPlayer, "Button", "PH_Player_Info", {Title = "Server Info", ButtonTitle = "Show"})
-
-TabFishing:AddSection("Fishing")
-Add(TabFishing, "Dropdown", "PH_Fish_Rod", {Title = "Rod", Values = {"Default"}, Default = "Default"})
-Add(TabFishing, "Dropdown", "PH_Fish_Bait", {Title = "Bait", Values = {"Default"}, Default = "Default"})
-Add(TabFishing, "Dropdown", "PH_Fish_Spot", {Title = "Spot", Values = {"Default"}, Default = "Default"})
-Add(TabFishing, "Button", "PH_Fish_SaveSpot", {Title = "Save Spot Here", ButtonTitle = "Save"})
-
-TabSettings:AddSection("Config")
-Add(TabSettings, "Button", "PH_Set_Config", {Title = "Config", ButtonTitle = "Save"})
-Add(TabSettings, "Button", "PH_Set_ResetConfig", {Title = "Reset Config", ButtonTitle = "Reset"})
-Add(TabSettings, "Dropdown", "PH_Set_Lang", {Title = "Language", Values = {"English", "Português"}, Default = "English"})
-Add(TabSettings, "Toggle", "PH_Set_ExtraFruit", {Title = "Extra Fruit Damage", Default = false})
-
--- ===== STATUS (primeira aba) =====
-local Status = Window:AddTab({Title = "Status", Icon = "info"})
-
-function Card(title)
-    local box = Status:AddParagraph({Title = title, Content = "Carregando..."})
-    local labels = {}
-    for _, object in ipairs(box:GetDescendants()) do
-        if object:IsA("TextLabel") then table.insert(labels, object) end
-    end
-    local body = labels[2]
-    if body then
-        body.RichText = true
-        body.TextSize = 12
-        body.LineHeight = 1.15
-    end
-    return function(lines)
-        if body then body.Text = table.concat(lines, "\n") end
-    end
-end
-
-Status:AddSection("Ao vivo")
-NowCard = Card("⚡ Agora")
-AccountCard = Card("👤 Sua conta")
-SessionCard = Card("📊 Sessão")
-Status:AddSection("Raid e frutas")
-RaidCard = Card("🌀 Raid")
-InventoryCard = Card("🎒 Inventário de frutas")
-XmasCard = Card("🎄 Natal")
-SessionCardTwo = Card("⏱️ Sessão detalhada")
-FruitsSessionCard = Card("🍎 Frutas guardadas nesta sessão")
-LogCard = Card("📜 Últimas atividades")
-
-function Color(hex, text)
-    return '<font color="#' .. hex .. '"><b>' .. tostring(text) .. "</b></font>"
-end
-
-function Short(number)
-    number = tonumber(number) or 0
-    if number >= 1e9 then return string.format("%.1fB", number / 1e9) end
-    if number >= 1e6 then return string.format("%.1fM", number / 1e6) end
-    if number >= 1e3 then return string.format("%.1fK", number / 1e3) end
-    return tostring(math.floor(number))
-end
-
-function OnOff(value)
-    return value and Color("6EE678", "● ON") or Color("8296AA", "○ OFF")
-end
-
-function TurboText()
-    if not State.Turbo then return Color("8296AA", "desligado") end
-    local now = os.clock()
-    if now < TurboBlocked then
-        return Color("FF8A80", "rollback, volta em " .. math.ceil(TurboBlocked - now) .. "s")
-    end
-    if now - TurboLastFast < 0.1 then
-        return Color("6EE678", string.format("rápido %.1fs/%.1fs", TurboUsed, TurboMax))
-    end
-    if now - TurboLastFast < TurboPause then return Color("FFD36E", "desacelerando") end
-    return Color("6EE678", "pronto")
-end
-
-SessionRaids = 0
-SessionStored = {}
-LastStoredCount = {}
-local wasInRaid = false
-SessionStart = os.time()
-
-function SessionTimeText()
-    local t = os.time() - SessionStart
-    return string.format("%02d:%02d:%02d", t // 3600, t // 60 % 60, t % 60)
-end
-
-function Countdown(untilClock)
-    local left = math.max(0, math.ceil(untilClock - os.clock()))
-    if left == 0 then return Color("6EE678", "agora") end
-    return Color("FFD36E", string.format("%02d:%02d", left // 60, left % 60))
-end
-
-function UpdateStatus()
-    local elapsed = math.floor(os.clock() - StartedAt)
-    local nowRaid = InRaid()
-    if nowRaid and not wasInRaid then SessionRaids += 1 end
-    wasInRaid = nowRaid
-    local humanoid = Humanoid(Character())
-    NowCard({
-        "Tarefa: " .. Color("70E2DA", State.CurrentTask),
-        "Alvo: " .. Color("B1A5FF", State.CurrentTarget),
-        "Turbo: " .. TurboText(),
-        "Último erro: " .. (LastError and Color("FF8A80", (LastError:gsub("[<>&]", " "))) or Color("6EE678", "nenhum")),
-        "Vida: " .. Color("6EE678", humanoid and (math.floor(humanoid.Health) .. "/" .. math.floor(humanoid.MaxHealth)) or "-"),
-        "Tempo ligado: " .. Color("FAFDFF", string.format("%02d:%02d:%02d", elapsed // 3600, elapsed // 60 % 60, elapsed % 60))
-    })
-    AccountCard({
-        "Level: " .. Color("FFD36E", DataValue("Level") or "-") .. "   Raça: " .. Color("B1A5FF", DataValue("Race") or "-"),
-        "Beli: " .. Color("6EE678", "$" .. Short(DataValue("Beli"))) .. "   Fragmentos: " .. Color("D58CFF", "ƒ" .. Short(DataValue("Fragments")))
-    })
-    SessionCard({
-        "NPCs derrotados: " .. Color("70E2DA", State.NPCKillCount)
-            .. "  (" .. Short(State.NPCKillCount * 3600 / math.max(elapsed, 60)) .. "/h)",
-        "Frutas recebidas: " .. Color("FFD36E", State.FruitPickupCount) .. "   Guardadas: " .. Color("6EE678", State.FruitStoredCount),
-        "Katakuri " .. OnOff(State.Katakuri) .. "   Raid " .. OnOff(State.AutoRaidFull) .. "   Fast " .. OnOff(State.FastAttack)
-    })
-    local _, island = RaidIslandPosition()
-    RaidCard({
-        "Compra do chip: " .. Color("FFD36E", tostring(State.RaidChipStatus or "-")),
-        "Chip escolhido: " .. Color("70E2DA", State.SelectedChip),
-        "Microchip: " .. (HasItem("Special Microchip") and Color("6EE678", "na mochila") or Color("FF8A80", "não tem")),
-        "Situação: " .. (InRaid() and Color("6EE678", "em raid, ilha " .. tostring(island or "?")) or Color("8296AA", "fora da raid")),
-        "Desarmazenar: " .. Color("FFD36E", State.AutoUnstore and UnstoreStatus or "Desligado")
-    })
-    local stored, cap, ready, backpack = RefreshFruitEvents()
-    local lines, types, total = {}, 0, 0
-    for name, quantity in pairs(stored) do
-        types += 1
-        total += quantity
-        local color = (cap > 0 and quantity >= cap) and "FF8A80" or "6EE678"
-        table.insert(lines, "• " .. name .. "  " .. Color(color, quantity .. "/" .. cap)
-            .. "  " .. Color("FFD36E", FruitPrices[name] and ("$" .. Short(FruitPrices[name])) or "?"))
-    end
-    table.sort(lines)
-    table.insert(lines, 1, "Tipos: " .. Color("70E2DA", types) .. "   Total: " .. Color("70E2DA", total) .. "   Limite: " .. Color("FFD36E", cap))
-    for name, quantity in pairs(backpack) do
-        table.insert(lines, "🎒 " .. name .. " x" .. quantity)
-    end
-    if not ready then table.insert(lines, "Inventário ainda carregando...") end
-    InventoryCard(lines)
-    XmasCard({
-        "Caixas quebradas: " .. Color("70E2DA", CandyBroken) .. "   Roletas: " .. Color("FFD36E", XmasRolls),
-        "Caixa atual: " .. Color("B1A5FF", State.CurrentTarget or "-"),
-        "Papai Noel: " .. Color("6EE678", SantaStatus) .. "   Último: " .. Color("8296AA", SantaLog),
-        "Tree Elf: " .. Color("6EE678", ElfStatus) .. "   Último: " .. Color("8296AA", ElfLog),
-        "Roleta: " .. Color("70E2DA", tostring(State.RandomFruitStatus or "-")),
-        "Chaminé: " .. Color("70E2DA", ChimneyStatus) .. "   Eventos: " .. Color("8296AA", XmasLog[1] or "nenhum"),
-        "Presente 1h: " .. Color("70E2DA", GiftStatus or "Desligado") .. "   Ação: " .. Color("FFD36E", State.GiftAction or "Storage")
-    })
-    local giftLeft = math.max(0, GiftCooldown - os.clock())
-    local candy = ItemCount("Candy") or 0
-    local sessionLines = {}
-    for name, count in pairs(SessionStored) do
-        table.insert(sessionLines, "• " .. name .. " x" .. count)
-    end
-    table.sort(sessionLines)
-    if #sessionLines == 0 then table.insert(sessionLines, "Nenhuma fruta guardada nesta sessão") end
-    SessionCardTwo({
-        "Início: " .. Color("70E2DA", os.date("%H:%M:%S", SessionStart)) .. "   Tempo: " .. Color("FAFDFF", SessionTimeText()),
-        "Próximo presente: " .. (giftLeft > 0 and Countdown(GiftCooldown) or Color("6EE678", "pronto")),
-        "Doces (Candy): " .. Color("FFD36E", candy),
-        "Próxima roleta: " .. Countdown(math.max(ZiolesNext or 0, XmasNext or 0)),
-        "Raids feitas nesta sessão: " .. Color("70E2DA", SessionRaids),
-    })
-    FruitsSessionCard(sessionLines)
-    LogCard(#State.FruitLog > 0 and State.FruitLog or {"Nenhuma atividade ainda."})
-end
-
-task.spawn(function()
-    while Running do
-        pcall(UpdateStatus)
-        task.wait(1)
-    end
-end)
-
--- ===== KATAKURI =====
-local Katakuri = TabFarm
-Katakuri:AddSection(Sea == 3 and "Katakuri / Dough King" or "Armas")
-WeaponOptions = GetTools()
-if #WeaponOptions == 0 then WeaponOptions = {"No tools found"} end
-Katakuri:AddDropdown("SelectWeapon", {
-    Title = "Select Weapon", Values = WeaponOptions, Default = WeaponOptions[1],
-    Callback = function(v) State.ManualWeapon = v end
-})
-
-function Toggle(tab, name, title, key)
-    tab:AddToggle(name, {
-        Title = title, Default = false,
-        Callback = function(v) State[key] = v end
-    })
-end
-
-Toggle(Katakuri, "AutoWeapon", "Auto Weapon", "AutoWeapon")
-Toggle(Katakuri, "AutoQuestCake", "Auto Quest", "AutoQuest")
-Toggle(Katakuri, "AutoKatakuri", "Auto Farm Katakuri", "Katakuri")
-Toggle(Katakuri, "AutoSpawnCakePrince", "Auto Open Katakuri", "AutoSpawnCake")
-Toggle(Katakuri, "AutoKillCakePrince", "Auto Kill Katakuri", "AutoKillCake")
-Toggle(Katakuri, "AutoDoughKingFarm", "Auto Dough King", "DoughFarm")
-Toggle(Katakuri, "AutoKillDoughKing", "Auto Kill Dough King", "AutoKillDough")
-
--- ===== FRUTAS E RAID =====
-local Fruits = TabFarm
-Fruits:AddSection("Fruit Automation")
-Toggle(Fruits, "AutoRandomFruits", "Auto Random Fruits", "AutoRandomFruit")
-StoreFilters = {["Todas"] = 1, ["Incomum+"] = 2, ["Raro+"] = 3, ["Lendário+"] = 4, ["Só Mítico"] = 5}
-Fruits:AddDropdown("StoreFilter", {
-    Title = "Filtro do Storage",
-    Values = {"Todas", "Incomum+", "Raro+", "Lendário+", "Só Mítico"},
-    Default = "Todas",
-    Callback = function(v) StoreMin = StoreFilters[v] or 1 end
-})
-Toggle(Fruits, "AutoStorageFruits", "Auto Storage Fruits", "AutoStore")
-Toggle(Fruits, "AutoBringFruits", "Auto Bring Fruits", "BringFruit")
-Toggle(Fruits, "AutoTweenFruits", "Auto Tween Fruits", "TweenFruit")
-Toggle(Fruits, "AutoPirateRaid", "Auto Pirate Raid", "AutoPirateRaid")
-Toggle(Fruits, "FruitsESP", "Fruits ESP", "FruitESP")
-
-if Sea >= 2 then
-    Fruits:AddDivider()
-    Fruits:AddSection("Raids")
-end
-Fruits:AddDropdown("SelectChip", {
-    Title = "Select Chip",
-    Values = {"Flame","Ice","Quake","Light","Dark","Spider","Magma","Buddha","Sand","Phoenix","Dough"},
-    Default = "Flame",
-    Callback = function(v) State.SelectedChip = v end
-})
-Fruits:AddButton("BuySelectedChip", {
-    Title = "Buy Selected Chip", ButtonTitle = "Buy",
-    Callback = function()
-        ChipBlocked = 0
-        if BuyRaidChip() then
-            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Microchip na mochila")
-        else
-            SnowLib:NotifySuccess("Raid", State.RaidChipStatus or "Não foi possível comprar")
-        end
-    end
-})
-Toggle(Fruits, "AutoBuySelectedChip", "Auto Buy Selected Chip", "AutoBuyChip")
-Toggle(Fruits, "AutoRaidFull", "Auto Raid", "AutoRaidFull")
-Toggle(Fruits, "RaidAura45", "Kill Aura 4-5 Island", "RaidAura")
-
-Fruits:AddDivider()
-Fruits:AddSection("Desarmazenar")
-UnstoreFilters = {["Até 100K"] = 100000, ["Até 500K"] = 500000, ["Até 1M"] = 1000000,
-    ["Até 2.5M"] = 2500000, ["Qualquer preço"] = math.huge}
-Fruits:AddDropdown("UnstorePrice", {
-    Title = "Filtro do Unstorage",
-    Values = {"Até 100K", "Até 500K", "Até 1M", "Até 2.5M", "Qualquer preço"},
-    Default = "Até 1M",
-    Callback = function(v) UnstoreMaxPrice = UnstoreFilters[v] or 1000000 end
-})
-Fruits:AddToggle("AutoUnstorageFruits", {
-    Title = "Auto Unstorage Fruits", Default = false,
-    Callback = function(v)
-        State.AutoUnstore = v
-        if not v then table.clear(Unstored) end
-    end
-})
-Toggle(Fruits, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover")
-
--- ===== XMAS =====
-State.AutoSanta = false
-LastSanta = 0
-SantaLog = "Desligado"
-local XMas = Window:AddTab({Title = "XMas", Icon = "gift"})
-XMas:AddSection("Natal")
-Toggle(XMas, "AutoSantaRestock", "Auto Restock Papai Noel", "AutoSantaRestock")
-Toggle(XMas, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf")
-Toggle(XMas, "AutoSleigh", "Auto Trenó", "AutoSleigh")
-Toggle(XMas, "AutoChimney", "Auto Chaminé", "AutoChimney")
-Toggle(XMas, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress")
-Toggle(XMas, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate")
-Toggle(XMas, "AutoCandy", "Auto Farm Candy", "AutoCandy")
-XMas:AddDivider()
-XMas:AddSection("Presentes de 1 hora")
-Toggle(XMas, "AutoCollect1hGift", "Auto Collect 1h Gift", "AutoCollect1hGift")
-Toggle(XMas, "AutoBringGift", "Auto Bring Gift", "AutoBringGift")
-XMas:AddDropdown("SelectGiftAction", {
-    Title = "Select Gift Action",
-    Values = {"Storage", "Open"},
-    Default = "Storage",
-    Callback = function(v) State.GiftAction = v end
-})
-Toggle(XMas, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction")
-XMas:AddDivider()
-Toggle(XMas, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll")
-local Configs = TabSettings
-Configs:AddSection("Combat")
-Toggle(Configs, "FastAttack", "Fast Attack", "FastAttack")
-Toggle(Configs, "BringNPC", "Bring NPC", "BringNPC")
-Configs:AddDivider()
-Configs:AddSection("Movement")
-Toggle(Configs, "Turbo", "Turbo", "Turbo")
-Configs:AddSlider("FlightSpeed", {
-    Title = "Flight Speed", Min = 50, Max = 300, Default = 300, Rounding = 0,
-    Callback = function(v) FlightSpeed = v end
-})
-Configs:AddSlider("FarmAttackHeight", {
-    Title = "Farm Height", Min = 5, Max = 40, Default = 20, Rounding = 0,
-    Callback = function(v) State.AttackDistance = v end
-})
-Configs:AddSlider("ActionDelay", {
-    Title = "Action Delay", Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
-    Callback = function(v) State.ActionDelay = v end
-})
-if Sea >= 2 then
-    Configs:AddDivider()
-    Configs:AddSection("Race")
-end
-Toggle(Configs, "AutoV3", "Auto V3", "AutoV3")
-Toggle(Configs, "AutoV4", "Auto V4", "AutoV4")
-Configs:AddDivider()
-Configs:AddSection("Hub Controls")
-Configs:AddButton("StopAll", {
-    Title = "Stop All Automation", ButtonTitle = "Stop",
-    Callback = function()
-        for key, value in pairs(State) do
-            if value == true and key ~= "FruitSnapshotReady" then State[key] = false end
-        end
-        table.clear(Unstored)
-        StopFlight()
-        for name, option in pairs(Toggles) do
-            option:Set(false)
-            Saved[name] = false
-        end
-        Persist()
-        SnowLib:NotifySuccess("Desgraca Hub", "Todas as automações foram desligadas.")
-    end
-})
-Configs:AddButton("UnloadHub", {
-    Title = "Unload Hub", ButtonTitle = "Unload",
-    Callback = function() Shutdown() end
-})
-
-local BringNPCOriginals = {}
-local function RestoreBroughtNPCs()
-    for npc, saved in pairs(BringNPCOriginals) do
-        local humanoid = npc:FindFirstChildOfClass("Humanoid")
-        if humanoid then
-            humanoid.WalkSpeed = saved.WalkSpeed
-            humanoid.JumpPower = saved.JumpPower
-        end
-        BringNPCOriginals[npc] = nil
-    end
-end
-
-task.spawn(function()
-    while Running do
-        task.wait()
-        local root = Root()
-        if not State.BringNPC or not Farming() or not root then
-            if next(BringNPCOriginals) then RestoreBroughtNPCs() end
-        else
-            pcall(function()
-                local enemies = Workspace:FindFirstChild("Enemies")
-                if not enemies then return end
-                if type(sethiddenproperty) == "function" then
-                    pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
-                end
-                local below = root.Position - Vector3.new(0, State.AttackDistance, 0)
-                for _, npc in ipairs(enemies:GetChildren()) do
-                    local humanoid = npc:FindFirstChildOfClass("Humanoid")
-                    local npcRoot = npc:FindFirstChild("HumanoidRootPart")
-                    local isTarget = npc.Name == AnchorName or Priority == 4
-                    if humanoid and npcRoot and humanoid.Health > 0 and isTarget
-                        and (npcRoot.Position - root.Position).Magnitude <= 375 then
-                        if not BringNPCOriginals[npc] then
-                            BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
-                        end
-                        humanoid.WalkSpeed = 0
-                        humanoid.JumpPower = 0
-                        npcRoot.CanCollide = false
-                        npcRoot.CFrame = CFrame.new(below)
-                        npcRoot.AssemblyLinearVelocity = Vector3.zero
-                    end
-                end
-            end)
-        end
-    end
-end)
-
--- ===== NATAL: trenó e chaminé (formatos capturados com Cobalt) =====
-LastChimney = 0
-ChimneyRoomId = 294   -- sala capturada; troque se a sala mudar
-ChimneyHouseId = 1298 -- casa capturada
-
-function ServerNow()
-    return workspace:GetServerTimeNow()
-end
-
--- Viagem completa do trenó: Call, Bergs, Pickup, Depart, Landing, Done
-function SleighRide()
-    local r = Remotes:FindFirstChild("ChristmasSleigh")
-    if not r then return end
-    r:FireServer("Call")
-    task.wait(3)
-    r:FireServer("Bergs",
-        CFrame.new(2124.032470703125, 18.007211685180664, -6925.806640625, 0.92019671201705933, 0, -0.39145636558532715, -0, 1.0000001192092896, -0, 0.39145636558532715, 0, 0.92019671201705933),
-        CFrame.new(2096.7119140625, 18.457210540771484, -6951.5556640625, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
-        Vector3.new(15.520000457763672, 60, 169.55999755859375))
-    task.wait(2)
-    r:FireServer("Pickup",
-        CFrame.new(2124.032470703125, 21.892856597900391, -6925.806640625, 0.071317106485366821, -4.157110655711449e-09, -0.99745368957519531, 1.5326395708115115e-09, 1, -4.0581404903150542e-09, 0.99745368957519531, -1.2393222004192239e-09, 0.071317106485366821),
-        CFrame.new(2129.121337890625, 18.457210540771484, -6937.76904296875, -0.39144569635391235, 0, -0.92020130157470703, 0, 1.0000001192092896, 0, 0.92020118236541748, 0, -0.39144575595855713),
-        ServerNow())
-    task.wait(2)
-    r:FireServer("Depart")
-    task.wait(8)
-    r:FireServer("Landing",
-        CFrame.new(-1097.0006103515625, 16.120002746582031, -14446, 0.99922573566436768, -0.014074774459004402, 0.036741383373737335, 0.014392057433724403, 0.99986141920089722, -0.0083853807300329208, -0.036618262529373169, 0.0089076720178127289, 0.99928969144821167),
-        ServerNow())
-    task.wait(2)
-    r:FireServer("Done")
-end
-
--- Chaminé: protocolo real do cliente (ChristmasLocal):
---   1) FireServer("ChimneyJump", mouth, tempo)  -> pula na boca da chaminé
---   2) FireServer("ChimneyClimb", tempo)         -> sobe
---   3) Servidor manda "RoomHouse" (casa) e "RoomScene" "Ring" (sala)
---      e o cliente responde com "RoomHouse" (casa, true) e "RoomRing" (sala)
-ChimneyEvt = nil
--- Só considera uma chaminé se você estiver encostado nela (até 25 studs)
-CHIMNEY_RANGE = 25
-ChimneyBusy = false
-ChimneyBusySince = 0
-ChimneyStatus = "Aguardando"
-
--- Chaminé aberta mais perto, em qualquer lugar (para voar até ela)
-function ChimneyNearestOpen()
-    local root = Root()
-    if not root then return nil end
-    local best, bestDistance = nil, math.huge
-    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
-        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
-            local distance = (mouth.Position - root.Position).Magnitude
-            if distance < bestDistance then best, bestDistance = mouth, distance end
-        end
-    end
-    return best, bestDistance
-end
-
-function ChimneyMouth()
-    local root = Root()
-    if not root then return nil end
-    local best, bestDistance = nil, CHIMNEY_RANGE
-    for _, mouth in ipairs(CollectionService:GetTagged("ChristmasChimneyMouth")) do
-        if mouth:IsA("BasePart") and mouth:IsDescendantOf(Workspace) and mouth:GetAttribute("Open") == true then
-            local distance = (mouth.Position - root.Position).Magnitude
-            if distance < bestDistance then best, bestDistance = mouth, distance end
-        end
-    end
-    return best
-end
-
-function ChimneyJumpNow()
-    if not ChimneyEvt then ChimneyStatus = "Remote ChristmasEvent não achado"; return false end
-    local mouth = ChimneyMouth()
-    if not mouth then ChimneyStatus = "Chegue perto de uma chaminé aberta"; return false end
-    ChimneyBusy = true
-    ChimneyStatus = "Pulando"
-    ChimneyBusySince = os.clock()
-    ChimneyStatus = "Pulando"
-    ChimneyEvt:FireServer("ChimneyJump", mouth, ServerNow())
-    task.wait(0.3)
-    ChimneyEvt:FireServer("ChimneyClimb", ServerNow())
-    return true
-end
-
-function ChimneyListen(cmd, a, b, c, d)
-    ChimneyBusySince = os.clock()
-    if cmd == "ChimneyCancel" or (cmd == "RoomScene" and a == "End") then
-        ChimneyBusy = false
-        ChimneyStatus = "Terminou"
-    end
-    if not State.AutoChimney then return end
-    if cmd == "RoomHouse" and typeof(c) == "number" then
-        -- o servidor pediu a casa: responde com o ID dela
-        task.wait(0.5)
-        ChimneyEvt:FireServer("RoomHouse", c, true)
-        XmasLogAdd("Chaminé: casa " .. tostring(c))
-    elseif cmd == "RoomScene" and a == "Ring" then
-        -- o servidor pediu a sala: responde com o primeiro número que recebeu
-        local id = typeof(b) == "number" and b or (typeof(c) == "number" and c) or (typeof(d) == "number" and d) or ChimneyRoomId
-        task.wait(1)
-        ChimneyEvt:FireServer("RoomRing", id)
-        XmasLogAdd("Chaminé: sala " .. tostring(id))
-    end
-end
-
--- Voa até a chaminé aberta mais perto e pula sem esperar cooldown
-function ChimneyTrip()
-    if ChimneyBusy then return end
-    local mouth, distance = ChimneyNearestOpen()
-    if not mouth then
-        ChimneyStatus = "Nenhuma chaminé aberta"
-        return
-    end
-    if distance > 12 then
-        ChimneyStatus = "Voando até a chaminé"
-        MoveTo(mouth.Position + Vector3.new(0, 3, 0))
-        return
-    end
-    if ChimneyJumpNow() then XmasLogAdd("Chaminé: pulou") end
-end
-
-task.spawn(function()
-    while Running do
-        task.wait(0.3)
-        if State.AutoChimneyOld and not ChimneyBusy then
-            pcall(ChimneyTrip)
-        end
-    end
-end)
-
-task.spawn(function()
-    ChimneyEvt = Remotes:WaitForChild("ChristmasEvent", 30)
-    if ChimneyEvt then
-        Connections.Chimney = ChimneyEvt.OnClientEvent:Connect(ChimneyListen)
-    end
-end)
-
--- ===== AUTO CHAMINÉ (lógica portada do Chimney Farm que funciona) =====
-do
-    local CF = game:GetService("CollectionService")
-    local RS2 = game:GetService("RunService")
-    local UIS = game:GetService("UserInputService")
-    -- Auto Chimney fica restrito às entregas. Restock e Stockings têm automações próprias no hub.
-    local CHIM = { AttackDelay = 0.12, WeaponCategory = "Melee",
-        AutoRestockSanta = false, AutoFarmStockings = false }
-    local visitedChimneys = {}
-    local talkedRingKeys = {}
-    local usedRoomPrompts = {}
-    local currentRoom, roomEnteredAt = nil, 0
-    local exitStartedRoom = nil
-    local SANTA_FALLBACK_POS = Vector3.new(-1042, 22.3, -14511)
-    local CANDY_CANE_POS = Vector3.new(-1070, 97, -14570)
-
-    local function parts()
-        local char = Player.Character
-        if not char then return nil end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hrp or not hum or hum.Health <= 0 then return nil end
-        return char, hrp, hum
-    end
-
-    local function release()
-        StopFlight()
-    end
-
-    -- Usa o motor GLOBAL de voo do hub (300 studs/s + noclip), sem criar um voo paralelo.
-    local function tweenTo(target, keepGoing)
-        local _, hrp, hum = parts()
-        if not hrp then return false end
-        if keepGoing and not keepGoing() then return false end
-        if not MoveTo(target.Position) then return false end
-        if keepGoing and not keepGoing() then return false end
-        local currentRoot = Root()
-        if currentRoot and hum and hum.Health > 0 then
-            currentRoot.CFrame = CFrame.new(currentRoot.Position) * target.Rotation
-        end
-        return true
-    end
-
-    local function prompt(p)
-        if not p or not p.Parent or not p.Enabled then return end
-        if fireproximityprompt and pcall(fireproximityprompt, p) then return end
-        pcall(function()
-            p:InputHoldBegin()
-            task.wait((p.HoldDuration or 0) + 0.05)
-            p:InputHoldEnd()
-        end)
-    end
-
-    local function dialogue()
-        local gui = Player:FindFirstChild("PlayerGui")
-        local dg = gui and gui:FindFirstChild("DialogueGui")
-        if not dg or not dg.Enabled then return false end
-        local win = dg:FindFirstChild("DialogueWindow")
-        if not win or not win.Visible then return false end
-        local list = win:FindFirstChild("OptionsList")
-        local scroller = list and list:FindFirstChild("Scroller")
-        local opt = scroller and scroller:FindFirstChild("Option1")
-        local btn = opt and opt:FindFirstChild("Button")
-        local target = (btn and btn:IsA("TextButton") and btn.Visible) and btn or win
-        if firesignal then
-            pcall(function() firesignal(target.MouseButton1Click) end)
-            pcall(function() firesignal(target.Activated) end)
-        end
-        task.wait(0.25)
-        return true
-    end
-
-    local function equipMelee()
-        local char, _, hum = parts()
-        if not char then return nil end
-        for _, t in ipairs(char:GetChildren()) do
-            if t:IsA("Tool") and (t.ToolTip == "Melee" or t.ToolTip == "Sword") then return t end
-        end
-        local tool = ToolByTip("Melee") or ToolByTip("Sword")
-        if tool then hum:EquipTool(tool); task.wait(0.1) end
-        return tool
-    end
-
-    local function attack(part, model)
-        local _, _, hum = parts()
-        if hum then hum.PlatformStand = false end
-        local tool = equipMelee()
-        local net = ReplicatedStorage:FindFirstChild("Modules") and ReplicatedStorage.Modules:FindFirstChild("Net")
-        local regA = net and net:FindFirstChild("RE/RegisterAttack")
-        local regH = net and net:FindFirstChild("RE/RegisterHit")
-        if regA and regH then
-            pcall(function()
-                regA:FireServer(0)
-                regH:FireServer(part, model and {{model, part}} or {})
-            end)
-        end
-        -- Combate do Chimney não deve simular mouse/toque nem ativar clique na tela.
-    end
-
-    local function inRoom(hrp)
-        local map = Workspace:FindFirstChild("Map")
-        local rooms = map and map:FindFirstChild("ChristmasChimneyRooms")
-        if not rooms then return nil end
-        for _, room in ipairs(rooms:GetChildren()) do
-            local a = room:FindFirstChild("GiftAnchor") or room:FindFirstChild("ExitZone")
-            if a and a:IsA("BasePart") and (a.Position - hrp.Position).Magnitude <= 250 then return room end
-        end
-        return nil
-    end
-
-    local function nearestOpenChimney(origin)
-        local now = os.clock()
-        local candidates, all = {}, {}
-        for _, m in ipairs(CF:GetTagged("ChristmasChimneyMouth")) do
-            if m:IsA("BasePart") and m:IsDescendantOf(Workspace) and m:GetAttribute("Open") == true then
-                table.insert(all, m)
-                if (visitedChimneys[m] or 0) <= now then table.insert(candidates, m) end
-            end
-        end
-        -- Não reutiliza chaminés já tentadas/concluídas. O cache só é limpo após Restock.
-        local best, bd = nil, math.huge
-        for _, m in ipairs(candidates) do
-            local d = (m.Position - origin).Magnitude
-            if d < bd then best, bd = m, d end
-        end
-        return best
-    end
-
-    local function snowGlobe(char, hrp, hum, room)
-        local globe = room:FindFirstChild("SnowGlobe")
-        local seat = room:FindFirstChild("CannonSeat")
-        if not globe or not seat or not seat:IsA("BasePart") then return false end
-        local bubble = globe:FindFirstChild("Bubble")
-        local glass = bubble and bubble:FindFirstChild("SnowGlobeGlass")
-        local active = glass and glass:FindFirstChildWhichIsA("BasePart", true)
-        if not active or active.Transparency >= 1 then return false end
-        if not hum.Sit then
-            tweenTo(CFrame.new(seat.Position + Vector3.new(0, 2.5, 0)), function()
-                return not hum.Sit and (char:GetAttribute("DisableMovement") or 0) == 0
-            end)
-            release(hrp, hum)
-            task.wait(0.4)
-        end
-        if hum.Sit then
-            -- Não injeta cliques na tela para ativar o SnowGlobe.
-            task.wait(0.45)
-        end
-        return true
-    end
-
-    local function insideRoom(char, hrp, hum, room)
-        if currentRoom ~= room then
-            currentRoom = room
-            roomEnteredAt = os.clock()
-            State.CurrentTask = "XMas: processando sala"
-            State.CurrentTarget = tostring(room:GetAttribute("House") or room.Name)
-            ChimneyStatus = "Dentro da sala"
-        end
-        if exitStartedRoom == room then
-            task.wait(0.2)
-            return true
-        end
-        if dialogue() then return true end
-        if (char:GetAttribute("DisableMovement") or 0) > 0 then
-            release(hrp, hum)
-            task.wait(0.25)
-            return true
-        end
-        local anchor = room:FindFirstChild("GiftAnchor")
-        local gp = anchor and anchor:FindFirstChild("GiveGift")
-        if gp and gp:IsA("ProximityPrompt") and gp.Enabled then
-            tweenTo(anchor.CFrame * CFrame.new(0, 2, 3), function() return gp.Parent ~= nil and gp.Enabled end)
-            release(hrp, hum)
-            prompt(gp)
-            task.wait(0.35)
-            return true
-        end
-        local rings = Workspace:FindFirstChild("ChristmasTalkRings")
-        local ring = rings and (rings:FindFirstChild("TalkHint", true) or rings:FindFirstChildWhichIsA("BasePart", true))
-        if ring and (ring.Position - hrp.Position).Magnitude <= 200 then
-            local p = ring.Position
-            local key = string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z)
-            if not talkedRingKeys[key] then
-                tweenTo(CFrame.new(p + Vector3.new(0, 1, 0)))
-                release(hrp, hum)
-                task.wait(0.15)
-                task.wait(0.4)
-                for _ = 1, 10 do if not dialogue() then break end end
-                talkedRingKeys[key] = true
-                return true
-            end
-        end
-        if room:GetAttribute("House") == "SnowGlobe" and snowGlobe(char, hrp, hum, room) then return true end
-        local now = os.clock()
-        for _, d in ipairs(room:GetDescendants()) do
-            if d:IsA("ProximityPrompt") and d.Enabled and d ~= gp then
-                local exp = usedRoomPrompts[d]
-                local pp = d.Parent
-                if (not exp or now >= exp) and pp and pp:IsA("BasePart") and (pp.Position - hrp.Position).Magnitude <= 180 then
-                    usedRoomPrompts[d] = now + 2.5
-                    tweenTo(pp.CFrame * CFrame.new(0, 2, 3), function() return d.Parent ~= nil and d.Enabled end)
-                    release(hrp, hum)
-                    prompt(d)
-                    task.wait(0.35)
-                    return true
-                end
-            end
-        end
-        local enemies = Workspace:FindFirstChild("Enemies")
-        if enemies then
-            for _, en in ipairs(enemies:GetChildren()) do
-                local er = en:FindFirstChild("HumanoidRootPart")
-                local eh = en:FindFirstChildOfClass("Humanoid")
-                if er and eh and eh.Health > 0 and (er.Position - hrp.Position).Magnitude <= 180 then
-                    local t = er.CFrame * CFrame.new(0, 8, 0)
-                    if (hrp.Position - t.Position).Magnitude > 10 then
-                        tweenTo(t, function() return en.Parent ~= nil and eh.Health > 0 end)
-                    else
-                        hrp.CFrame = CFrame.lookAt(hrp.Position, er.Position)
-                        attack(er, en)
-                    end
-                    return true
-                end
-            end
-        end
-        -- A saída pode permanecer ativa por alguns segundos. Inicia o trajeto uma vez.
-        if Workspace:FindFirstChild("ChimneyPointer") and exitStartedRoom ~= room then
-            exitStartedRoom = room
-            local ez = room:FindFirstChild("ExitZone") or room:FindFirstChild("ExitAnchor")
-            if ez and ez:IsA("BasePart") then
-                State.CurrentTask = "XMas: saindo da chaminé"
-                State.CurrentTarget = "Exit"
-                ChimneyStatus = "Saindo da sala"
-                tweenTo(ez.CFrame * CFrame.new(0, 2, 0))
-                release(hrp, hum)
-            end
-        end
-        release(hrp, hum)
-        task.wait(0.25)
-        return true
-    end
-
-    local function nearestGiftMob(origin)
-        local best, bd = nil, math.huge
-        for _, mob in ipairs(CF:GetTagged("ChristmasGiftMob")) do
-            local h = mob:IsA("Model") and mob:FindFirstChildOfClass("Humanoid")
-            local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
-            if h and h.Health > 0 and r then
-                local d = (r.Position - origin).Magnitude
-                if d < bd then best, bd = mob, d end
-            end
-        end
-        return best
-    end
-
-    local function nearestGiftBox(origin)
-        local folder = Workspace:FindFirstChild("ChristmasGiftBoxes")
-        if not folder then return nil end
-        local best, bd = nil, math.huge
-        for _, box in ipairs(folder:GetChildren()) do
-            if box:IsA("Model") and box:GetAttribute("GiftBoxState") ~= "Broken" then
-                local p = GiftPart(box)
-                if p then
-                    local d = (p.Position - origin).Magnitude
-                    if d < bd then best, bd = box, d end
-                end
-            end
-        end
-        return best
-    end
-
-    local function farmStockings(hrp)
-        local mob = nearestGiftMob(hrp.Position)
-        if mob then
-            State.CurrentTask = "XMas: farmando Christmas Gift Mob"
-            State.CurrentTarget = mob.Name
-            local r = mob:FindFirstChild("HumanoidRootPart") or mob.PrimaryPart
-            local h = mob:FindFirstChildOfClass("Humanoid")
-            while Running and State.AutoChimney and mob.Parent and h and h.Health > 0 and r do
-                local t = r.CFrame * CFrame.new(0, 10, 0)
-                if (hrp.Position - t.Position).Magnitude > 10 then
-                    tweenTo(t, function() return mob.Parent ~= nil and h.Health > 0 end)
-                else
-                    hrp.CFrame = CFrame.lookAt(hrp.Position, r.Position)
-                    attack(r, mob)
-                end
-                task.wait(CHIM.AttackDelay)
-            end
-            return true
-        end
-        local box = nearestGiftBox(hrp.Position)
-        if box then
-            State.CurrentTask = "XMas: farmando presentes para Stockings"
-            State.CurrentTarget = box.Name
-            local p = GiftPart(box)
-            while Running and State.AutoChimney and box.Parent and box:GetAttribute("GiftBoxState") ~= "Broken" do
-                local stand = p.Position + Vector3.new(0, 2, 4)
-                if (hrp.Position - stand).Magnitude > 10 then
-                    tweenTo(CFrame.lookAt(stand, p.Position), function()
-                        return box.Parent ~= nil and box:GetAttribute("GiftBoxState") ~= "Broken"
-                    end)
-                else
-                    hrp.CFrame = CFrame.lookAt(hrp.Position, p.Position)
-                    attack(p, box)
-                end
-                task.wait(CHIM.AttackDelay)
-                if nearestGiftMob(hrp.Position) then break end
-            end
-            return true
-        end
-        return false
-    end
-
-    local function restock(hrp, hum, santaRemote)
-        local npcs = Workspace:FindFirstChild("NPCs")
-        local santa = npcs and npcs:FindFirstChild("Santa Claus")
-        local pos = santa and santa:GetPivot().Position or SANTA_FALLBACK_POS
-        State.CurrentTask = "XMas: indo ao Papai Noel"
-        State.CurrentTarget = "Santa Claus"
-        ChimneyStatus = "Restock no Papai Noel"
-        tweenTo(CFrame.new(pos + Vector3.new(0, 2, 5)))
-        release(hrp, hum)
-        local ok, res = pcall(function() return santaRemote:InvokeServer("Restock") end)
-        if ok and res == "Restocked" then table.clear(visitedChimneys) end
-        XmasLogAdd("Papai Noel: restock " .. (ok and tostring(res) or "erro"))
-        task.wait(0.4)
-        return true
-    end
-
-    local function delivery(char, hrp, hum)
-        local room = inRoom(hrp)
-        if room then return insideRoom(char, hrp, hum, room) end
-        if exitStartedRoom then
-            exitStartedRoom = nil
-            ChimneyStatus = "Saída concluída"
-        end
-        table.clear(talkedRingKeys)
-        table.clear(usedRoomPrompts)
-        currentRoom, roomEnteredAt = nil, 0
-        local santaRemote = Remotes:FindFirstChild("ChristmasSanta")
-        if not santaRemote then return false end
-        if os.clock() - LastSantaCheck >= 3 then
-            LastSantaCheck = os.clock()
-            local ok, result = pcall(function() return santaRemote:InvokeServer("Status") end)
-            SantaCache = ok and type(result) == "table" and result or nil
-        end
-        local status = SantaCache
-        if not status then return false end
-        ChimneyStatus = "Entregas: " .. tostring(status.Left or 0)
-        if (status.Left or 0) == 0 then
-            State.CurrentTask = "XMas: sem entregas"
-            -- Não mistura tarefas: Auto Chimney não farma caixas/meias nem faz restock automático.
-            return false
-        end
-        if status.Round and (status.Left or 0) > 0 then
-            State.CurrentTask = "XMas: procurando chaminé"
-            State.CurrentTarget = "Candy Cane Island"
-            local mouth = nearestOpenChimney(hrp.Position)
-            if not mouth and (hrp.Position - CANDY_CANE_POS).Magnitude > 600 then
-                ChimneyStatus = "Indo até as chaminés"
-                tweenTo(CFrame.new(CANDY_CANE_POS), function() return nearestOpenChimney(hrp.Position) == nil end)
-                mouth = nearestOpenChimney(hrp.Position)
-            end
-            if mouth then
-                visitedChimneys[mouth] = os.clock() + 45
-                State.CurrentTask = "XMas: indo até a chaminé"
-                State.CurrentTarget = mouth.Name
-                ChimneyStatus = "Indo até a chaminé"
-                tweenTo(mouth.CFrame * CFrame.new(0, 6, 4), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
-                if not Running or not State.AutoChimney then return false end
-                tweenTo(mouth.CFrame * CFrame.new(0, 4, 0), function() return mouth.Parent ~= nil and mouth:GetAttribute("Open") == true end)
-                if not Running or not State.AutoChimney then return false end
-                release(hrp, hum)
-                hrp.CFrame = mouth.CFrame * CFrame.new(0, 1.5, 0)
-                ChimneyStatus = "Entrando na chaminé"
-                for _ = 1, 25 do
-                    if not Running or not State.AutoChimney then break end
-                    if inRoom(hrp) or (char:GetAttribute("DisableMovement") or 0) > 0 then break end
-                    task.wait(0.1)
-                end
-                return true
-            end
-        end
-        return false
-    end
-
-    local ChimneyRest = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("ChristmasEvent")
-    if ChimneyRest then
-        Connections.ChimneyRest = ChimneyRest.OnClientEvent:Connect(function(cmd, arg1)
-            if cmd == "ChimneyRest" and typeof(arg1) == "Instance" then
-                visitedChimneys[arg1] = os.clock() + 600
-            end
-        end)
-    end
-
-    ChimneyInside = function()
-        local _, hrp = parts()
-        return hrp ~= nil and inRoom(hrp) ~= nil
-    end
-
-    ChimneyStep = function()
-        local char, hrp, hum = parts()
-        if not char then return false end
-        local ok, result = pcall(delivery, char, hrp, hum)
-        if not ok then
-            ChimneyStatus = "Erro: " .. tostring(result):sub(1, 60)
-            return false
-        end
-        return result
-    end
-end
-
--- ===== EVENTO DE NATAL: automações (remotes do scan) =====
--- RemoteFunction (InvokeServer): ChristmasSanta (Status, Restock), ChristmasTreeElf (Status, Summon)
--- RemoteEvent (FireServer): ChristmasSleigh, ChristmasKrampusExpress, ChristmasKrampusGate
-State.AutoSantaRestock = false
-State.AutoTreeElf = false
-State.AutoSleigh = false
-State.AutoKrampusExpress = false
-State.AutoKrampusGate = false
-LastRestock, LastElf, LastSleigh, LastExpress, LastGate = 0, 0, 0, 0, 0
-SantaStatus, ElfStatus, SantaLog, ElfLog = "-", "-", "-", "-"
-XmasLog = {}
-
-function XmasInvoke(remoteName, command)
-    local remote = Remotes:FindFirstChild(remoteName)
-    if not remote or not remote:IsA("RemoteFunction") then return false, "sem remote" end
-    local ok, result = pcall(function() return remote:InvokeServer(command) end)
-    return ok, ok and tostring(result) or "erro"
-end
-
-function XmasFire(remoteName, command, ...)
-    local remote = Remotes:FindFirstChild(remoteName)
-    if not remote or not remote:IsA("RemoteEvent") then return false end
-    return (pcall(function(...) remote:FireServer(command, ...) end, ...))
-end
-
-function XmasLogAdd(text)
-    table.insert(XmasLog, 1, os.date("%H:%M:%S") .. " " .. text)
-    while #XmasLog > 6 do table.remove(XmasLog) end
-    table.insert(State.FruitLog, 1, "🎄 " .. text)
-end
-
-task.spawn(function()
-    while Running do
-        task.wait(30)
-        local ok, result = XmasInvoke("ChristmasSanta", "Status")
-        if ok then SantaStatus = result end
-        ok, result = XmasInvoke("ChristmasTreeElf", "Status")
-        if ok then ElfStatus = result end
-    end
-end)
-
-task.spawn(function()
-    while Running do
-        task.wait(2)
-        local now = os.clock()
-        if State.AutoSantaRestock and now - LastRestock >= 60 then
-            LastRestock = now
-            local _, result = XmasInvoke("ChristmasSanta", "Restock")
-            SantaLog = result
-            XmasLogAdd("Papai Noel Restock: " .. result)
-        end
-        if State.AutoTreeElf and now - LastElf >= 60 then
-            LastElf = now
-            local _, result = XmasInvoke("ChristmasTreeElf", "Summon")
-            ElfLog = result
-            XmasLogAdd("Tree Elf Summon: " .. result)
-        end
-        if State.AutoSleigh and now - LastSleigh >= 120 then
-            LastSleigh = now
-            task.spawn(SleighRide)
-            XmasLogAdd("Trenó: viagem iniciada")
-        end
-        if State.AutoKrampusExpress and now - LastExpress >= 120 then
-            LastExpress = now
-            XmasFire("ChristmasKrampusExpress", "Begin")
-            XmasLogAdd("Krampus Express: Begin")
-        end
-        if State.AutoKrampusGate and now - LastGate >= 60 then
-            LastGate = now
-            XmasFire("ChristmasKrampusGate", "Enter")
-            XmasLogAdd("Krampus Gate: Enter")
-        end
-    end
-end)
-
-
--- ===== PRESENTE GRATUITO DE 1 HORA =====
--- Usa o contador da CandyCane, o trenó ChristmasSleigh e o StoreHolidayGift.
-local GiftCallAt = 0
-local GiftStoreAt = 0
-local GiftActionAt = 0
-local GiftCenterPosition = nil
-GiftStatus = "Desligado"
-local GiftPromptBusy = false
-
-local function GiftCountdownLabel()
-    local map = Workspace:FindFirstChild("Map")
-    local candy = map and map:FindFirstChild("CandyCane")
-    local model = candy and candy:FindFirstChild("Model")
-    local countdown = model and model:FindFirstChild("Countdown")
-    if not countdown then return nil end
-    for _, obj in ipairs(countdown:GetDescendants()) do
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
-            return obj
-        end
-    end
-    return nil
-end
-
-local function GiftCountdownSeconds()
-    local now = workspace:GetServerTimeNow()
-    local dropped = workspace:GetAttribute("ChristmasPresentsDropped")
-    if type(dropped) == "number" and now - dropped >= 0 and now - dropped < 90 then return 0 end
-    local at = workspace:GetAttribute("ChristmasPresentsAt")
-    if type(at) ~= "number" or at - now < -90 then return nil end
-    return math.max(0, math.floor(at - now))
-end
-
-local function GiftCenter()
-    local map = Workspace:FindFirstChild("Map")
-    local candy = map and map:FindFirstChild("CandyCane")
-    local center = candy and candy:FindFirstChild("CenterFloor", true)
-    local target = center and center:FindFirstChild("christmasrework1_Cylinder", true)
-    if target and target:IsA("BasePart") then return target end
-    for _, obj in ipairs(candy and candy:GetDescendants() or {}) do
-        if obj.Name == "christmasrework1_Cylinder" and obj:IsA("BasePart") then return obj end
-    end
-    return nil
-end
-
-local function GiftCallSleigh()
-    if os.clock() - GiftCallAt < 30 then return false end
-    local remote = Remotes:FindFirstChild("ChristmasSleigh")
-    if not remote or not remote:IsA("RemoteEvent") then
-        GiftStatus = "ChristmasSleigh não encontrado"
-        return false
-    end
-    GiftCallAt = os.clock()
-    local ok = pcall(function() remote:FireServer("Call") end)
-    return ok
-end
-
-local function GiftCenterPos()
-    local fixed = SeaPoints[Sea] and SeaPoints[Sea].giftCenter
-    if fixed then return fixed + Vector3.new(0, 5, 0) end
-    local target = GiftCenter()
-    return target and (target.Position + Vector3.new(0, 5, 0)) or nil
-end
-
-local function GiftMoveToCenter()
-    local center = GiftCenterPos()
-    if not center then
-        GiftStatus = "Esperando ilha de Natal"
-        local started = os.clock()
-        while Running and State.AutoCollect1hGift and os.clock() - started < 30 and not center do
-            task.wait(0.4)
-            center = GiftCenterPos()
-        end
-    end
-    if not center then return false end
-    GiftCenterPosition = center
-    local root = Root()
-    if not root then return false end
-    if (root.Position - GiftCenterPosition).Magnitude > 250 then
-        GiftStatus = "Chamando trenó para ilha de Natal"
-        GiftCallSleigh()
-        local started = os.clock()
-        repeat
-            task.wait(0.25)
-            root = Root()
-            GiftCenterPosition = GiftCenterPos() or GiftCenterPosition
-        until not Running or not State.AutoCollect1hGift or not root
-            or (root.Position - GiftCenterPosition).Magnitude <= 250
-            or os.clock() - started >= 12
-    end
-    root = Root()
-    if root and (root.Position - GiftCenterPosition).Magnitude > 12 then
-        GiftStatus = "Voando até o centro de Natal"
-        return MoveTo(GiftCenterPosition)
-    end
-    return true
-end
-
-local function CacheHolidayPresent(obj)
-    if not obj or obj.Name ~= "Present" then return end
-    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
-    local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
-    if prompt and prompt.Enabled and part then GiftPresentCache = obj end
-end
-
-Connections.GiftPresentAdded = Workspace.DescendantAdded:Connect(function(obj)
-    local current = obj
-    while current and current ~= Workspace do
-        if current.Name == "Present" then
-            CacheHolidayPresent(current)
-            break
-        end
-        current = current.Parent
-    end
-end)
-
-local function FindHolidayPresent()
-    if not GiftPresentScanned then
-        GiftPresentScanned = true
-        local map = Workspace:FindFirstChild("Map")
-        local candy = map and map:FindFirstChild("CandyCane")
-        if candy then
-            for _, obj in ipairs(candy:GetDescendants()) do
-                if obj.Name == "Present" then
-                    CacheHolidayPresent(obj)
-                    if GiftPresentCache then break end
-                end
-            end
-        end
-    end
-
-    local cached = GiftPresentCache
-    if cached and cached.Parent then
-        local prompt = cached:FindFirstChildWhichIsA("ProximityPrompt", true)
-        local part = cached:IsA("BasePart") and cached or cached:FindFirstChildWhichIsA("BasePart", true)
-        if prompt and prompt.Enabled and part then return cached, part, prompt end
-    end
-    GiftPresentCache = nil
-    GiftPresentScanned = false
-    return nil
-end
-
-local function GiftPrompt(prompt)
-    if not prompt or not prompt.Parent or not prompt.Enabled then return false end
-    if fireproximityprompt then
-        local ok = pcall(fireproximityprompt, prompt)
-        if ok then return true end
-    end
-    return pcall(function()
-        prompt:InputHoldBegin()
-        task.wait((prompt.HoldDuration or 0) + 0.1)
-        prompt:InputHoldEnd()
-    end)
-end
-
-local function FindHolidayGiftTool()
-    local backpack = Player:FindFirstChildOfClass("Backpack")
-    for _, container in ipairs({Character(), backpack}) do
-        if container then
-            for _, tool in ipairs(container:GetChildren()) do
-                if tool:IsA("Tool") and (tool.Name == "Gift" or string.find(string.lower(tool.Name), "holiday gift", 1, true)) then
-                    return tool
-                end
-            end
-        end
-    end
-    return nil
-end
-
-local function ProcessHolidayGift()
-    if not State.AutoGiftAction then return end
-    if os.clock() - GiftActionAt < 2 then return end
-    local tool = FindHolidayGiftTool()
-    if not tool then return end
-    GiftActionAt = os.clock()
-    local humanoid = Humanoid(Character())
-    if humanoid and tool.Parent ~= Character() then
-        pcall(function() humanoid:EquipTool(tool) end)
-        task.wait(0.25)
-    end
-    if State.GiftAction == "Storage" then
-        if os.clock() - GiftStoreAt < 3 then return end
-        GiftStoreAt = os.clock()
-        local comm = Remotes:FindFirstChild("CommF_")
-        if comm and comm:IsA("RemoteFunction") then
-            GiftStatus = "Guardando presente"
-            local ok, result = pcall(function() return comm:InvokeServer("StoreHolidayGift") end)
-            GiftStatus = ok and ("Presente guardado: " .. tostring(result)) or "Falha ao guardar presente"
-        end
-    elseif State.GiftAction == "Open" then
-        GiftStatus = "Presente equipado; abertura manual para evitar ativação automática."
-    end
-end
-
-local GiftToolCache = {}
-local GiftBringBusy = false
-
-local function IsHolidayGiftTool(obj)
-    return obj and obj:IsA("Tool")
-        and (obj.Name == "Gift" or string.find(string.lower(obj.Name), "holiday gift", 1, true) ~= nil)
-end
-
-local function TrackGiftTool(obj)
-    if IsHolidayGiftTool(obj) then GiftToolCache[obj] = true end
-end
-
-local function UntrackGiftTool(obj)
-    GiftToolCache[obj] = nil
-end
-
-for _, obj in ipairs(Workspace:GetChildren()) do TrackGiftTool(obj) end
-Connections.GiftToolAdded = Workspace.ChildAdded:Connect(TrackGiftTool)
-Connections.GiftToolRemoved = Workspace.ChildRemoved:Connect(UntrackGiftTool)
-
-local function BringHolidayGifts()
-    if not State.AutoBringGift or GiftBringBusy then return end
-    GiftBringBusy = true
-    local ok, err = pcall(function()
-        local root = Root()
-        if not root then return end
-
-        for tool in pairs(GiftToolCache) do
-            if not tool.Parent or not IsHolidayGiftTool(tool) then
-                GiftToolCache[tool] = nil
-            else
-                local handle = tool:FindFirstChild("Handle")
-                if handle and handle:IsA("BasePart") then
-                    handle.CFrame = root.CFrame
-                    if typeof(firetouchinterest) == "function" then
-                        firetouchinterest(root, handle, 0)
-                        firetouchinterest(root, handle, 1)
-                    end
-                    break
-                end
-            end
-        end
-    end)
-    GiftBringBusy = false
-    if not ok then GiftStatus = "Erro ao trazer presente: " .. tostring(err):sub(1, 60) end
-end
-
-GiftPrompts = {}
-
-function TrackPrompt(object)
-    if not object:IsA("ProximityPrompt") then return end
-    local text = string.lower(object.ObjectText .. " " .. (object.Parent and object.Parent.Name or ""))
-    if text:find("present") then GiftPrompts[object] = true end
-end
-
-Connections.GiftPrompts = Workspace.DescendantAdded:Connect(TrackPrompt)
-
-function NearestGiftPrompt()
-    local root = Root()
-    local best, bestPosition, bestDistance = nil, nil, math.huge
-    for prompt in pairs(GiftPrompts) do
-        local parent = prompt.Parent
-        if not prompt:IsDescendantOf(Workspace) then
-            GiftPrompts[prompt] = nil
-        elseif root and prompt.Enabled and parent then
-            local position = parent:IsA("Attachment") and parent.WorldPosition
-                or parent:IsA("BasePart") and parent.Position
-                or parent:IsA("Model") and parent:GetPivot().Position
-            local distance = position and (position - root.Position).Magnitude
-            if distance and distance < 600 and distance < bestDistance then
-                best, bestPosition, bestDistance = prompt, position, distance
-            end
-        end
-    end
-    return best, bestPosition
-end
-
-local function RunHolidayGift()
-    if GiftBusy then return end
-    GiftBusy = true
-    task.spawn(function()
-        local ok, err = pcall(function()
-            GiftStatus = "Preparando coleta"
-            if InRaid() then
-                local _, island = RaidIslandPosition()
-                if island and island < 4 then
-                    GiftStatus = "Pausando Raid para coletar presente"
-                    GiftRaidReset = true
-                    local hum = Humanoid(Character())
-                    if hum then hum.Health = 0 end
-                    repeat task.wait(0.25) until not Running or not State.AutoCollect1hGift or not InRaid()
-                elseif island and island >= 4 then
-                    GiftStatus = "Terminando Raid na ilha " .. tostring(island)
-                    repeat task.wait(0.5) until not Running or not State.AutoCollect1hGift or not InRaid()
-                end
-            end
-            if not Running or not State.AutoCollect1hGift then return end
-            GiftStatus = "Indo para o centro de Natal"
-            GiftMoveToCenter()
-            for _, object in ipairs(Workspace:GetDescendants()) do TrackPrompt(object) end
-            local started = os.clock()
-            local lastSeen = os.clock()
-            local collected = 0
-            while Running and State.AutoCollect1hGift and os.clock() - started < 200 do
-                local countdown = GiftCountdownSeconds()
-                local prompt, position = NearestGiftPrompt()
-                if prompt then
-                    lastSeen = os.clock()
-                    GiftStatus = "Abrindo presente " .. (collected + 1)
-                    if MoveTo(position + Vector3.new(0, 3, 0)) then
-                        GiftPrompt(prompt)
-                        task.wait(prompt.HoldDuration + 0.4)
-                        if not prompt.Parent or not prompt.Enabled then collected += 1 end
-                        ProcessHolidayGift()
-                    end
-                elseif countdown and countdown > 0 and countdown <= 90 then
-                    lastSeen = os.clock()
-                    GiftStatus = "Esperando na praça: " .. countdown .. "s"
-                    local center = GiftCenter()
-                    if center then MoveTo(center.Position + Vector3.new(0, 5, 0)) end
-                elseif os.clock() - lastSeen > 45 then
-                    break
-                end
-                task.wait(0.2)
-            end
-            GiftStatus = "Presentes pegos: " .. collected
-            StopFlight()
-            ProcessHolidayGift()
-                    end)
-        if not ok then GiftStatus = "Erro: " .. tostring(err):sub(1, 90) end
-        GiftCooldown = os.clock() + 100
-        GiftBusy = false
-        GiftPriorityActive = false
-        GiftRaidReset = false
-    end)
-end
-
-task.spawn(function()
-    while Running do
-        task.wait(0.25)
-        if State.AutoCollect1hGift then
-            local seconds = GiftCountdownSeconds()
-            local present = FindHolidayPresent()
-            local due = (seconds ~= nil and seconds <= 60 and os.clock() >= GiftCooldown) or present ~= nil or GiftBusy
-            GiftPriorityActive = due
-            if due and InRaid() then
-                local _, island = RaidIslandPosition()
-                if island and island < 4 and not GiftRaidReset then
-                    GiftRaidReset = true
-                    GiftStatus = "Resetando para priorizar o presente"
-                    local hum = Humanoid(Character())
-                    if hum then hum.Health = 0 end
-                end
-            elseif due and not GiftBusy then
-                RunHolidayGift()
-            end
-        else
-            GiftPriorityActive = false
-            GiftRaidReset = false
-        end
-        if State.AutoBringGift then pcall(BringHolidayGifts) end
-        if State.AutoGiftAction then pcall(ProcessHolidayGift) end
-    end
-end)
-
--- Compras, gacha, sobras e spawn
 task.spawn(function()
     while Running and task.wait(State.ActionDelay or 0.35) do
         pcall(function()
@@ -3379,6 +3507,5 @@ end)
 for _, apply in ipairs(Restore) do
     task.spawn(apply)
 end
-
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
