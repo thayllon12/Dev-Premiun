@@ -2146,32 +2146,141 @@ local QuestEntrances = {
 }
 
 local QuestStartCooldown = 0
-local QuestAbandonCooldown = 0
+local QuestStartConfirmUntil = 0
 local QuestSessionKey = nil
-local QuestUnknownCleared = false
+local GuideModuleForQuest = nil
 
--- true = missão ativa; false = janela fechada; nil = HUD ainda não carregou.
-local function QuestIsVisible()
+-- Lê os dados internos da missão quando o módulo do jogo os disponibiliza.
+local function GetGuideQuestTargets()
+    if not GuideModuleForQuest then
+        local moduleScript = ReplicatedStorage:FindFirstChild("GuideModule")
+        if moduleScript and moduleScript:IsA("ModuleScript") then
+            local ok, result = pcall(require, moduleScript)
+            if ok and type(result) == "table" then
+                GuideModuleForQuest = result
+            end
+        end
+    end
+
+    local targets = {}
+    local data = GuideModuleForQuest and GuideModuleForQuest.Data
+    local questData = data and data.QuestData
+    if type(questData) ~= "table" then return targets end
+
+    if type(questData.Name) == "string" and questData.Name ~= "" then
+        table.insert(targets, questData.Name)
+    end
+
+    local tasks = questData.Task
+    if type(tasks) == "table" then
+        for key, value in pairs(tasks) do
+            if type(key) == "string" and key ~= "" then
+                table.insert(targets, key)
+            end
+            if type(value) == "string" and value ~= "" then
+                table.insert(targets, value)
+            elseif type(value) == "table" then
+                for _, field in ipairs({"Name", "Target", "MobName", "Enemy"}) do
+                    local name = value[field]
+                    if type(name) == "string" and name ~= "" then
+                        table.insert(targets, name)
+                    end
+                end
+            end
+        end
+    end
+
+    return targets
+end
+
+-- Estrutura confirmada em scripts públicos: PlayerGui.Main.Quest.
+-- Algumas versões usam Container.QuestTitle.Title; outras expõem Quest.Title.
+local function ReadQuestGui()
     local playerGui = Player:FindFirstChild("PlayerGui")
-    if not playerGui then return nil end
+    local main = playerGui and (playerGui:FindFirstChild("Main")
+        or playerGui:FindFirstChild("Main (minimal)"))
+    local quest = main and main:FindFirstChild("Quest")
 
-    local hudRoot = playerGui:FindFirstChild("HUDRoot")
-    local root = hudRoot and hudRoot:FindFirstChild("Root")
-    local hud = root and root:FindFirstChild("HUD")
-    local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
-    local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
+    if not quest or not quest:IsA("GuiObject") then
+        return nil, nil
+    end
 
-    if not questWindow or not questWindow:IsA("GuiObject") then return nil end
-    return questWindow.Visible == true
+    if not quest.Visible then
+        return false, nil
+    end
+
+    local container = quest:FindFirstChild("Container")
+    local questTitle = container and container:FindFirstChild("QuestTitle")
+    local title = questTitle and questTitle:FindFirstChild("Title")
+    title = title or quest:FindFirstChild("Title")
+
+    if not title and quest then
+        for _, object in ipairs(quest:GetDescendants()) do
+            if object.Name == "Title" and (object:IsA("TextLabel") or object:IsA("TextButton")) then
+                title = object
+                break
+            end
+        end
+    end
+
+    local text = title and title:IsA("TextLabel") and title.Text or ""
+    if title and title:IsA("TextButton") then text = title.Text end
+    text = tostring(text or "")
+    if text == "" then
+        return true, nil
+    end
+
+    local target = text:match("[Dd]efeat%s+[%d,]+%s+(.+)%s*%(")
+        or text:match("[Dd]efeat%s+(.+)%s*%(")
+    if target then
+        target = target:gsub("%s+$", ""):gsub("^%s+", "")
+    end
+
+    return true, target or text
+end
+
+local function NormalizeQuestTarget(value)
+    if type(value) ~= "string" then return "" end
+    return value:lower():gsub("[%p%c]", ""):gsub("%s+", "")
+end
+
+local function QuestTargetMatches(expected, candidates)
+    local wanted = NormalizeQuestTarget(expected)
+    if wanted == "" then return false end
+
+    for _, candidate in ipairs(candidates) do
+        local found = NormalizeQuestTarget(candidate)
+        if found ~= "" and (found == wanted
+            or found:find(wanted, 1, true)
+            or wanted:find(found, 1, true)) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Retorna true/false quando há um sinal confiável; nil quando a UI não existe.
+-- Se Main.Quest existe e está fechado, isso prevalece sobre dados internos antigos.
+local function GetActiveQuestInfo()
+    local guiActive, guiTarget = ReadQuestGui()
+    if guiActive == false then
+        return false, {}
+    end
+
+    local candidates = GetGuideQuestTargets()
+    if guiTarget and guiTarget ~= "" then
+        table.insert(candidates, guiTarget)
+    end
+
+    if guiActive == true or #candidates > 0 then
+        return true, candidates
+    end
+
+    return nil, candidates
 end
 
 function LevelFarmStep()
-    local questActive = QuestIsVisible()
-    if questActive == nil then
-        State.CurrentTask = "Aguardando HUD da quest carregar..."
-        return
-    end
-
     local level = tonumber(DataValue("Level")) or 1
     local q = LevelCheckQuest(level)
     if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
@@ -2185,28 +2294,46 @@ function LevelFarmStep()
     local desiredKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
     State.CurrentTarget = q.NameMon
 
-    if questActive then
-        if QuestSessionKey == desiredKey then
-            State.CurrentTask = "Farmando " .. q.NameMon
-            local mob = FindMob({q.NameMon})
-            if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
-            return
-        end
+    local questActive, questTargets = GetActiveQuestInfo()
+    local targetMatches = QuestTargetMatches(q.NameMon, questTargets)
 
-        -- Sem ler título/idioma da UI, uma quest já ativa ao iniciar o script
-        -- é desconhecida. Limpa uma única vez e pega a missão correta do nível.
-        if (QuestSessionKey ~= nil or not QuestUnknownCleared)
-            and os.clock() >= QuestAbandonCooldown then
-            State.CurrentTask = "Corrigindo missão ativa..."
-            Invoke("AbandonQuest")
-            QuestSessionKey = nil
-            QuestUnknownCleared = true
-            QuestAbandonCooldown = os.clock() + 1.5
-            QuestStartCooldown = os.clock() + 1.5
-        else
-            State.CurrentTask = "Aguardando a missão anterior ser encerrada..."
-        end
+    if questActive == true and targetMatches then
+        QuestSessionKey = desiredKey
+        QuestStartConfirmUntil = 0
+        State.CurrentTask = "Farmando " .. q.NameMon
+        local mob = FindMob({q.NameMon})
+        if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
         return
+    end
+
+    -- Se o jogo ainda não disponibilizou a GUI, usamos a confirmação do
+    -- StartQuest feito por este script; não existe espera infinita pelo HUD.
+    if questActive == nil and QuestSessionKey == desiredKey then
+        State.CurrentTask = "Farmando " .. q.NameMon
+        local mob = FindMob({q.NameMon})
+        if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
+        return
+    end
+
+    -- Depois de iniciar, damos uma janela curta para a interface atualizar.
+    if questActive == false and QuestSessionKey == desiredKey
+        and os.clock() < QuestStartConfirmUntil then
+        State.CurrentTask = "Confirmando missão: " .. q.NameMon
+        return
+    end
+
+    if questActive == true and QuestSessionKey == desiredKey
+        and os.clock() < QuestStartConfirmUntil then
+        State.CurrentTask = "Confirmando missão: " .. q.NameMon
+        local mob = FindMob({q.NameMon})
+        if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
+        return
+    end
+
+    if questActive == true and not targetMatches then
+        State.CurrentTask = "Missão diferente detectada; trocando para " .. q.NameMon
+    else
+        State.CurrentTask = "Indo pegar missão: " .. q.NameMon
     end
 
     local entrance = QuestEntrances[q.NameQuest]
@@ -2224,14 +2351,24 @@ function LevelFarmStep()
     end
 
     if os.clock() < QuestStartCooldown then
-        State.CurrentTask = "Aguardando a confirmação da quest..."
+        State.CurrentTask = "Iniciando missão: " .. q.NameMon
         return
     end
 
-    State.CurrentTask = "Pegando quest: " .. q.NameQuest
-    Invoke("StartQuest", q.NameQuest, q.LevelQuest)
-    QuestSessionKey = desiredKey
-    QuestStartCooldown = os.clock() + 5
+    -- StartQuest substitui a missão anterior no sistema do jogo.
+    -- Assim não precisamos depender de AbandonQuest nem esperar o HUD aparecer.
+    local ok, result = Invoke("StartQuest", q.NameQuest, q.LevelQuest)
+    if ok and result ~= false then
+        QuestSessionKey = desiredKey
+        QuestStartConfirmUntil = os.clock() + 4
+        QuestStartCooldown = os.clock() + 2
+        State.CurrentTask = "Missão iniciada: " .. q.NameMon
+    else
+        QuestSessionKey = nil
+        QuestStartConfirmUntil = 0
+        QuestStartCooldown = os.clock() + 2
+        State.CurrentTask = "Falha ao iniciar missão: " .. tostring(result):sub(1, 55)
+    end
 end
 
 -- ===== CHIMNEY (lógica de entregas) =====
