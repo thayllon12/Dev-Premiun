@@ -20,7 +20,7 @@ local Window = SnowLib:CreateWindow({
 
 local State = {
     Katakuri = false, Raid = false, AttackDistance = 20, BringNPC = false,
-    FastAttack = false, AutoPirateRaid = false, AutoQuest = false,
+    FastAttack = false, WindyAttack = false, AutoPirateRaid = false, AutoQuest = false,
     AutoSpawnCake = false, AutoKillCake = false, DoughFarm = false,
     AutoKillDough = false, AutoWeapon = false, ManualWeapon = "",
     AutoRandomFruit = false, AutoStore = false, BringFruit = false,
@@ -403,6 +403,125 @@ local function HitNearby()
     registerHit:FireServer(primaryPart, bladeHits)
 end
 
+-- ===== WINDY ATTACK (adapted from the supplied Windy Hub combat module) =====
+local WindyAttackCombo = 0
+local WindyAttackLast = 0
+local WindyAttackInterval = 0.1
+local WindyCombatUtil = nil
+local WindyGlobalModule = nil
+local WindyRegisterAttack = nil
+local WindyRegisterHit = nil
+
+local function InitWindyAttack()
+    local modules = ReplicatedStorage:FindFirstChild("Modules")
+    local net = modules and modules:FindFirstChild("Net")
+    if net then
+        WindyRegisterAttack = WindyRegisterAttack or net:FindFirstChild("RE/RegisterAttack")
+        WindyRegisterHit = WindyRegisterHit or net:FindFirstChild("RE/RegisterHit")
+    end
+
+    local combatModule = modules and modules:FindFirstChild("CombatUtil")
+    if not WindyCombatUtil and combatModule and combatModule:IsA("ModuleScript") then
+        local ok, result = pcall(require, combatModule)
+        if ok and type(result) == "table" then WindyCombatUtil = result end
+    end
+
+    local globalModule = ReplicatedStorage:FindFirstChild("Global")
+    if not WindyGlobalModule and globalModule and globalModule:IsA("ModuleScript") then
+        local ok, result = pcall(require, globalModule)
+        if ok and type(result) == "table" then WindyGlobalModule = result end
+    end
+end
+
+local function GetWindyAnimationDelay(tool, humanoid)
+    local delay = 0.5
+    if not WindyCombatUtil then return delay end
+
+    pcall(function()
+        local weaponName = WindyCombatUtil:GetWeaponName(tool)
+        local weaponData = WindyCombatUtil:GetWeaponData(weaponName)
+        local basic = weaponData and weaponData.Moveset and weaponData.Moveset.Basic
+        if type(basic) ~= "table" or #basic == 0 then return end
+
+        WindyAttackCombo = (WindyAttackCombo % math.clamp(#basic, 1, 3)) + 1
+        local cache = WindyCombatUtil:GetMovesetAnimCache(humanoid) or {}
+        local pureName = WindyCombatUtil:GetPureWeaponName(weaponName)
+        local animation = cache[pureName .. "-basic" .. tostring(WindyAttackCombo)]
+        if animation and animation.Length > 0 then
+            local speed = animation:GetAttribute("SpeedMult") or 1
+            if type(speed) ~= "number" or speed <= 0 then speed = 1 end
+            delay = animation.Length / speed
+        end
+    end)
+
+    return math.clamp(delay, 0.05, 1.5)
+end
+
+local function HitNearbyWindy()
+    InitWindyAttack()
+
+    local character = Character()
+    local humanoid = Humanoid(character)
+    local root = Root()
+    local tool = character and character:FindFirstChildOfClass("Tool")
+    if not root or not humanoid or humanoid.Health <= 0 or not tool then return end
+
+    local weaponType = tool:GetAttribute("WeaponType") or tool.ToolTip
+    if weaponType ~= "Melee" and weaponType ~= "Sword" then
+        -- Frutas mantêm o fluxo próprio de M1 já existente no hub.
+        if weaponType == "Blox Fruit" then
+            local fruitTool = FindFruitForFastAttack()
+            if fruitTool then pcall(HitNearbyFruit, fruitTool) end
+        end
+        return
+    end
+
+    if not WindyRegisterAttack or not WindyRegisterHit then return end
+    local now = os.clock()
+    if now - WindyAttackLast < WindyAttackInterval then return end
+
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return end
+
+    local candidates = {}
+    for _, model in ipairs(enemies:GetChildren()) do
+        local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso")
+            or model:FindFirstChild("Torso")
+        if part and Alive(model) then
+            local distance = (part.Position - root.Position).Magnitude
+            if distance <= 60 then
+                table.insert(candidates, {Model = model, Part = part, Distance = distance})
+            end
+        end
+    end
+    table.sort(candidates, function(a, b) return a.Distance < b.Distance end)
+    while #candidates > 4 do table.remove(candidates) end
+    if #candidates == 0 then return end
+
+    local hits = {}
+    for i = 2, #candidates do
+        table.insert(hits, {candidates[i].Model, candidates[i].Part})
+    end
+
+    local attackDelay = GetWindyAnimationDelay(tool, humanoid)
+    WindyRegisterAttack:FireServer(attackDelay, WindyAttackCombo)
+    local primaryPart = candidates[1].Part
+
+    local sent = false
+    if WindyGlobalModule and type(WindyGlobalModule.SendHitsToServer) == "function" then
+        sent = pcall(WindyGlobalModule.SendHitsToServer, primaryPart, hits)
+    end
+    if not sent then
+        local sender = GetHitSender()
+        if sender then sent = pcall(sender, primaryPart, hits) end
+    end
+    if not sent then
+        pcall(WindyRegisterHit.FireServer, WindyRegisterHit, primaryPart, hits)
+    end
+
+    WindyAttackLast = now
+end
+
 local function FindFruitForFastAttack()
     local character = Character()
     local backpack = Player:FindFirstChildOfClass("Backpack")
@@ -461,13 +580,13 @@ end
 task.spawn(function()
     while Running do
         task.wait(0.1)
-        if State.FastAttack then
+        if State.WindyAttack then
+            pcall(HitNearbyWindy)
+        elseif State.FastAttack then
             local character = Character()
             local equipped = character and character:FindFirstChildOfClass("Tool")
             local fruitTool = FindFruitForFastAttack()
-            if fruitTool then
-                pcall(HitNearbyFruit, fruitTool)
-            end
+            if fruitTool then pcall(HitNearbyFruit, fruitTool) end
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
                 pcall(HitNearby)
             end
@@ -2024,9 +2143,11 @@ local QuestEntrances = {
 }
 
 local QuestStartCooldown = 0
+local QuestAbandonCooldown = 0
+local QuestSessionKey = nil
+local QuestUnknownCleared = false
 
--- true = missão ativa; false = janela existe e está fechada;
--- nil = interface ainda não carregou, então não iniciar/abandonar nada.
+-- true = missão ativa; false = janela fechada; nil = HUD ainda não carregou.
 local function QuestIsVisible()
     local playerGui = Player:FindFirstChild("PlayerGui")
     if not playerGui then return nil end
@@ -2037,10 +2158,7 @@ local function QuestIsVisible()
     local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
     local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
 
-    if not questWindow or not questWindow:IsA("GuiObject") then
-        return nil
-    end
-
+    if not questWindow or not questWindow:IsA("GuiObject") then return nil end
     return questWindow.Visible == true
 end
 
@@ -2061,16 +2179,29 @@ function LevelFarmStep()
     local root = Root()
     if not root then return end
 
+    local desiredKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
     State.CurrentTarget = q.NameMon
 
-    -- Com QuestWindow aberta, nunca abandona nem inicia outra missão.
     if questActive then
-        State.CurrentTask = "Farmando " .. q.NameMon
-        local mob = FindMob({q.NameMon})
-        if mob then
-            Attack(mob)
+        if QuestSessionKey == desiredKey then
+            State.CurrentTask = "Farmando " .. q.NameMon
+            local mob = FindMob({q.NameMon})
+            if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
+            return
+        end
+
+        -- Sem ler título/idioma da UI, uma quest já ativa ao iniciar o script
+        -- é desconhecida. Limpa uma única vez e pega a missão correta do nível.
+        if (QuestSessionKey ~= nil or not QuestUnknownCleared)
+            and os.clock() >= QuestAbandonCooldown then
+            State.CurrentTask = "Corrigindo missão ativa..."
+            Invoke("AbandonQuest")
+            QuestSessionKey = nil
+            QuestUnknownCleared = true
+            QuestAbandonCooldown = os.clock() + 1.5
+            QuestStartCooldown = os.clock() + 1.5
         else
-            MoveTo(q.CFrameMon.Position)
+            State.CurrentTask = "Aguardando a missão anterior ser encerrada..."
         end
         return
     end
@@ -2096,6 +2227,7 @@ function LevelFarmStep()
 
     State.CurrentTask = "Pegando quest: " .. q.NameQuest
     Invoke("StartQuest", q.NameQuest, q.LevelQuest)
+    QuestSessionKey = desiredKey
     QuestStartCooldown = os.clock() + 5
 end
 
@@ -3220,6 +3352,7 @@ Real(TabEvents, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction", "gift")
 -- ===== SETTINGS =====
 TabSettings:AddSection("Combat")
 Real(TabSettings, "FastAttack", "Fast Attack", "FastAttack", "sword")
+Real(TabSettings, "WindyAttack", "Windy Attack", "WindyAttack", "zap")
 Real(TabSettings, "BringNPC", "Bring NPC", "BringNPC", "user")
 
 TabSettings:AddSection("Movement")
@@ -3405,20 +3538,27 @@ end
 
 -- ===== BRING NPC =====
 local BringNPCOriginals = {}
+local BringNPCPositions = {}
+
 local function RestoreBroughtNPCs()
     for npc, saved in pairs(BringNPCOriginals) do
         local humanoid = npc:FindFirstChildOfClass("Humanoid")
+        local npcRoot = npc:FindFirstChild("HumanoidRootPart")
         if humanoid then
             humanoid.WalkSpeed = saved.WalkSpeed
             humanoid.JumpPower = saved.JumpPower
         end
+        if npcRoot and saved.CanCollide ~= nil then
+            npcRoot.CanCollide = saved.CanCollide
+        end
         BringNPCOriginals[npc] = nil
+        BringNPCPositions[npc] = nil
     end
 end
 
 task.spawn(function()
     while Running do
-        task.wait()
+        task.wait(0.05)
         local root = Root()
         if not State.BringNPC or not Farming() or not root then
             if next(BringNPCOriginals) then RestoreBroughtNPCs() end
@@ -3429,7 +3569,7 @@ task.spawn(function()
                 if type(sethiddenproperty) == "function" then
                     pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
                 end
-                local below = root.Position - Vector3.new(0, State.AttackDistance, 0)
+
                 for _, npc in ipairs(enemies:GetChildren()) do
                     local humanoid = npc:FindFirstChildOfClass("Humanoid")
                     local npcRoot = npc:FindFirstChild("HumanoidRootPart")
@@ -3437,13 +3577,23 @@ task.spawn(function()
                     if humanoid and npcRoot and humanoid.Health > 0 and isTarget
                         and (npcRoot.Position - root.Position).Magnitude <= 375 then
                         if not BringNPCOriginals[npc] then
-                            BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
+                            BringNPCOriginals[npc] = {
+                                WalkSpeed = humanoid.WalkSpeed,
+                                JumpPower = humanoid.JumpPower,
+                                CanCollide = npcRoot.CanCollide
+                            }
+                            -- Snapshot único: o destino não acompanha o jogador depois.
+                            BringNPCPositions[npc] = Anchor or npcRoot.Position
                         end
-                        humanoid.WalkSpeed = 0
-                        humanoid.JumpPower = 0
-                        npcRoot.CanCollide = false
-                        npcRoot.CFrame = CFrame.new(below)
-                        npcRoot.AssemblyLinearVelocity = Vector3.zero
+
+                        local holdPosition = BringNPCPositions[npc]
+                        if holdPosition then
+                            humanoid.WalkSpeed = 0
+                            humanoid.JumpPower = 0
+                            npcRoot.CanCollide = false
+                            npcRoot.CFrame = CFrame.new(holdPosition)
+                            npcRoot.AssemblyLinearVelocity = Vector3.zero
+                        end
                     end
                 end
             end)
