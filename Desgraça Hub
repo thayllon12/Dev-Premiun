@@ -2024,29 +2024,47 @@ local QuestEntrances = {
 }
 
 local QuestStartCooldown = 0
-local QuestAbandonCooldown = 0
 
+-- true = missão ativa; false = janela existe e está fechada;
+-- nil = interface ainda não carregou, então não iniciar/abandonar nada.
 local function QuestIsVisible()
     local playerGui = Player:FindFirstChild("PlayerGui")
-    local hudRoot = playerGui and playerGui:FindFirstChild("HUDRoot")
+    if not playerGui then return nil end
+
+    local hudRoot = playerGui:FindFirstChild("HUDRoot")
     local root = hudRoot and hudRoot:FindFirstChild("Root")
     local hud = root and root:FindFirstChild("HUD")
     local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
     local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
-    return questWindow ~= nil and questWindow.Visible == true
+
+    if not questWindow or not questWindow:IsA("GuiObject") then
+        return nil
+    end
+
+    return questWindow.Visible == true
 end
 
 function LevelFarmStep()
+    local questActive = QuestIsVisible()
+    if questActive == nil then
+        State.CurrentTask = "Aguardando HUD da quest carregar..."
+        return
+    end
+
     local level = tonumber(DataValue("Level")) or 1
     local q = LevelCheckQuest(level)
-    if not q or not q.NameMon or not q.CFrameQuest then return end
+    if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
+        State.CurrentTask = "Não foi possível identificar a quest deste nível"
+        return
+    end
+
     local root = Root()
     if not root then return end
 
     State.CurrentTarget = q.NameMon
 
-    -- A visibilidade da QuestWindow é a única confirmação de missão ativa.
-    if QuestIsVisible() then
+    -- Com QuestWindow aberta, nunca abandona nem inicia outra missão.
+    if questActive then
         State.CurrentTask = "Farmando " .. q.NameMon
         local mob = FindMob({q.NameMon})
         if mob then
@@ -2071,8 +2089,8 @@ function LevelFarmStep()
         return
     end
 
-    if os.clock() < QuestAbandonCooldown or os.clock() < QuestStartCooldown then
-        State.CurrentTask = "Aguardando confirmação da quest..."
+    if os.clock() < QuestStartCooldown then
+        State.CurrentTask = "Aguardando a confirmação da quest..."
         return
     end
 
