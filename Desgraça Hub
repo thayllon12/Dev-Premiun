@@ -35,7 +35,7 @@ local State = {
     LastBackpackSnapshot = {}, LastStoredSnapshot = {}, FruitSnapshotReady = false,
     AutoCollect1hGift = false, AutoBringGift = false, AutoGiftAction = false,
     GiftAction = "Storage", Turbo = false, AutoV3 = false, AutoV4 = false,
-    AutoFarmLevel = false, AutoCandy = false, AutoChimney = false,
+    AutoFarmLevel = false, AutoFarmNearest = false, AutoFactory = false, AutoCandy = false, AutoChimney = false,
     AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
     AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
     AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-"
@@ -1665,6 +1665,7 @@ local function GetPriority()
         end
         if os.clock() < PirateUntil then return 3 end
     end
+    if State.AutoFactory and Sea == 2 then return 3 end
     if State.TweenFruit and FindWorldFruit() then return 2 end
     return 1
 end
@@ -2328,6 +2329,16 @@ function LevelFarmStep()
             .. " | indo para " .. q.NameMon
     else
         State.CurrentTask = "Indo pegar missão: " .. q.NameMon
+    end
+
+    if questState == "active" and os.clock() >= QuestStartCooldown then
+        State.CurrentTask = "Abandonando missão anterior"
+        local abandoned, abandonResult = Invoke("AbandonQuest")
+        QuestStartCooldown = os.clock() + 1.5
+        if not abandoned then
+            State.CurrentTask = "Falha ao abandonar missão: " .. tostring(abandonResult):sub(1, 45)
+        end
+        return
     end
 
     local entrance = QuestEntrances[q.NameQuest]
@@ -3400,8 +3411,11 @@ Real(TabFarming, "F_AutoWeapon", "Auto Weapon (Existing System)", "AutoWeapon", 
 
 TabFarming:AddSection("Farm Level")
 Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
-Stub(TabFarming, "Toggle", "F_AutoFarmNearest", "Auto Farm Nearest", "map")
+Real(TabFarming, "F_AutoFarmNearest", "Auto Farm Nearest", "AutoFarmNearest", "target")
 Stub(TabFarming, "Toggle", "F_AutoFarmIsland", "Auto Farm Island", "globe")
+
+TabFarming:AddSection("Factory")
+Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "factory")
 
 TabFarming:AddSection("Katakuri / Cake Prince")
 Stub(TabFarming, "Label", "F_CakeProgress", "Progress: -", "swords")
@@ -3769,6 +3783,18 @@ local function Think()
         Attack(boss)
         return
     end
+    if State.AutoFactory and Sea == 2 then
+        local core = FindMob({"Core"}, true)
+        if core then
+            State.CurrentTask = "Factory: atacando Core"
+            State.CurrentTarget = "Core"
+            Attack(core)
+        else
+            State.CurrentTask = "Factory: aguardando Core"
+            MoveTo(Vector3.new(448.46756, 199.356781, -441.389252))
+        end
+        return
+    end
     if (State.AutoRaidFull or State.AutoLeftover) and HasRaidChip() then
         StartRaid()
         return
@@ -3781,6 +3807,31 @@ local function Think()
     end
     if State.AutoFarmLevel and not ChimneyHasPriority() then
         LevelFarmStep()
+        return
+    end
+    if State.AutoFarmNearest then
+        local root = Root()
+        local enemies = Workspace:FindFirstChild("Enemies")
+        local nearest, nearestDistance = nil, math.huge
+        if root and enemies then
+            for _, model in ipairs(enemies:GetChildren()) do
+                local part = model:FindFirstChild("HumanoidRootPart")
+                if part and Alive(model) then
+                    local distance = (part.Position - root.Position).Magnitude
+                    if distance < nearestDistance then
+                        nearest, nearestDistance = model, distance
+                    end
+                end
+            end
+        end
+        if nearest then
+            State.CurrentTask = "Auto Nearest: " .. nearest.Name
+            State.CurrentTarget = nearest.Name
+            Attack(nearest)
+        else
+            State.CurrentTask = "Auto Nearest: procurando inimigos"
+            StopFlight()
+        end
         return
     end
     if State.AutoCandy then
