@@ -2025,8 +2025,16 @@ local QuestEntrances = {
 
 local QuestStartCooldown = 0
 local QuestAbandonCooldown = 0
-local QuestMismatchSince = 0
-local QuestMismatchKey = nil
+
+local function QuestIsVisible()
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    local hudRoot = playerGui and playerGui:FindFirstChild("HUDRoot")
+    local root = hudRoot and hudRoot:FindFirstChild("Root")
+    local hud = root and root:FindFirstChild("HUD")
+    local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
+    local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
+    return questWindow ~= nil and questWindow.Visible == true
+end
 
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
@@ -2036,12 +2044,9 @@ function LevelFarmStep()
     if not root then return end
 
     State.CurrentTarget = q.NameMon
-    local text = QuestText()
-    local onQuest, languageMatchKnown = QuestTextMatchesMob(text, q)
 
-    if onQuest then
-        QuestMismatchSince = 0
-        QuestMismatchKey = nil
+    -- A visibilidade da QuestWindow é a única confirmação de missão ativa.
+    if QuestIsVisible() then
         State.CurrentTask = "Farmando " .. q.NameMon
         local mob = FindMob({q.NameMon})
         if mob then
@@ -2061,46 +2066,11 @@ function LevelFarmStep()
     end
 
     if (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
-        State.CurrentTask = text and "Indo trocar a quest" or ("Indo pegar quest: " .. q.NameQuest)
+        State.CurrentTask = "Indo pegar quest: " .. q.NameQuest
         MoveTo(q.CFrameQuest.Position)
         return
     end
 
-    if text and languageMatchKnown then
-        local mismatchKey = tostring(q.NameQuest) .. "|" .. tostring(text)
-        if QuestMismatchKey ~= mismatchKey then
-            QuestMismatchKey = mismatchKey
-            QuestMismatchSince = os.clock()
-            State.CurrentTask = "Confirmando quest atual..."
-            return
-        end
-        if os.clock() - QuestMismatchSince < 1.5 or os.clock() < QuestAbandonCooldown then
-            State.CurrentTask = "Confirmando quest atual..."
-            return
-        end
-        State.CurrentTask = "Trocando para " .. q.NameQuest
-        Invoke("AbandonQuest")
-        QuestAbandonCooldown = os.clock() + 3
-        QuestMismatchSince = 0
-        QuestMismatchKey = nil
-        return
-    end
-
-    if text and not languageMatchKnown then
-        QuestMismatchSince = 0
-        QuestMismatchKey = nil
-        State.CurrentTask = "Quest ativa - verificando idioma..."
-        local mob = FindMob({q.NameMon})
-        if mob then
-            Attack(mob)
-        else
-            MoveTo(q.CFrameMon.Position)
-        end
-        return
-    end
-
-    QuestMismatchSince = 0
-    QuestMismatchKey = nil
     if os.clock() < QuestAbandonCooldown or os.clock() < QuestStartCooldown then
         State.CurrentTask = "Aguardando confirmação da quest..."
         return
