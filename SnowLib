@@ -1738,6 +1738,67 @@ function Tab:AddLabel(text)
 	})
 end
 
+-- Label em formato de card, mantendo AddLabel original sem alterações.
+function Tab:AddLabel2(text, config)
+	config = config or {}
+	local order = self:_nextOrder()
+	local card = new("Frame", {
+		Name = "LabelCard",
+		LayoutOrder = order,
+		Size = UDim2.new(1, -8, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundColor3 = PANEL,
+		BackgroundTransparency = 0.46,
+		BorderSizePixel = 0,
+		Parent = self._list,
+	})
+	addCorner(card, 5)
+	addStroke(card, BORDER, 1, 0.2)
+
+	local iconBox = new("Frame", {
+		Position = UDim2.fromOffset(6, 8),
+		Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = INNER,
+		BackgroundTransparency = 0.58,
+		BorderSizePixel = 0,
+		Parent = card,
+	})
+	addCorner(iconBox, 4)
+	addStroke(iconBox, GOLD, 1, 0.3)
+	new("ImageLabel", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(16, 16),
+		Image = icon(config.Icon or "info"),
+		ImageColor3 = GOLD,
+		Parent = iconBox,
+	})
+
+	local label = new("TextLabel", {
+		Name = "LabelText",
+		Position = UDim2.fromOffset(42, 8),
+		Size = UDim2.new(1, -50, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Font = config.Font or Enum.Font.Gotham,
+		TextSize = config.TextSize or 11,
+		TextColor3 = config.Color or CREAM,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextWrapped = true,
+		RichText = config.RichText == true,
+		Text = tostring(text or ""),
+		Parent = card,
+	})
+	new("UIPadding", {
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
+		Parent = card,
+	})
+	return label
+end
+
 function Tab:AddButton(name, config)
 	config = config or {}
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "target", config.Title or name, config.Description or "")
