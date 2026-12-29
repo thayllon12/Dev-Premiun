@@ -2149,12 +2149,82 @@ local QuestStartCooldown = 0
 local QuestSessionKey = nil
 local GuideModuleForQuest = nil
 local GuideModuleLoadTried = false
+local QuestUpdateSnapshot = nil
+local QuestUpdateSeen = false
+local QuestUpdateConnection = nil
 
--- Blox Fruits 2026:
--- ReplicatedStorage.GuideModule.Data.QuestData recebe o payload de
--- ReplicatedStorage.Remotes.QuestUpdate.OnClientEvent.
--- Não depende de PlayerGui/Main/Quest nem de texto de HUD.
+-- O scan do jogo confirma que QuestUpdate recebe:
+-- p116 = dados da quest (Task/InternalQuestName)
+-- p117 = contexto (inclui InternalQuestName e Context, ex. Complete)
+-- GuideModule.Data.QuestData existe no formato inicial, mas começa nil.
+local function ConnectQuestUpdate()
+    if QuestUpdateConnection and QuestUpdateConnection.Connected then return true end
+
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local questUpdate = remotes and remotes:FindFirstChild("QuestUpdate")
+    if not questUpdate or not questUpdate:IsA("RemoteEvent") then
+        return false
+    end
+
+    QuestUpdateConnection = questUpdate.OnClientEvent:Connect(function(questPayload, contextPayload)
+        QuestUpdateSeen = true
+
+        local context = type(contextPayload) == "table" and contextPayload.Context or nil
+        if context == "Complete" or questPayload == nil then
+            QuestUpdateSnapshot = nil
+            return
+        end
+
+        if type(questPayload) == "table" then
+            local internalName = questPayload.InternalQuestName
+            if type(internalName) ~= "string" and type(contextPayload) == "table" then
+                internalName = contextPayload.InternalQuestName
+            end
+
+            local targets = {}
+            if type(questPayload.Task) == "table" then
+                for mobName in pairs(questPayload.Task) do
+                    if type(mobName) == "string" then
+                        table.insert(targets, mobName)
+                    end
+                end
+            end
+
+            if #targets > 0 or type(internalName) == "string" then
+                QuestUpdateSnapshot = {
+                    InternalQuestName = internalName,
+                    Targets = targets,
+                    Raw = questPayload
+                }
+            else
+                QuestUpdateSnapshot = nil
+            end
+        end
+    end)
+
+    return true
+end
+
 local function GetCurrentGameQuest()
+    ConnectQuestUpdate()
+
+    -- Preferência: payload recebido diretamente do evento usado pelo jogo.
+    if QuestUpdateSeen then
+        if QuestUpdateSnapshot == nil then
+            return "none", nil
+        end
+
+        local snapshot = QuestUpdateSnapshot
+        local missionName = GetQuestMissionName(snapshot.InternalQuestName, nil)
+        return "active", {
+            InternalQuestName = snapshot.InternalQuestName,
+            QuestName = missionName,
+            Targets = snapshot.Targets or {},
+            Raw = snapshot.Raw
+        }
+    end
+
+    -- Fallback apenas para instalações em que o módulo já recebeu QuestData.
     if not GuideModuleLoadTried then
         GuideModuleLoadTried = true
         local moduleScript = ReplicatedStorage:FindFirstChild("GuideModule")
@@ -2170,34 +2240,28 @@ local function GetCurrentGameQuest()
         return "unknown", nil
     end
 
-    local data = GuideModuleForQuest.Data
-    if type(data) ~= "table" then
-        return "unknown", nil
-    end
-
-    local questData = data.QuestData
+    local questData = GuideModuleForQuest.Data.QuestData
     if questData == nil then
-        return "none", nil
+        return "unknown", nil
     end
     if type(questData) ~= "table" then
         return "unknown", nil
     end
 
-    local taskTargets = {}
+    local targets = {}
     if type(questData.Task) == "table" then
-        for mobName, amount in pairs(questData.Task) do
-            if type(mobName) == "string" and (type(amount) == "number" or type(amount) == "boolean") then
-                table.insert(taskTargets, mobName)
+        for mobName in pairs(questData.Task) do
+            if type(mobName) == "string" then
+                table.insert(targets, mobName)
             end
         end
     end
 
-    local info = type(questData.Info) == "table" and questData.Info or {}
+    local internalName = questData.InternalQuestName
     return "active", {
-        InternalQuestName = questData.InternalQuestName,
-        QuestName = info.Name,
-        LevelReq = info.LevelReq,
-        Targets = taskTargets,
+        InternalQuestName = internalName,
+        QuestName = GetQuestMissionName(internalName, nil),
+        Targets = targets,
         Raw = questData
     }
 end
@@ -2211,20 +2275,18 @@ local function CurrentQuestMatches(expectedQuest, expectedLevel, expectedMob, ac
     if type(activeQuest) ~= "table" then return false end
 
     local internalMatches = activeQuest.InternalQuestName == expectedQuest
-    local levelMatches = activeQuest.LevelReq == nil
-        or tonumber(activeQuest.LevelReq) == tonumber(expectedLevel)
-
     local mobMatches = false
     local wantedMob = NormalizeQuestValue(expectedMob)
+
     for _, mobName in ipairs(activeQuest.Targets or {}) do
-        local foundMob = NormalizeQuestValue(mobName)
-        if foundMob ~= "" and foundMob == wantedMob then
+        if NormalizeQuestValue(mobName) == wantedMob then
             mobMatches = true
             break
         end
     end
 
-    return internalMatches and levelMatches and mobMatches
+    -- O nome interno + o alvo da tabela Task são os campos confirmados no scan.
+    return internalMatches and mobMatches
 end
 
 function LevelFarmStep()
@@ -2249,19 +2311,22 @@ function LevelFarmStep()
         QuestSessionKey = desiredKey
         State.CurrentTask = "Farmando " .. q.NameMon
         local mob = FindMob({q.NameMon})
-        if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
+        if mob then
+            Attack(mob)
+        else
+            MoveTo(q.CFrameMon.Position)
+        end
         return
     end
 
     if questState == "unknown" then
-        GuideModuleLoadTried = false
-        State.CurrentTask = "Lendo estado da missão do jogo"
+        State.CurrentTask = "Aguardando dados de QuestUpdate"
         return
     end
 
     if questState == "active" then
         State.CurrentTask = "Missão atual: " .. tostring(activeQuest.QuestName or activeQuest.InternalQuestName or "desconhecida")
-            .. " | trocando para " .. q.NameMon
+            .. " | indo para " .. q.NameMon
     else
         State.CurrentTask = "Indo pegar missão: " .. q.NameMon
     end
