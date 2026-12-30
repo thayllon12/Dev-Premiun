@@ -1597,6 +1597,8 @@ local function HasItem(name)
 end
 
 function ItemCount(key)
+    local directValue = DataValue(key)
+    if type(directValue) == "number" then return directValue end
     local lowerKey = key:lower()
     local function same(name)
         return type(name) == "string" and name:lower():find(lowerKey, 1, true) ~= nil
@@ -4478,6 +4480,7 @@ ChestCacheAt = 0
 ChestCache = {}
 ChestSkip = {}
 DarkbeardAltar = Vector3.new(3777, 14, -3499) -- altar central da Dark Arena (Sea 2)
+DarkbeardAltarPart = nil
 StopItemNames = {"God's Chalice", "Sweet Chalice", "Fist of Darkness"}
 BerryCacheAt = 0
 BerryCache = {}
@@ -5100,9 +5103,16 @@ local function SelectedMobStep()
         State.CurrentTask = "Kill Mob: indo até " .. selected
         State.CurrentTarget = selected
         local spawnCF = GetSpawnPositionForMob(selected)
+        if not spawnCF then
+            local q = LevelCheckQuest(DataValue("Level") or 0)
+            if q and q.NameMon and NormalizeMobName(q.NameMon) == NormalizeMobName(selected) then
+                spawnCF = q.CFrameMon
+            end
+        end
         if spawnCF then
             Goal = spawnCF.Position + Vector3.new(0, 12, 0)
         else
+            State.CurrentTask = "Kill Mob: spawn de " .. selected .. " não encontrado"
             StopFlight()
         end
     end
@@ -5143,14 +5153,17 @@ function DarkbeardSpawnStep()
     else
         State.CurrentTask = "Darkbeard: ativando altar"
         State.CurrentTarget = "Dark Arena Altar"
-        local altarPart, nearest = nil, math.huge
-        for _, object in ipairs(Workspace:GetDescendants()) do
-            if object:IsA("BasePart") then
-                local d = (object.Position - DarkbeardAltar).Magnitude
-                if d < nearest then altarPart, nearest = object, d end
+        if not DarkbeardAltarPart or not DarkbeardAltarPart.Parent then
+            local nearest = math.huge
+            for _, object in ipairs(Workspace:GetDescendants()) do
+                if object:IsA("BasePart") then
+                    local d = (object.Position - DarkbeardAltar).Magnitude
+                    if d < nearest then DarkbeardAltarPart, nearest = object, d end
+                end
             end
         end
-        if altarPart and nearest <= 15 and typeof(firetouchinterest) == "function" then
+        local altarPart = DarkbeardAltarPart
+        if altarPart and (altarPart.Position - DarkbeardAltar).Magnitude <= 15 and typeof(firetouchinterest) == "function" then
             pcall(function()
                 firetouchinterest(root, altarPart, 0)
                 task.wait(0.1)
@@ -5262,7 +5275,7 @@ local function Think()
         end
         return
     end
-    if State.AutoFarmElite and EliteFarmStep() then return end
+    if (State.AutoFarmElite or State.AutoEliteHop) and EliteFarmStep() then return end
     if State.AutoFarmIsland and IslandFarmStep() then return end
     if State.AutoBone or State.AutoSoulReaper or State.AutoRandomBones or State.AutoGravestoneLuck or State.AutoGravestonePray then
         BonesUtilityStep()
