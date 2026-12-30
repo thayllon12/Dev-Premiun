@@ -209,7 +209,7 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
     local root = Root()
     local humanoid = Humanoid(Character())
     if not Goal or not Farming() or not root or not humanoid or humanoid.Health <= 0 then
-        if Goal then StopFlight() end
+        if Goal or FlightCollisionPrepared or (root and root:FindFirstChild("DesgracaClip")) then StopFlight() end
         LastPosition = nil
         return
     end
@@ -1812,6 +1812,7 @@ function RollFruit()
     local beli, fruits = DataValue("Beli") or 0, #GetFruitTools()
     local result = GachaInvoke({Context = "Purchase", BoxName = roll.Box})
     task.wait(2)
+    HoldPos, HoldUntil = nil, 0
     if roll.Box == "Winter26Gacha" then
         local candy = ItemCount("Candy")
         if candy and roll.Candy and candy < roll.Candy then
@@ -4404,7 +4405,7 @@ end
 
 -- Turbo: avança em degraus de velocidade alta até o alvo (baús a até 500 studs)
 local function TurboMoveTo(target, speed)
-    Goal = nil
+    StopFlight()
     local deadline = os.clock() + 5
     while Running and os.clock() < deadline do
         local root = Root()
@@ -4445,7 +4446,7 @@ function ChestStep()
     if distance <= 500 then
         if State.AutoChestBypass then
             State.CurrentTask = "Chest: bypass (teleporte)"
-            Goal = nil
+            StopFlight()
             root.CFrame = CFrame.new(target)
             root.AssemblyLinearVelocity = Vector3.zero
         else
