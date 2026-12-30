@@ -3994,17 +3994,60 @@ local function TouchChest(part)
     end
 end
 
--- Só baús com TouchTransmitter (os já coletados perdem o transmitter e somem da lista)
+-- Usa a tag oficial do jogo primeiro e mantém fallback por nome para versões/servidores diferentes.
 local function ChestList()
-    if os.clock() - ChestCacheAt < 0.5 then return ChestCache end
-    ChestCacheAt = os.clock()
+    local now = os.clock()
+    if now - ChestCacheAt < 0.5 then return ChestCache end
+
+    ChestCacheAt = now
     ChestCache = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3")
-            and obj:FindFirstChildOfClass("TouchTransmitter") and (ChestSkip[obj] or 0) <= os.clock() then
-            table.insert(ChestCache, obj)
+    local added = {}
+
+    local function AddChestPart(part)
+        if not (part and part:IsA("BasePart") and part.Parent) then return end
+        if added[part] or (ChestSkip[part] or 0) > now then return end
+        if part:GetAttribute("IsDisabled") == true then return end
+        if not part:FindFirstChildOfClass("TouchTransmitter") then return end
+        added[part] = true
+        ChestCache[#ChestCache + 1] = part
+    end
+
+    local function AddTaggedChest(chest)
+        if not (chest and chest.Parent and chest:IsDescendantOf(Workspace)) then return end
+        if chest:GetAttribute("IsDisabled") == true then return end
+        if chest:IsA("BasePart") then
+            AddChestPart(chest)
+            return
+        end
+        if chest:IsA("Model") then
+            local primary = chest.PrimaryPart
+            if primary and primary:FindFirstChildOfClass("TouchTransmitter") then
+                AddChestPart(primary)
+                return
+            end
+        end
+        for _, descendant in ipairs(chest:GetDescendants()) do
+            if descendant:IsA("BasePart") and descendant:FindFirstChildOfClass("TouchTransmitter") then
+                AddChestPart(descendant)
+            end
         end
     end
+
+    local ok, tagged = pcall(CollectionService.GetTagged, CollectionService, "_ChestTagged")
+    if ok and type(tagged) == "table" then
+        for _, chest in ipairs(tagged) do
+            AddTaggedChest(chest)
+        end
+    end
+
+    -- Fallback para objetos sem a tag, preservando o filtro antigo Chest1/2/3.
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart")
+            and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3") then
+            AddChestPart(obj)
+        end
+    end
+
     return ChestCache
 end
 
