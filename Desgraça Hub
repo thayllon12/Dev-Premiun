@@ -4086,6 +4086,40 @@ TabFarming:AddSection("COLLECT BERRY")
 Real(TabFarming, "F_AutoFarmBerry", "Auto Farm Berry", "AutoFarmBerry", "cherry")
 Real(TabFarming, "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "AutoFarmBerryHop", "globe")
 
+local MobLists = {
+    [1] = {
+        "Bandit", "Monkey", "Gorilla", "Pirate", "Brute", "Desert Bandit", "Desert Officer",
+        "Snow Bandit", "Snowman", "Chief Petty Officer", "Sky Bandit", "Dark Master",
+        "Prisoner", "Dangerous Prisoner", "Toga Warrior", "Gladiator", "Military Soldier",
+        "Military Spy", "Fishman Warrior", "Fishman Commando", "God's Guard", "Shanda",
+        "Royal Squad", "Royal Soldier", "Galley Pirate", "Galley Captain",
+        "The Gorilla King", "Chef", "Yeti", "Vice Admiral", "Warden", "Chief Warden",
+        "Swan", "Magma Admiral", "Fishman Lord", "Wysper", "Thunder God", "Cyborg", "Saw"
+    },
+    [2] = {
+        "Raider", "Mercenary", "Swan Pirate", "Factory Staff", "Marine Lieutenant",
+        "Marine Captain", "Zombie", "Vampire", "Snow Trooper", "Winter Warrior",
+        "Lab Subordinate", "Horned Warrior", "Magma Ninja", "Lava Pirate", "Ship Deckhand",
+        "Ship Engineer", "Ship Steward", "Ship Officer", "Arctic Warrior", "Snow Lurker",
+        "Sea Soldier", "Water Fighter", "Diamond", "Jeremy", "Orbitus", "Smoke Admiral",
+        "Awakened Ice Admiral", "Tide Keeper", "Don Swan"
+    },
+    [3] = {
+        "Pirate Millionaire", "Pistol Billionaire", "Dragon Crew Warrior", "Dragon Crew Archer",
+        "Hydra Enforcer", "Venomous Assailant", "Marine Commodore", "Marine Rear Admiral",
+        "Fishman Raider", "Fishman Captain", "Forest Pirate", "Mythological Pirate",
+        "Jungle Pirate", "Musketeer Pirate", "Reborn Skeleton", "Living Zombie",
+        "Demonic Soul", "Posessed Mummy", "Peanut Scout", "Peanut President", "Ice Cream Chef",
+        "Ice Cream Commander", "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker",
+        "Cocoa Warrior", "Chocolate Bar Battler", "Sweet Thief", "Candy Rebel", "Candy Pirate",
+        "Snow Demon", "Isle Outlaw", "Island Boy", "Sun-kissed Warrior", "Isle Champion",
+        "Serpent Hunter", "Skull Slayer", "Reef Bandit", "Coral Pirate", "Sea Chanter",
+        "Ocean Prophet", "High Disciple", "Grand Devotee", "Stone", "Hydra Leader",
+        "Kilo Admiral", "Captain Elephant", "Beautiful Pirate", "Cake Queen"
+    }
+}
+State.SelectedMob = MobLists[Sea] and MobLists[Sea][1] or "Bandit"
+
 TabFarming:AddSection("FARM MOB")
 TabFarming:AddDropdown("F_SelectMob", {Title = "Select Mob", Icon = "skull",
     Values = MobLists[Sea] or MobLists[1], Default = State.SelectedMob,
@@ -4715,40 +4749,6 @@ function BerryStep()
     end
     return true
 end
-
-local MobLists = {
-    [1] = {
-        "Bandit", "Monkey", "Gorilla", "Pirate", "Brute", "Desert Bandit", "Desert Officer",
-        "Snow Bandit", "Snowman", "Chief Petty Officer", "Sky Bandit", "Dark Master",
-        "Prisoner", "Dangerous Prisoner", "Toga Warrior", "Gladiator", "Military Soldier",
-        "Military Spy", "Fishman Warrior", "Fishman Commando", "God's Guard", "Shanda",
-        "Royal Squad", "Royal Soldier", "Galley Pirate", "Galley Captain",
-        "The Gorilla King", "Chef", "Yeti", "Vice Admiral", "Warden", "Chief Warden",
-        "Swan", "Magma Admiral", "Fishman Lord", "Wysper", "Thunder God", "Cyborg", "Saw"
-    },
-    [2] = {
-        "Raider", "Mercenary", "Swan Pirate", "Factory Staff", "Marine Lieutenant",
-        "Marine Captain", "Zombie", "Vampire", "Snow Trooper", "Winter Warrior",
-        "Lab Subordinate", "Horned Warrior", "Magma Ninja", "Lava Pirate", "Ship Deckhand",
-        "Ship Engineer", "Ship Steward", "Ship Officer", "Arctic Warrior", "Snow Lurker",
-        "Sea Soldier", "Water Fighter", "Diamond", "Jeremy", "Orbitus", "Smoke Admiral",
-        "Awakened Ice Admiral", "Tide Keeper", "Don Swan"
-    },
-    [3] = {
-        "Pirate Millionaire", "Pistol Billionaire", "Dragon Crew Warrior", "Dragon Crew Archer",
-        "Hydra Enforcer", "Venomous Assailant", "Marine Commodore", "Marine Rear Admiral",
-        "Fishman Raider", "Fishman Captain", "Forest Pirate", "Mythological Pirate",
-        "Jungle Pirate", "Musketeer Pirate", "Reborn Skeleton", "Living Zombie",
-        "Demonic Soul", "Posessed Mummy", "Peanut Scout", "Peanut President", "Ice Cream Chef",
-        "Ice Cream Commander", "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker",
-        "Cocoa Warrior", "Chocolate Bar Battler", "Sweet Thief", "Candy Rebel", "Candy Pirate",
-        "Snow Demon", "Isle Outlaw", "Island Boy", "Sun-kissed Warrior", "Isle Champion",
-        "Serpent Hunter", "Skull Slayer", "Reef Bandit", "Coral Pirate", "Sea Chanter",
-        "Ocean Prophet", "High Disciple", "Grand Devotee", "Stone", "Hydra Leader",
-        "Kilo Admiral", "Captain Elephant", "Beautiful Pirate", "Cake Queen"
-    }
-}
-State.SelectedMob = MobLists[Sea] and MobLists[Sea][1] or "Bandit"
 
 local function SelectedMobStep()
     local selected = State.SelectedMob
