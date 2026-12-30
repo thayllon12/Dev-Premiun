@@ -126,12 +126,6 @@ function HoldAt(pos, seconds)
     HoldUntil = os.clock() + (seconds or 20)
 end
 
--- HoldAt mantém somente o estado lógico; não interfere nas físicas.
-function HoldAt(pos, seconds)
-    HoldPos = pos
-    HoldUntil = os.clock() + (seconds or 20)
-end
-
 SeaPoints = {
     [1] = {
         zioles = Vector3.new(-1004, 9, 1725),
