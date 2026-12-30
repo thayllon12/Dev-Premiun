@@ -34,6 +34,8 @@ end
 
 local SnowLib = LoadSnowLib()
 
+local Env = getgenv()
+
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 local RunService = game:GetService("RunService")
@@ -4882,8 +4884,8 @@ local IslandMobGroups = {
         ["Sea of Treats"] = {"Peanut Scout", "Peanut President", "Ice Cream Chef", "Ice Cream Commander", "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker", "Cocoa Warrior", "Chocolate Bar Battler", "Sweet Thief", "Candy Rebel", "Candy Pirate", "Snow Demon"}
     }
 }
-local IslandGroupCursor = {}
-local IslandWaitStarted = {}
+Env.IslandGroupCursor = {}
+Env.IslandWaitStarted = {}
 local function GetSpawnPositionForMob(mobName)
     local saved = Positions and Positions.NPC and Positions.NPC[mobName]
     if typeof(saved) == "CFrame" then return saved end
@@ -4911,7 +4913,7 @@ local function IslandFarmStep()
     end
     local root = Root()
     if not root then return true end
-    local cursor = IslandGroupCursor[islandName] or 1
+    local cursor = Env.IslandGroupCursor[islandName] or 1
     for offset = 0, #groups - 1 do
         local index = ((cursor + offset - 1) % #groups) + 1
         local mob = FindMob(groups[index], false)
@@ -4939,7 +4941,7 @@ local function IslandFarmStep()
         State.CurrentTarget = mobName
         if currentRoot and (currentRoot.Position - spawnCF.Position).Magnitude > 18 then
             IslandGroupCursor[islandName] = cursor
-            IslandWaitStarted[waitKey] = nil
+            Env.IslandWaitStarted[waitKey] = nil
             Goal = spawnCF.Position + Vector3.new(0, 12, 0)
         else
             Goal = nil
@@ -4960,8 +4962,8 @@ end
 
 local BoneNames = {"Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy"}
 local BoneFallbackPosition = Vector3.new(-9504, 172, 6057)
-local LastBoneBuy, LastGravestone, LastIndraSummon = 0, 0, 0
-local BoneQuestCheck = 0
+Env.LastBoneBuy, Env.LastGravestone, Env.LastIndraSummon = 0, 0, 0
+Env.BoneQuestCheck = 0
 
 local function BoneSpawnPosition()
     for _, name in ipairs(BoneNames) do
