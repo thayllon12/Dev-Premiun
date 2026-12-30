@@ -2588,14 +2588,17 @@ local function ResolveQuestGiverPosition(questName)
     local wanted = {}
     for _, name in ipairs(aliases) do wanted[NormalizeQuestValue(name)] = true end
     local npcFolder = Workspace:FindFirstChild("NPCs")
-    local searchRoot = npcFolder or Workspace
-    local found = nil
-    for _, obj in ipairs(searchRoot:GetDescendants()) do
-        if obj:IsA("Model") and wanted[NormalizeQuestValue(obj.Name)] then
-            found = ModelPosition(obj)
-            if found then break end
+    local function searchQuestGiver(root)
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("Model") and wanted[NormalizeQuestValue(obj.Name)] then
+                local position = ModelPosition(obj)
+                if position then return position end
+            end
         end
+        return nil
     end
+    local found = npcFolder and searchQuestGiver(npcFolder) or nil
+    if not found then found = searchQuestGiver(Workspace) end
     QuestGiverPositionCache[questName] = found
     QuestGiverPositionCacheAt[questName] = now
     return found
