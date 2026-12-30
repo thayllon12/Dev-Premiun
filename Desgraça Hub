@@ -4965,7 +4965,7 @@ local BoneFallbackPosition = Vector3.new(-9504, 172, 6057)
 Env.LastBoneBuy, Env.LastGravestone, Env.LastIndraSummon = 0, 0, 0
 Env.BoneQuestCheck = 0
 
-local function BoneSpawnPosition()
+Env.BoneSpawnPosition = function()
     for _, name in ipairs(BoneNames) do
         local spawnCF = GetSpawnPositionForMob(name)
         if spawnCF then return spawnCF end
@@ -4973,7 +4973,7 @@ local function BoneSpawnPosition()
     return CFrame.new(BoneFallbackPosition)
 end
 
-local function BoneFarmStep()
+Env.BoneFarmStep = function()
     if State.AcceptBoneQuest and not QuestWindowVisible() and os.clock() - Env.BoneQuestCheck >= 5 then
         Env.BoneQuestCheck = os.clock()
         local q = LevelCheckQuest(DataValue("Level") or 0)
@@ -4993,7 +4993,7 @@ local function BoneFarmStep()
         State.CurrentTarget = mob.Name
         Attack(mob)
     else
-        local spawnCF = BoneSpawnPosition()
+        local spawnCF = Env.BoneSpawnPosition()
         State.CurrentTask = "Bones: procurando mobs no Haunted Castle"
         State.CurrentTarget = "Reborn Skeleton / Living Zombie / Demonic Soul / Posessed Mummy"
         Goal = spawnCF.Position + Vector3.new(0, 12, 0)
@@ -5001,7 +5001,7 @@ local function BoneFarmStep()
     return true
 end
 
-local function SoulReaperStep()
+Env.SoulReaperStep = function()
     local boss = FindMob({"Soul Reaper"}, true)
     if boss and Alive(boss) then
         State.CurrentTask = "Bones: atacando Soul Reaper"
@@ -5041,14 +5041,14 @@ local function SoulReaperStep()
     return true
 end
 
-local function BonesUtilityStep()
+Env.BonesUtilityStep = function()
     if Sea ~= 3 then
         State.CurrentTask = "Bones: disponível no Sea 3"
         StopFlight()
         return true
     end
-    if State.AutoSoulReaper then SoulReaperStep()
-    elseif State.AutoBone then BoneFarmStep() end
+    if State.AutoSoulReaper then Env.SoulReaperStep()
+    elseif State.AutoBone then Env.BoneFarmStep() end
     if os.clock() - Env.LastBoneBuy >= 3 then
         Env.LastBoneBuy = os.clock()
         if State.AutoRandomBones and (ItemCount("Bones") or 0) >= 50 then Invoke("Bones", "Buy", 1, 1) end
@@ -5064,7 +5064,7 @@ end
 local IndraColorNames = {["Really red"] = "Pure Red", ["Oyster"] = "Snow White", ["Hot pink"] = "Winter Sky"}
 local IndraPadNext = {}
 local IndraColorNext = {}
-local function IndraStep()
+Env.IndraStep = function()
     if Sea ~= 3 then
         State.CurrentTask = "Rip Indra: disponível no Sea 3"
         StopFlight()
@@ -5131,7 +5131,7 @@ local function IndraStep()
     return true
 end
 
-local function SelectedMobStep()
+Env.SelectedMobStep = function()
     local selected = State.SelectedMob
     if type(selected) ~= "string" or selected == "" then
         State.CurrentTask = "Kill Mob: selecione um mob"
@@ -5322,16 +5322,16 @@ local function Think()
     if (State.AutoFarmElite or State.AutoEliteHop) and EliteFarmStep() then return end
     if State.AutoFarmIsland and IslandFarmStep() then return end
     if State.AutoBone or State.AutoSoulReaper or State.AutoRandomBones or State.AutoGravestoneLuck or State.AutoGravestonePray then
-        BonesUtilityStep()
+        Env.BonesUtilityStep()
         return
     end
     if State.AutoAttackIndra or State.AutoUnlockHaki or State.AutoSummonIndra then
-        IndraStep()
+        Env.IndraStep()
         return
     end
     if State.AutoFarmChest and ChestStep() then return end
     if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
-    if State.AutoKillMob and SelectedMobStep() then return end
+    if State.AutoKillMob and Env.SelectedMobStep() then return end
     if State.AutoFarmNearest then
         local root = Root()
         local enemies = Workspace:FindFirstChild("Enemies")
