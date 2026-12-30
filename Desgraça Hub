@@ -664,11 +664,17 @@ local function WorldFruits()
     local found = {}
     for _, obj in ipairs(Workspace:GetChildren()) do
         local isTool = obj:IsA("Tool")
-        if isTool or obj:IsA("Model") then
-            local lower = string.lower(obj.Name)
-            local part = obj:FindFirstChild("Handle")
-            if part and (lower:find("fruit") or (isTool and (obj.Name:find("%-") or IsFruitName(obj.Name)))) then
-                table.insert(found, {obj, part})
+        local isModel = obj:IsA("Model")
+        if isTool or isModel then
+            local lower = obj.Name:lower()
+            local excluded = lower == "fruit1"
+                or lower:find("dealer", 1, true)
+                or lower:find("shop", 1, true)
+            local part = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+            local isFruit = lower:find("fruit", 1, true) ~= nil
+                or (isTool and (obj.Name:find("%-") ~= nil or IsFruitName(obj.Name)))
+            if not excluded and isFruit and part and part:IsA("BasePart") then
+                found[#found + 1] = {obj, part}
             end
         end
     end
@@ -677,11 +683,15 @@ end
 
 local function FindWorldFruit()
     local root = Root()
+    if not root then return nil, nil end
+
     local best, bestPart, bestDistance = nil, nil, math.huge
     for _, entry in ipairs(WorldFruits()) do
-        local distance = root and (entry[2].Position - root.Position).Magnitude or 0
-        if distance < bestDistance then
-            best, bestPart, bestDistance = entry[1], entry[2], distance
+        if entry[1].Parent and entry[2].Parent then
+            local distance = (entry[2].Position - root.Position).Magnitude
+            if distance < bestDistance then
+                best, bestPart, bestDistance = entry[1], entry[2], distance
+            end
         end
     end
     return best, bestPart
@@ -1341,15 +1351,44 @@ LastEntrance = 0
 local function FindMob(names, stored)
     local root = Root()
     if not root then return nil end
-    local containers = {Workspace:FindFirstChild("Enemies")}
-    if stored then table.insert(containers, ReplicatedStorage) end
+
+    local wanted = {}
+    if type(names) == "string" then
+        wanted[names:lower()] = true
+    elseif type(names) == "table" then
+        for key, value in pairs(names) do
+            if type(value) == "string" then
+                wanted[value:lower()] = true
+            elseif type(key) == "string" and value == true then
+                wanted[key:lower()] = true
+            end
+        end
+    end
+    if next(wanted) == nil then return nil end
+
+    local containers = {}
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if enemies then
+        containers[#containers + 1] = enemies
+    end
+    if stored then
+        containers[#containers + 1] = ReplicatedStorage
+    end
+
     for _, container in ipairs(containers) do
         local best, bestDistance = nil, math.huge
         for _, model in ipairs(container:GetChildren()) do
-            if model:IsA("Model") and table.find(names, model.Name) and Alive(model) then
-                local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
-                local distance = (part.Position - root.Position).Magnitude
-                if distance < bestDistance then best, bestDistance = model, distance end
+            if model:IsA("Model") and wanted[model.Name:lower()] then
+                local humanoid = Humanoid(model)
+                local part = model:FindFirstChild("HumanoidRootPart")
+                    or model:FindFirstChild("Torso")
+                    or model.PrimaryPart
+                if humanoid and humanoid.Health > 0 and part and part:IsA("BasePart") then
+                    local distance = (part.Position - root.Position).Magnitude
+                    if distance < bestDistance then
+                        best, bestDistance = model, distance
+                    end
+                end
             end
         end
         if best then return best end
@@ -2433,19 +2472,34 @@ Sea1BossRename = { ["Magma Admiral"] = "Magma General", ["Wysper"] = "Sky Warlor
 -- Procura o boss vivo em todo o Workspace (nome exato ou sem "The ", sem diferenciar maiúsculas)
 function FindBossModel(names)
     local wanted = {}
-    for _, n in ipairs(names) do
-        if n then
-            wanted[string.lower(n)] = true
-            wanted[string.lower((string.gsub(n, "^The ", "")))] = true
+    for _, name in ipairs(names) do
+        if type(name) == "string" then
+            local normalized = NormalizeQuestValue(name)
+            wanted[normalized] = true
+            wanted[NormalizeQuestValue((string.gsub(name, "^The ", "")))] = true
         end
     end
     local root = Root()
+    local enemies = Workspace:FindFirstChild("Enemies")
     local best, bestDistance = nil, math.huge
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Model") and wanted[string.lower(obj.Name)] and Alive(obj) then
-            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
+    if not enemies then return nil end
+    for _, model in ipairs(enemies:GetChildren()) do
+        local normalized = NormalizeQuestValue(model.Name)
+        local stripped = NormalizeQuestValue((string.gsub(model.Name, "^The ", "")))
+        local matches = wanted[normalized] or wanted[stripped]
+        if not matches then
+            for wantedName in pairs(wanted) do
+                if wantedName ~= "" and (normalized:find(wantedName, 1, true)
+                    or stripped:find(wantedName, 1, true)) then
+                    matches = true
+                    break
+                end
+            end
+        end
+        if model:IsA("Model") and matches and Alive(model) then
+            local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
             local distance = (root and part) and (part.Position - root.Position).Magnitude or 0
-            if distance < bestDistance then best, bestDistance = obj, distance end
+            if distance < bestDistance then best, bestDistance = model, distance end
         end
     end
     return best
@@ -2461,31 +2515,220 @@ function Sea1FarmTarget(level)
     if not best then return nil end
 
     local normal = best[4]
-    local bossRaw, bossName = nil, nil
+    local questLevel = best[2]
+    local bossRaw, bossName, spawnedBoss = nil, nil, nil
     if best[5] then
         bossRaw = best[4]
         bossName = Sea1BossRename[bossRaw] or bossRaw
-        for _, m in ipairs(Sea1Missions) do
-            if m[1] == best[1] and m[2] < best[2] and not m[5] then normal = m[4] end
+
+        -- Sem boss spawnado, mantém a missão normal anterior.
+        -- Quando o boss aparece, troca para o índice real da missão dele.
+        spawnedBoss = FindBossModel({bossName, bossRaw})
+        if spawnedBoss then
+            normal = bossName
+            questLevel = best[2]
+        else
+            for _, m in ipairs(Sea1Missions) do
+                if m[1] == best[1] and m[2] < best[2] and not m[5] then
+                    normal = m[4]
+                    questLevel = m[2]
+                end
+            end
         end
     end
 
     local old = LevelCheckQuest(best[3])
     local giverName = Sea1Giver[best[1]]
+    local bossPart = spawnedBoss and (spawnedBoss:FindFirstChild("HumanoidRootPart")
+        or spawnedBoss:FindFirstChild("Torso") or spawnedBoss.PrimaryPart)
+    local bossPosition = bossPart and bossPart.CFrame
     return {
         NameQuest = best[1],
-        LevelQuest = best[2],
+        LevelQuest = questLevel,
         NameMon = normal,
         CFrameQuest = (giverName and SavedPositions.Quest[giverName]) or (old and old.CFrameQuest),
-        CFrameMon = SavedPositions.NPC[normal] or (old and old.CFrameMon),
+        CFrameMon = bossPosition or SavedPositions.NPC[normal] or (old and old.CFrameMon),
         Boss = bossName,
         BossRaw = bossRaw,
+        SpawnedBoss = spawnedBoss,
     }
+end
+
+local QuestGiverAliases = {
+    Area1Quest = {"Area 1 Quest Giver"}, Area2Quest = {"Area 2 Quest Giver"},
+    MarineQuest3 = {"Marine Quest Giver"}, ZombieQuest = {"Zombie Quest Giver"},
+    SnowMountainQuest = {"Snow Mountain Quest Giver"}, PunkHazardQuest = {"Punk Hazard Quest Giver"},
+    IceSideQuest = {"Ice Side Quest Giver"}, FireSideQuest = {"Fire Side Quest Giver"},
+    ShipQuest1 = {"Ship Quest Giver"}, ShipQuest2 = {"Ship Quest Giver"},
+    FrostQuest = {"Frost Quest Giver"}, ForgottenQuest = {"Forgotten Quest Giver"},
+    MagmaQuest = {"Magma Quest Giver"}, FountainQuest = {"Fountain Quest Giver"},
+    PiratePortQuest = {"Pirate Port Quest Giver"}, AmazonQuest = {"Amazon Quest Giver"},
+    AmazonQuest2 = {"Amazon Quest Giver"}, MarineTreeIsland = {"Marine Tree Island Quest Giver"},
+    DeepForestIsland = {"Deep Forest Island Quest Giver"}, DeepForestIsland2 = {"Deep Forest Island Quest Giver"},
+    DeepForestIsland3 = {"Deep Forest Island Quest Giver"}, HauntedQuest1 = {"Haunted Quest Giver"},
+    HauntedQuest2 = {"Haunted Quest Giver"}, NutsIslandQuest = {"Peanut Scout Quest Giver"},
+    IceCreamIslandQuest = {"Ice Cream Quest Giver"}, CakeQuest1 = {"Cake Quest Giver"},
+    CakeQuest2 = {"Cake Quest Giver"}, ChocQuest1 = {"Chocolate Quest Giver"},
+    ChocQuest2 = {"Chocolate Quest Giver"}, CandyQuest1 = {"Candy Cane Quest Giver"},
+    CandyQuest2 = {"Candy Cane Quest Giver"}, TikiQuest1 = {"Tiki Quest Giver"},
+    TikiQuest2 = {"Tiki Quest Giver"}, TikiQuest3 = {"Tiki Quest Giver"},
+    SubmergedQuest1 = {"Submerged Quest Giver"}, SubmergedQuest2 = {"Submerged Quest Giver"},
+    SubmergedQuest3 = {"Submerged Quest Giver"}
+}
+
+local LevelBossesBySea = {
+    [1] = Sea1BossPool,
+    [2] = {"Diamond", "Jeremy", "Fajita", "Don Swan", "Smoke Admiral", "Cursed Captain",
+        "Awakened Ice Admiral", "Tide Keeper", "Order"},
+    [3] = {"Stone", "Island Empress", "Kilo Admiral", "Captain Elephant", "Beautiful Pirate",
+        "Cake Queen", "Longma", "Soul Reaper", "Cake Prince", "Dough King", "rip_indra", "rip_indra True Form"}
+}
+
+local function ModelPosition(model)
+    if not model then return nil end
+    local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Torso") or model.PrimaryPart
+    if part and part:IsA("BasePart") then return part.CFrame end
+    local ok, pivot = pcall(function() return model:GetPivot() end)
+    return ok and pivot or nil
+end
+
+local QuestGiverPositionCache = {}
+local QuestGiverPositionCacheAt = {}
+local function ResolveQuestGiverPosition(questName)
+    local now = os.clock()
+    if QuestGiverPositionCacheAt[questName] and now - QuestGiverPositionCacheAt[questName] < 8 then
+        return QuestGiverPositionCache[questName]
+    end
+
+    local aliases = {}
+    local sea1Name = Sea1Giver and Sea1Giver[questName]
+    if sea1Name then aliases[#aliases + 1] = sea1Name end
+    for _, name in ipairs(QuestGiverAliases[questName] or {}) do aliases[#aliases + 1] = name end
+    if #aliases == 0 then
+        QuestGiverPositionCacheAt[questName] = now
+        return nil
+    end
+
+    local wanted = {}
+    for _, name in ipairs(aliases) do wanted[NormalizeQuestValue(name)] = true end
+    local npcFolder = Workspace:FindFirstChild("NPCs")
+    local function searchQuestGiver(root)
+        for _, obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("Model") and wanted[NormalizeQuestValue(obj.Name)] then
+                local position = ModelPosition(obj)
+                if position then return position end
+            end
+        end
+        return nil
+    end
+    local found = npcFolder and searchQuestGiver(npcFolder) or nil
+    if not found then found = searchQuestGiver(Workspace) end
+    QuestGiverPositionCache[questName] = found
+    QuestGiverPositionCacheAt[questName] = now
+    return found
+end
+
+local function ResolveEnemySpawnPosition(mobName)
+    if type(mobName) ~= "string" or mobName == "" then return nil end
+    local worldOrigin = Workspace:FindFirstChild("WorldOrigin")
+    local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+    if not spawns then return nil end
+
+    local wanted = NormalizeQuestValue(mobName)
+    local root = Root()
+    local best, bestScore, bestDistance = nil, math.huge, math.huge
+    for _, spawn in ipairs(spawns:GetChildren()) do
+        if spawn:IsA("BasePart") then
+            local name = NormalizeQuestValue(spawn.Name)
+            local score
+            if name == wanted then
+                score = 0
+            elseif name:find(wanted, 1, true) then
+                score = 1
+            elseif wanted:find(name, 1, true) and #name >= 5 then
+                score = 2
+            end
+            if score then
+                local distance = root and (spawn.Position - root.Position).Magnitude or 0
+                if score < bestScore or (score == bestScore and distance < bestDistance) then
+                    best, bestScore, bestDistance = spawn.CFrame, score, distance
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function FindLevelBoss(q)
+    if not q or not q.CFrameMon then return nil end
+    local names = {}
+    if q.Boss then
+        names[#names + 1] = q.Boss
+        if q.BossRaw then names[#names + 1] = q.BossRaw end
+    else
+        for _, name in ipairs(LevelBossesBySea[Sea] or {}) do names[#names + 1] = name end
+    end
+
+    local wanted = {}
+    for _, name in ipairs(names) do
+        if type(name) == "string" then
+            local normalized = NormalizeQuestValue(name)
+            wanted[normalized] = true
+            wanted[NormalizeQuestValue((string.gsub(name, "^The ", "")))] = true
+        end
+    end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local best, bestDistance = nil, 2200
+    for _, model in ipairs(enemies:GetChildren()) do
+        local modelName = NormalizeQuestValue(model.Name)
+        local matches = wanted[modelName] == true
+        if not matches then
+            for wantedName in pairs(wanted) do
+                if wantedName ~= "" and modelName:find(wantedName, 1, true) then
+                    matches = true
+                    break
+                end
+            end
+        end
+        if model:IsA("Model") and matches and Alive(model) then
+            local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
+            if part then
+                local distance = (part.Position - q.CFrameMon.Position).Magnitude
+                if distance < bestDistance then best, bestDistance = model, distance end
+            end
+        end
+    end
+    return best
+end
+
+local function GetBossTargetFromQuest(activeQuest)
+    if type(activeQuest) ~= "table" then return nil end
+    local bossNames = LevelBossesBySea[Sea] or {}
+    for _, targetName in ipairs(activeQuest.Targets or {}) do
+        local normalizedTarget = NormalizeQuestValue(targetName)
+        for _, bossName in ipairs(bossNames) do
+            local normalizedBoss = NormalizeQuestValue(bossName)
+            if normalizedTarget == normalizedBoss
+                or normalizedTarget:find(normalizedBoss, 1, true)
+                or normalizedBoss:find(normalizedTarget, 1, true) then
+                return targetName
+            end
+        end
+    end
+    return nil
 end
 
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
     local q = (Sea == 1 and Sea1FarmTarget(level)) or ApplySea1Positions(LevelCheckQuest(level))
+    if q then
+        local liveQuestPosition = ResolveQuestGiverPosition(q.NameQuest)
+        if liveQuestPosition then q.CFrameQuest = liveQuestPosition end
+        local liveSpawnPosition = not q.SpawnedBoss and ResolveEnemySpawnPosition(q.NameMon)
+        if liveSpawnPosition then q.CFrameMon = liveSpawnPosition end
+    end
     if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
         State.CurrentTask = "Não foi possível identificar a quest deste nível"
         return
@@ -2495,10 +2738,11 @@ function LevelFarmStep()
     State.CurrentTarget = q.NameMon
 
     -- trocar de ilha/quest dispara abandono da missão antiga
-    if LastQuestZone ~= nil and LastQuestZone ~= q.NameQuest then
+    local questKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
+    if LastQuestZone ~= nil and LastQuestZone ~= questKey then
         QuestNeedsAbandon = true
     end
-    LastQuestZone = q.NameQuest
+    LastQuestZone = questKey
 
     -- Missão existe quando Players.<você>.PlayerGui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow.Visible == true
     local hasQuest = QuestWindowVisible()
@@ -2516,7 +2760,68 @@ function LevelFarmStep()
     end
 
     if hasQuest then
-        local boss = q.Boss and FindBossModel({q.Boss, q.BossRaw})
+        local questState, activeQuest = GetCurrentGameQuest()
+        if questState == "active" and activeQuest then
+            local activeQuestName = activeQuest.InternalQuestName
+            local activeTargets = activeQuest.Targets or {}
+            local activeTarget = activeTargets[1]
+
+            if activeQuestName and activeQuestName ~= q.NameQuest then
+                State.CurrentTask = "Missão incorreta; abandonando"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
+            end
+
+            local activeBossTarget = GetBossTargetFromQuest(activeQuest)
+            if q.Boss then
+                for _, targetName in ipairs(activeTargets) do
+                    if NormalizeQuestValue(targetName) == NormalizeQuestValue(q.Boss)
+                        or NormalizeQuestValue(targetName) == NormalizeQuestValue(q.BossRaw) then
+                        activeBossTarget = targetName
+                        break
+                    end
+                end
+            end
+
+            if activeBossTarget then
+                local boss = FindBossModel({activeBossTarget, q.Boss, q.BossRaw})
+                if boss then
+                    State.CurrentTask = "Boss: " .. activeBossTarget
+                    State.CurrentTarget = activeBossTarget
+                    Attack(boss)
+                else
+                    State.CurrentTask = "Aguardando spawn: " .. activeBossTarget
+                    MoveTo(q.CFrameMon.Position)
+                end
+                return
+            end
+
+            if q.SpawnedBoss then
+                State.CurrentTask = "Atualizando missão do boss"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
+            end
+
+            if not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
+                State.CurrentTask = "Missão não corresponde ao NPC; corrigindo"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
+            end
+        elseif questState == "unknown" then
+            State.CurrentTask = "Lendo alvo da missão..."
+            return
+        end
+
+        local boss = q.Boss and FindLevelBoss(q) or nil
         if boss then
             State.CurrentTask = "Boss: " .. q.Boss
             State.CurrentTarget = q.Boss
@@ -3955,17 +4260,62 @@ local function TouchChest(part)
     end
 end
 
--- Só baús com TouchTransmitter (os já coletados perdem o transmitter e somem da lista)
+-- Usa a tag oficial do jogo primeiro e mantém fallback por nome para versões/servidores diferentes.
 local function ChestList()
-    if os.clock() - ChestCacheAt < 0.5 then return ChestCache end
-    ChestCacheAt = os.clock()
+    local now = os.clock()
+    if now - ChestCacheAt < 0.5 then return ChestCache end
+
+    ChestCacheAt = now
     ChestCache = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("BasePart") and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3")
-            and obj:FindFirstChildOfClass("TouchTransmitter") and (ChestSkip[obj] or 0) <= os.clock() then
-            table.insert(ChestCache, obj)
+    local added = {}
+
+    local function AddChestPart(part)
+        if not (part and part:IsA("BasePart") and part.Parent) then return end
+        if added[part] or (ChestSkip[part] or 0) > now then return end
+        if part:GetAttribute("IsDisabled") == true then return end
+        if not part:FindFirstChildOfClass("TouchTransmitter") then return end
+        added[part] = true
+        ChestCache[#ChestCache + 1] = part
+    end
+
+    local function AddTaggedChest(chest)
+        if not (chest and chest.Parent and chest:IsDescendantOf(Workspace)) then return end
+        if chest:GetAttribute("IsDisabled") == true then return end
+        if chest:IsA("BasePart") then
+            AddChestPart(chest)
+            return
+        end
+        if chest:IsA("Model") then
+            local primary = chest.PrimaryPart
+            if primary and primary:FindFirstChildOfClass("TouchTransmitter") then
+                AddChestPart(primary)
+                return
+            end
+        end
+        for _, descendant in ipairs(chest:GetDescendants()) do
+            if descendant:IsA("BasePart") and descendant:FindFirstChildOfClass("TouchTransmitter") then
+                AddChestPart(descendant)
+            end
         end
     end
+
+    local ok, tagged = pcall(CollectionService.GetTagged, CollectionService, "_ChestTagged")
+    if ok and type(tagged) == "table" then
+        for _, chest in ipairs(tagged) do
+            AddTaggedChest(chest)
+        end
+    end
+
+    -- Só faz a varredura pesada quando o servidor não fornece a tag oficial.
+    if #ChestCache == 0 then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart")
+                and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3") then
+                AddChestPart(obj)
+            end
+        end
+    end
+
     return ChestCache
 end
 
