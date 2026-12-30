@@ -304,10 +304,19 @@ local function MoveTo(position, stopDistance)
         if not root then return false end
         local remaining = (root.Position - position).Magnitude
         if remaining <= arrivalDistance then
-            if stopDistance then StopFlight() end
+            if stopDistance then StopFlight() else Goal = nil end
             return true
         end
         task.wait()
+    end
+
+    -- O controlador global pode limpar Goal no último passo; confirma a chegada antes de falhar.
+    if cancelToken == MovementCancelToken then
+        root = Root()
+        if root and (root.Position - position).Magnitude <= arrivalDistance then
+            if stopDistance then StopFlight() else Goal = nil end
+            return true
+        end
     end
     if cancelToken == MovementCancelToken and Goal == position then StopFlight() end
     return false
