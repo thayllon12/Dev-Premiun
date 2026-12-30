@@ -2794,7 +2794,7 @@ function LevelFarmStep()
             local titleMatchesTarget = QuestTextMatchesMob(questTitle, q)
             local targetsReadable = #activeTargets > 0
 
-            if activeQuestName and activeQuestName ~= q.NameQuest then
+            if activeQuestName and activeQuestName ~= q.NameQuest and not titleMatchesTarget then
                 State.CurrentTask = "Missão incorreta; abandonando"
                 if os.clock() >= QuestStartCooldown then
                     Invoke("AbandonQuest")
@@ -2836,21 +2836,20 @@ function LevelFarmStep()
                 return
             end
 
-            if targetsReadable and not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
+            if targetsReadable and not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) and not titleMatchesTarget then
                 State.CurrentTask = "Missão não corresponde ao NPC; corrigindo"
                 if os.clock() >= QuestStartCooldown then
                     Invoke("AbandonQuest")
                     QuestStartCooldown = os.clock() + 1.5
                 end
                 return
-            elseif not targetsReadable and not titleMatchesTarget then
-                State.CurrentTask = "Missão ativa; aguardando leitura do alvo"
-                return
             end
         elseif questState == "unknown" then
             local titleMatchesTarget = QuestTextMatchesMob(QuestText(), q)
             if not titleMatchesTarget then
-                State.CurrentTask = "Missão ativa; aguardando leitura do alvo"
+                State.CurrentTask = "Missão ativa; mantendo alvo atual"
+                local mob = FindMob({q.NameMon})
+                if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
                 return
             end
         end
