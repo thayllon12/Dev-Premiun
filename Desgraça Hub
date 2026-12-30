@@ -2533,7 +2533,10 @@ local QuestGiverAliases = {
     Area1Quest = {"Area 1 Quest Giver"}, Area2Quest = {"Area 2 Quest Giver"},
     MarineQuest3 = {"Marine Quest Giver"}, ZombieQuest = {"Zombie Quest Giver"},
     SnowMountainQuest = {"Snow Mountain Quest Giver"}, PunkHazardQuest = {"Punk Hazard Quest Giver"},
-    IceSideQuest = {"Ice Side Quest Giver"}, ForgottenQuest = {"Forgotten Quest Giver"},
+    IceSideQuest = {"Ice Side Quest Giver"}, FireSideQuest = {"Fire Side Quest Giver"},
+    ShipQuest1 = {"Ship Quest Giver"}, ShipQuest2 = {"Ship Quest Giver"},
+    FrostQuest = {"Frost Quest Giver"}, ForgottenQuest = {"Forgotten Quest Giver"},
+    MagmaQuest = {"Magma Quest Giver"}, FountainQuest = {"Fountain Quest Giver"},
     PiratePortQuest = {"Pirate Port Quest Giver"}, AmazonQuest = {"Amazon Quest Giver"},
     AmazonQuest2 = {"Amazon Quest Giver"}, MarineTreeIsland = {"Marine Tree Island Quest Giver"},
     DeepForestIsland = {"Deep Forest Island Quest Giver"}, DeepForestIsland2 = {"Deep Forest Island Quest Giver"},
@@ -2642,16 +2645,26 @@ local function FindLevelBoss(q)
     local wanted = {}
     for _, name in ipairs(names) do
         if type(name) == "string" then
-            wanted[string.lower(name)] = true
-            wanted[string.lower((string.gsub(name, "^The ", "")))] = true
+            local normalized = NormalizeQuestValue(name)
+            wanted[normalized] = true
+            wanted[NormalizeQuestValue((string.gsub(name, "^The ", "")))] = true
         end
     end
     local enemies = Workspace:FindFirstChild("Enemies")
     if not enemies then return nil end
     local best, bestDistance = nil, 2200
     for _, model in ipairs(enemies:GetChildren()) do
-        if model:IsA("Model") and (wanted[string.lower(model.Name)]
-            or wanted[string.lower((string.gsub(model.Name, "^The ", "")))]) and Alive(model) then
+        local modelName = NormalizeQuestValue(model.Name)
+        local matches = wanted[modelName] == true
+        if not matches then
+            for wantedName in pairs(wanted) do
+                if wantedName ~= "" and modelName:find(wantedName, 1, true) then
+                    matches = true
+                    break
+                end
+            end
+        end
+        if model:IsA("Model") and matches and Alive(model) then
             local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
             if part then
                 local distance = (part.Position - q.CFrameMon.Position).Magnitude
