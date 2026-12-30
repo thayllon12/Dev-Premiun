@@ -4918,7 +4918,7 @@ local function IslandFarmStep()
         local index = ((cursor + offset - 1) % #groups) + 1
         local mob = FindMob(groups[index], false)
         if mob and Alive(mob) then
-            IslandGroupCursor[islandName] = index
+            Env.IslandGroupCursor[islandName] = index
             State.CurrentTask = "Farm All Island: " .. islandName
             State.CurrentTarget = mob.Name
             Attack(mob)
@@ -4940,15 +4940,15 @@ local function IslandFarmStep()
         State.CurrentTask = "Farm All Island: aguardando " .. mobName
         State.CurrentTarget = mobName
         if currentRoot and (currentRoot.Position - spawnCF.Position).Magnitude > 18 then
-            IslandGroupCursor[islandName] = cursor
+            Env.IslandGroupCursor[islandName] = cursor
             Env.IslandWaitStarted[waitKey] = nil
             Goal = spawnCF.Position + Vector3.new(0, 12, 0)
         else
             Goal = nil
-            if not IslandWaitStarted[waitKey] then IslandWaitStarted[waitKey] = os.clock() end
-            if os.clock() - IslandWaitStarted[waitKey] >= 4 then
-                IslandWaitStarted[waitKey] = nil
-                IslandGroupCursor[islandName] = cursor % #groups + 1
+            if not Env.IslandWaitStarted[waitKey] then Env.IslandWaitStarted[waitKey] = os.clock() end
+            if os.clock() - Env.IslandWaitStarted[waitKey] >= 4 then
+                Env.IslandWaitStarted[waitKey] = nil
+                Env.IslandGroupCursor[islandName] = cursor % #groups + 1
             end
         end
     else
@@ -4974,8 +4974,8 @@ local function BoneSpawnPosition()
 end
 
 local function BoneFarmStep()
-    if State.AcceptBoneQuest and not QuestWindowVisible() and os.clock() - BoneQuestCheck >= 5 then
-        BoneQuestCheck = os.clock()
+    if State.AcceptBoneQuest and not QuestWindowVisible() and os.clock() - Env.BoneQuestCheck >= 5 then
+        Env.BoneQuestCheck = os.clock()
         local q = LevelCheckQuest(DataValue("Level") or 0)
         if q and q.NameQuest and q.LevelQuest and q.CFrameQuest then
             local root = Root()
@@ -5049,12 +5049,12 @@ local function BonesUtilityStep()
     end
     if State.AutoSoulReaper then SoulReaperStep()
     elseif State.AutoBone then BoneFarmStep() end
-    if os.clock() - LastBoneBuy >= 3 then
-        LastBoneBuy = os.clock()
+    if os.clock() - Env.LastBoneBuy >= 3 then
+        Env.LastBoneBuy = os.clock()
         if State.AutoRandomBones and (ItemCount("Bones") or 0) >= 50 then Invoke("Bones", "Buy", 1, 1) end
     end
-    if (State.AutoGravestoneLuck or State.AutoGravestonePray) and os.clock() - LastGravestone >= 5 then
-        LastGravestone = os.clock()
+    if (State.AutoGravestoneLuck or State.AutoGravestonePray) and os.clock() - Env.LastGravestone >= 5 then
+        Env.LastGravestone = os.clock()
         if State.AutoGravestonePray then Invoke("gravestoneEvent", 1) end
         if State.AutoGravestoneLuck then Invoke("gravestoneEvent", 2) end
     end
