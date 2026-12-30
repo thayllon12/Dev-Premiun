@@ -43,7 +43,7 @@ local State = {
     SelectedMob = "", AutoKillMob = false, AutoFarmIsland = false, AutoFarmElite = false, SelectedIsland = "",
     AutoEliteHop = false, AutoBone = false, AcceptBoneQuest = false, AutoSoulReaper = false,
     AutoRandomBones = false, AutoGravestoneLuck = false, AutoGravestonePray = false,
-    AutoAttackIndra = false, AutoUnlockHaki = false, AutoSummonIndra = false, AutoDoughFully = false
+    AutoAttackIndra = false, AutoUnlockHaki = false, AutoSummonIndra = false, AutoDoughFully = false, AutoDoughHop = false
 }
 
 Saved = {}
@@ -179,7 +179,7 @@ local function Farming()
         or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob or State.AutoFarmIsland or State.AutoFarmElite
         or State.AutoEliteHop or State.AutoBone or State.AutoSoulReaper or State.AutoRandomBones
         or State.AutoGravestoneLuck or State.AutoGravestonePray or State.AutoAttackIndra or State.AutoUnlockHaki or State.AutoSummonIndra
-        or State.AutoDoughFully
+        or State.AutoDoughFully or State.AutoDoughHop
 end
 
 local FlightCollisionPrepared = false
@@ -1639,6 +1639,8 @@ function ItemCount(key)
 end
 
 DoughCheckAt = 0
+DoughHopAt = 0
+local ServerHop
 local function FarmDough()
     local king = FindMob({"Dough King"}, true)
     if king and Alive(king) then
@@ -1703,6 +1705,10 @@ local function FarmDough()
         if os.clock() - DoughCheckAt >= 10 then
             DoughCheckAt = os.clock()
             Invoke("EliteHunter")
+        end
+        if State.AutoDoughHop and os.clock() - DoughHopAt >= 60 and type(ServerHop) == "function" then
+            DoughHopAt = os.clock()
+            task.spawn(ServerHop)
         end
         StopFlight()
     end
@@ -4183,7 +4189,7 @@ Real(TabFarming, "F_AutoKillCake", "Auto Kill Cake Prince", "AutoKillCake", "swo
 Real(TabFarming, "F_AutoDoughFully", "Auto Dough King [Fully]", "AutoDoughFully", "box")
 Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
 Real(TabFarming, "F_AutoKillDough", "Auto Kill Dough King", "AutoKillDough", "box")
-Stub(TabFarming, "Toggle", "F_AutoDoughHop", "Auto Farm Dough King + Hop", "box")
+Real(TabFarming, "F_AutoDoughHop", "Auto Farm Dough King + Hop", "AutoDoughHop", "box")
 
 TabFarming:AddSection("BONES")
 TabFarming:AddLabel2("Bones: status em tempo real", {Icon = "bug"})
@@ -4637,7 +4643,7 @@ end
 BerryHopBusy = false
 BerryNoTargetSince = 0
 LastBerryHop = 0
-local function ServerHop()
+ServerHop = function()
     if BerryHopBusy or os.clock() - LastBerryHop < 20 then return false end
     BerryHopBusy = true
     LastBerryHop = os.clock()
@@ -5239,7 +5245,7 @@ local function Think()
         ChimneyStep()
         return
     end
-    local boss = (State.AutoKillDough or State.AutoDoughFully or State.DoughFarm) and FindMob({"Dough King"}, true)
+    local boss = (State.AutoKillDough or State.AutoDoughFully or State.DoughFarm or State.AutoDoughHop) and FindMob({"Dough King"}, true)
         or State.AutoKillCake and FindMob({"Cake Prince"}, true)
     if boss then
         State.CurrentTask = "Matando " .. boss.Name
@@ -5319,7 +5325,7 @@ local function Think()
     end
     if State.AutoCandy then
         FarmCandy()
-    elseif State.DoughFarm or State.AutoDoughFully then
+    elseif State.DoughFarm or State.AutoDoughFully or State.AutoDoughHop then
         State.CurrentTask = "Preparando Dough King"
         FarmDough()
     elseif State.Katakuri then
