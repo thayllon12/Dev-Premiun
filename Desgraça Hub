@@ -1341,15 +1341,44 @@ LastEntrance = 0
 local function FindMob(names, stored)
     local root = Root()
     if not root then return nil end
-    local containers = {Workspace:FindFirstChild("Enemies")}
-    if stored then table.insert(containers, ReplicatedStorage) end
+
+    local wanted = {}
+    if type(names) == "string" then
+        wanted[names:lower()] = true
+    elseif type(names) == "table" then
+        for key, value in pairs(names) do
+            if type(value) == "string" then
+                wanted[value:lower()] = true
+            elseif type(key) == "string" and value == true then
+                wanted[key:lower()] = true
+            end
+        end
+    end
+    if next(wanted) == nil then return nil end
+
+    local containers = {}
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if enemies then
+        containers[#containers + 1] = enemies
+    end
+    if stored then
+        containers[#containers + 1] = ReplicatedStorage
+    end
+
     for _, container in ipairs(containers) do
         local best, bestDistance = nil, math.huge
         for _, model in ipairs(container:GetChildren()) do
-            if model:IsA("Model") and table.find(names, model.Name) and Alive(model) then
-                local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso")
-                local distance = (part.Position - root.Position).Magnitude
-                if distance < bestDistance then best, bestDistance = model, distance end
+            if model:IsA("Model") and wanted[model.Name:lower()] then
+                local humanoid = Humanoid(model)
+                local part = model:FindFirstChild("HumanoidRootPart")
+                    or model:FindFirstChild("Torso")
+                    or model.PrimaryPart
+                if humanoid and humanoid.Health > 0 and part and part:IsA("BasePart") then
+                    local distance = (part.Position - root.Position).Magnitude
+                    if distance < bestDistance then
+                        best, bestDistance = model, distance
+                    end
+                end
             end
         end
         if best then return best end
