@@ -664,11 +664,17 @@ local function WorldFruits()
     local found = {}
     for _, obj in ipairs(Workspace:GetChildren()) do
         local isTool = obj:IsA("Tool")
-        if isTool or obj:IsA("Model") then
-            local lower = string.lower(obj.Name)
-            local part = obj:FindFirstChild("Handle")
-            if part and (lower:find("fruit") or (isTool and (obj.Name:find("%-") or IsFruitName(obj.Name)))) then
-                table.insert(found, {obj, part})
+        local isModel = obj:IsA("Model")
+        if isTool or isModel then
+            local lower = obj.Name:lower()
+            local excluded = lower == "fruit1"
+                or lower:find("dealer", 1, true)
+                or lower:find("shop", 1, true)
+            local part = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart")
+            local isFruit = lower:find("fruit", 1, true) ~= nil
+                or (isTool and (obj.Name:find("%-") ~= nil or IsFruitName(obj.Name)))
+            if not excluded and isFruit and part and part:IsA("BasePart") then
+                found[#found + 1] = {obj, part}
             end
         end
     end
@@ -677,11 +683,15 @@ end
 
 local function FindWorldFruit()
     local root = Root()
+    if not root then return nil, nil end
+
     local best, bestPart, bestDistance = nil, nil, math.huge
     for _, entry in ipairs(WorldFruits()) do
-        local distance = root and (entry[2].Position - root.Position).Magnitude or 0
-        if distance < bestDistance then
-            best, bestPart, bestDistance = entry[1], entry[2], distance
+        if entry[1].Parent and entry[2].Parent then
+            local distance = (entry[2].Position - root.Position).Magnitude
+            if distance < bestDistance then
+                best, bestPart, bestDistance = entry[1], entry[2], distance
+            end
         end
     end
     return best, bestPart
