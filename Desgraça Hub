@@ -1,33 +1,33 @@
-Env.URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/main/Env.SnowLib"
+Env.URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/main/SnowLib"
 
 Env.LoadSnowLib = function()
     local httpGet = game and game.HttpGet
     if type(httpGet) ~= "function" then
-        error("Env.SnowLib: game:HttpGet não está disponível neste executor.", 0)
+        error("SnowLib: game:HttpGet não está disponível neste executor.", 0)
     end
 
     local okSource, source = pcall(function()
         return game:HttpGet(Env.URL)
     end)
     if not okSource or type(source) ~= "string" or source == "" then
-        error("Env.SnowLib: falha ao baixar a biblioteca: " .. tostring(source), 0)
+        error("SnowLib: falha ao baixar a biblioteca: " .. tostring(source), 0)
     end
 
     if type(loadstring) ~= "function" then
-        error("Env.SnowLib: loadstring não está disponível neste executor.", 0)
+        error("SnowLib: loadstring não está disponível neste executor.", 0)
     end
 
     local compiler, compileError = loadstring(source)
     if type(compiler) ~= "function" then
-        error("Env.SnowLib: falha ao compilar a biblioteca: " .. tostring(compileError), 0)
+        error("SnowLib: falha ao compilar a biblioteca: " .. tostring(compileError), 0)
     end
 
     local okLibrary, library = pcall(compiler)
     if not okLibrary then
-        error("Env.SnowLib: erro durante a inicialização: " .. tostring(library), 0)
+        error("SnowLib: erro durante a inicialização: " .. tostring(library), 0)
     end
     if type(library) ~= "table" or type(library.CreateWindow) ~= "function" then
-        error("Env.SnowLib: biblioteca carregada sem a API CreateWindow. Verifique a versão publicada.", 0)
+        error("SnowLib: biblioteca carregada sem a API CreateWindow. Verifique a versão publicada.", 0)
     end
     return library
 end
@@ -36,14 +36,14 @@ Env.SnowLib = Env.LoadSnowLib()
 
 Env = getgenv()
 
-Env.Players = game:GetService("Env.Players")
-Env.Workspace = game:GetService("Env.Workspace")
-Env.RunService = game:GetService("Env.RunService")
-Env.ReplicatedStorage = game:GetService("Env.ReplicatedStorage")
-Env.CollectionService = game:GetService("Env.CollectionService")
-Env.HttpService = game:GetService("Env.HttpService")
-Env.TeleportService = game:GetService("Env.TeleportService")
-Env.LocalizationService = game:GetService("Env.LocalizationService")
+Env.Players = game:GetService("Players")
+Env.Workspace = game:GetService("Workspace")
+Env.RunService = game:GetService("RunService")
+Env.ReplicatedStorage = game:GetService("ReplicatedStorage")
+Env.CollectionService = game:GetService("CollectionService")
+Env.HttpService = game:GetService("HttpService")
+Env.TeleportService = game:GetService("TeleportService")
+Env.LocalizationService = game:GetService("LocalizationService")
 
 Env.Player = Env.Players.LocalPlayer
 
@@ -62,7 +62,7 @@ Env.State = {
     AutoSpawnCake = false, AutoKillCake = false, DoughFarm = false,
     AutoKillDough = false, AutoWeapon = false, ManualWeapon = "",
     AutoRandomFruit = false, AutoStore = false, BringFruit = false,
-    TweenFruit = false, Env.FruitESP = false, SelectedChip = "Flame",
+    TweenFruit = false, FruitESP = false, SelectedChip = "Flame",
     AutoBuyChip = false, AutoRaidFull = false, RaidAura = false,
     AutoUnstore = false, AutoLeftover = false, ESPObjects = {},
     LastAction = 0, LastRandom = 0, RandomFruitCooldown = 90,
@@ -98,7 +98,7 @@ Env.Root = function()
 end
 
 Env.Humanoid = function(model)
-    return model and model:FindFirstChildOfClass("Env.Humanoid")
+    return model and model:FindFirstChildOfClass("Humanoid")
 end
 
 Env.Alive = function(model)
@@ -327,7 +327,7 @@ Env.TryEntrance = function(position)
     end
     if not bestEntrance then return false end
 
-    local remotes = Env.ReplicatedStorage:FindFirstChild("Env.Remotes")
+    local remotes = Env.ReplicatedStorage:FindFirstChild("Remotes")
     local commF = remotes and remotes:FindFirstChild("CommF_")
     if not commF then return false end
 
@@ -468,7 +468,7 @@ Env.BASE_FRUIT_ATTACK_INTERVAL = 0.1
 Env.FruitM1Speed
 do
     local modules = Env.ReplicatedStorage:FindFirstChild("Modules")
-    local moduleScript = modules and modules:FindFirstChild("Env.FruitM1Speed")
+    local moduleScript = modules and modules:FindFirstChild("FruitM1Speed")
     if moduleScript and moduleScript:IsA("ModuleScript") then
         local ok, result = pcall(require, moduleScript)
         if ok and type(result) == "table"
@@ -955,7 +955,7 @@ function FarmCandy()
     end
 end
 
-Env.Remotes = Env.ReplicatedStorage:WaitForChild("Env.Remotes")
+Env.Remotes = Env.ReplicatedStorage:WaitForChild("Remotes")
 Env.CommF = Env.Remotes:WaitForChild("CommF_")
 Env.ItemReplicationService, Env.ItemConfig
 Env.KnownFruitSet = {}
@@ -964,8 +964,8 @@ Env.FruitCacheReady = false
 Env.LoadFruitCacheModules = function()
     if Env.FruitCacheReady then return true end
     local ok = pcall(function()
-        Env.ItemReplicationService = require(Env.ReplicatedStorage:WaitForChild("Env.ItemReplicationService", 5))
-        Env.ItemConfig = require(Env.ReplicatedStorage:WaitForChild("Env.ItemConfig", 5))
+        Env.ItemReplicationService = require(Env.ReplicatedStorage:WaitForChild("ItemReplicationService", 5))
+        Env.ItemConfig = require(Env.ReplicatedStorage:WaitForChild("ItemConfig", 5))
     end)
     Env.FruitCacheReady = ok and Env.ItemReplicationService ~= nil and Env.ItemConfig ~= nil
     return Env.FruitCacheReady
@@ -1506,7 +1506,7 @@ end
 Env.QuestWindowVisible = function()
     local gui = Env.Player:FindFirstChild("PlayerGui")
     local hud = gui and gui:FindFirstChild("HUDRoot")
-    local root = hud and hud:FindFirstChild("Env.Root")
+    local root = hud and hud:FindFirstChild("Root")
     local mainHud = root and root:FindFirstChild("HUD")
     local safe = mainHud and mainHud:FindFirstChild("CoreSafeArea")
     local qw = safe and safe:FindFirstChild("QuestWindow")
@@ -2372,7 +2372,7 @@ Env.QuestUpdateConnection = nil
 Env.ConnectQuestUpdate = function()
     if Env.QuestUpdateConnection and Env.QuestUpdateConnection.Connected then return true end
 
-    local remotes = Env.ReplicatedStorage:FindFirstChild("Env.Remotes")
+    local remotes = Env.ReplicatedStorage:FindFirstChild("Remotes")
     local questUpdate = remotes and remotes:FindFirstChild("QuestUpdate")
     if not questUpdate or not questUpdate:IsA("RemoteEvent") then
         return false
@@ -3163,7 +3163,7 @@ do
         local char = Env.Player.Character
         if not char then return nil end
         local hrp = char:FindFirstChild("HumanoidRootPart")
-        local hum = char:FindFirstChildOfClass("Env.Humanoid")
+        local hum = char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum or hum.Health <= 0 then return nil end
         return char, hrp, hum
     end
@@ -3327,7 +3327,7 @@ do
         if enemies then
             for _, en in ipairs(enemies:GetChildren()) do
                 local er = en:FindFirstChild("HumanoidRootPart")
-                local eh = en:FindFirstChildOfClass("Env.Humanoid")
+                local eh = en:FindFirstChildOfClass("Humanoid")
                 if er and eh and eh.Health > 0 and (er.Position - hrp.Position).Magnitude <= 180 then
                     local t = er.CFrame * CFrame.new(0, 8, 0)
                     if (hrp.Position - t.Position).Magnitude > 10 then
@@ -3964,7 +3964,7 @@ end
 
 -- ===== TABS (ordem e nomes definidos pelo usuário) =====
 Env.TabInfo = Env.Window:AddTab({Title = "Info And Status", Icon = "info"})
-Env.TabFarming = Env.Window:AddTab({Title = "Env.Farming", Icon = "swords"})
+Env.TabFarming = Env.Window:AddTab({Title = "Farming", Icon = "swords"})
 Env.TabEvents = Env.Window:AddTab({Title = "Events", Icon = "gift"})
 Env.TabSettings = Env.Window:AddTab({Title = "Settings", Icon = "settings"})
 Env.TabFishing = Env.Window:AddTab({Title = "Fishing", Icon = "globe"})
@@ -3974,7 +3974,7 @@ Env.TabMirage = Env.Window:AddTab({Title = "Miragem And Race", Icon = "star"})
 Env.TabVolcano = Env.Window:AddTab({Title = "Volcano Event", Icon = "flame"})
 Env.TabStats = Env.Window:AddTab({Title = "Stats And Esp", Icon = "sliders-horizontal"})
 Env.TabRaid = Env.Window:AddTab({Title = "Fruits And Raid", Icon = "cherry"})
-Env.TabPlayer = Env.Window:AddTab({Title = "Local Env.Player", Icon = "user"})
+Env.TabPlayer = Env.Window:AddTab({Title = "Local Player", Icon = "user"})
 Env.TabTeleport = Env.Window:AddTab({Title = "Teleport", Icon = "send"})
 Env.TabShopping = Env.Window:AddTab({Title = "Shopping", Icon = "box"})
 Env.TabMisc = Env.Window:AddTab({Title = "Miscellaneous", Icon = "bug"})
@@ -4213,7 +4213,7 @@ Env.Real(Env.TabFarming, "F_AutoFarmElite", "Auto Farm Elite", "AutoFarmElite", 
 Env.Real(Env.TabFarming, "F_AutoEliteHop", "Auto Farm Elite + Hop", "AutoEliteHop", "crown")
 
 Env.TabFarming:AddSection("RIP INDRA")
-Env.Real(Env.TabFarming, "F_AutoAttackIndra", "Auto Env.Attack Rip Indra", "AutoAttackIndra", "ghost")
+Env.Real(Env.TabFarming, "F_AutoAttackIndra", "Auto Attack Rip Indra", "AutoAttackIndra", "ghost")
 Env.Real(Env.TabFarming, "F_AutoUnlockHaki", "Auto Unlocked Haki", "AutoUnlockHaki", "eye")
 Env.Real(Env.TabFarming, "F_AutoSummonIndra", "Auto Summon Rip Indra", "AutoSummonIndra", "ghost")
 -- Instructions removed; the status is shown in the live task field.
@@ -4288,8 +4288,8 @@ Env.Real(Env.TabEvents, "AutoGiftAction", "Auto Gift Action", "AutoGiftAction", 
 
 -- ===== SETTINGS =====
 Env.TabSettings:AddSection("Combat")
-Env.Real(Env.TabSettings, "FastAttack", "Fast Env.Attack", "FastAttack", "sword")
-Env.Real(Env.TabSettings, "WindyAttack", "Windy Env.Attack", "WindyAttack", "zap")
+Env.Real(Env.TabSettings, "FastAttack", "Fast Attack", "FastAttack", "sword")
+Env.Real(Env.TabSettings, "WindyAttack", "Windy Attack", "WindyAttack", "zap")
 Env.Real(Env.TabSettings, "BringNPC", "Bring NPC", "BringNPC", "user")
 
 Env.TabSettings:AddSection("Movement")
@@ -4368,7 +4368,7 @@ Env.Stub(Env.TabVolcano, "Toggle", "PH_Volcano_Auto", "Auto Volcano Event", "fla
 Env.TabStats:AddSection("Points")
 Env.Stub(Env.TabStats, "Button", "PH_Stat_Reset", "Refund all points", "sliders-horizontal")
 Env.TabStats:AddSection("ESP")
-Env.Real(Env.TabStats, "FruitsESP", "Fruits ESP", "Env.FruitESP", "eye")
+Env.Real(Env.TabStats, "FruitsESP", "Fruits ESP", "FruitESP", "eye")
 
 -- ===== FRUITS AND RAID =====
 Env.TabRaid:AddSection("Fruit Automation")
@@ -4474,7 +4474,7 @@ end
 Env.BringNPCOriginals = {}
 Env.RestoreBroughtNPCs = function()
     for npc, saved in pairs(Env.BringNPCOriginals) do
-        local humanoid = npc:FindFirstChildOfClass("Env.Humanoid")
+        local humanoid = npc:FindFirstChildOfClass("Humanoid")
         if humanoid then
             humanoid.WalkSpeed = saved.WalkSpeed
             humanoid.JumpPower = saved.JumpPower
@@ -4497,7 +4497,7 @@ task.spawn(function()
                     pcall(sethiddenproperty, Env.Player, "SimulationRadius", math.huge)
                 end
                 for _, npc in ipairs(enemies:GetChildren()) do
-                    local humanoid = npc:FindFirstChildOfClass("Env.Humanoid")
+                    local humanoid = npc:FindFirstChildOfClass("Humanoid")
                     local root = npc:FindFirstChild("HumanoidRootPart")
                     if (npc.Name == AnchorName or Priority == 4) and humanoid and root and humanoid.Health > 0
                         and (root.Position - Anchor).Magnitude <= 350
@@ -5395,7 +5395,7 @@ task.spawn(function()
             local ok, err = pcall(Env.Think)
             if not ok then
                 LastError = debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)
-                warn("[Desgraca Hub] Env.Think error:\\n" .. LastError)
+                warn("[Desgraca Hub] Think error:\\n" .. LastError)
             end
         end
     end
@@ -5511,4 +5511,4 @@ if Saved.AttackDistance then Env.State.AttackDistance = Saved.AttackDistance end
 if Saved.ActionDelay then Env.State.ActionDelay = Saved.ActionDelay end
 if Saved.SelectedChip then Env.State.SelectedChip = Saved.SelectedChip end
 
-print("[Desgraca Hub] Loaded with Env.SnowLib " .. tostring(Env.SnowLib.Version))
+print("[Desgraca Hub] Loaded with SnowLib " .. tostring(Env.SnowLib.Version))
