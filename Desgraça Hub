@@ -2703,13 +2703,30 @@ local function FindLevelBoss(q)
     return best
 end
 
+local function GetBossTargetFromQuest(activeQuest)
+    if type(activeQuest) ~= "table" then return nil end
+    local bossNames = LevelBossesBySea[Sea] or {}
+    for _, targetName in ipairs(activeQuest.Targets or {}) do
+        local normalizedTarget = NormalizeQuestValue(targetName)
+        for _, bossName in ipairs(bossNames) do
+            local normalizedBoss = NormalizeQuestValue(bossName)
+            if normalizedTarget == normalizedBoss
+                or normalizedTarget:find(normalizedBoss, 1, true)
+                or normalizedBoss:find(normalizedTarget, 1, true) then
+                return targetName
+            end
+        end
+    end
+    return nil
+end
+
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
     local q = (Sea == 1 and Sea1FarmTarget(level)) or ApplySea1Positions(LevelCheckQuest(level))
     if q then
         local liveQuestPosition = ResolveQuestGiverPosition(q.NameQuest)
         if liveQuestPosition then q.CFrameQuest = liveQuestPosition end
-        local liveSpawnPosition = ResolveEnemySpawnPosition(q.NameMon)
+        local liveSpawnPosition = not q.SpawnedBoss and ResolveEnemySpawnPosition(q.NameMon)
         if liveSpawnPosition then q.CFrameMon = liveSpawnPosition end
     end
     if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
@@ -2758,35 +2775,37 @@ function LevelFarmStep()
                 return
             end
 
+            local activeBossTarget = GetBossTargetFromQuest(activeQuest)
             if q.Boss then
-                local bossMission = false
                 for _, targetName in ipairs(activeTargets) do
                     if NormalizeQuestValue(targetName) == NormalizeQuestValue(q.Boss)
                         or NormalizeQuestValue(targetName) == NormalizeQuestValue(q.BossRaw) then
-                        bossMission = true
-                        activeTarget = targetName
+                        activeBossTarget = targetName
                         break
                     end
                 end
-                if bossMission then
-                    local boss = FindBossModel({activeTarget, q.Boss, q.BossRaw})
-                    if boss then
-                        State.CurrentTask = "Boss: " .. q.Boss
-                        State.CurrentTarget = q.Boss
-                        Attack(boss)
-                    else
-                        State.CurrentTask = "Aguardando spawn: " .. q.Boss
-                        MoveTo(q.CFrameMon.Position)
-                    end
-                    return
-                elseif q.SpawnedBoss and q.LevelQuest > 0 then
-                    State.CurrentTask = "Atualizando missão do boss"
-                    if os.clock() >= QuestStartCooldown then
-                        Invoke("AbandonQuest")
-                        QuestStartCooldown = os.clock() + 1.5
-                    end
-                    return
+            end
+
+            if activeBossTarget then
+                local boss = FindBossModel({activeBossTarget, q.Boss, q.BossRaw})
+                if boss then
+                    State.CurrentTask = "Boss: " .. activeBossTarget
+                    State.CurrentTarget = activeBossTarget
+                    Attack(boss)
+                else
+                    State.CurrentTask = "Aguardando spawn: " .. activeBossTarget
+                    MoveTo(q.CFrameMon.Position)
                 end
+                return
+            end
+
+            if q.SpawnedBoss then
+                State.CurrentTask = "Atualizando missão do boss"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
             end
 
             if not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
