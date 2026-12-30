@@ -126,18 +126,11 @@ function HoldAt(pos, seconds)
     HoldUntil = os.clock() + (seconds or 20)
 end
 
-Connections.Hold = RunService.Stepped:Connect(function()
-    if not HoldPos or os.clock() >= HoldUntil then return end
-    local root = Root()
-    local humanoid = Humanoid(Character())
-    if not root or not humanoid or humanoid.Health <= 0 then return end
-    humanoid.Sit = false
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
-    if (root.Position - HoldPos).Magnitude > 2 then
-        root.CFrame = CFrame.new(HoldPos) * root.CFrame.Rotation
-    end
-end)
+-- HoldAt mantém somente o estado lógico; não interfere nas físicas.
+function HoldAt(pos, seconds)
+    HoldPos = pos
+    HoldUntil = os.clock() + (seconds or 20)
+end
 
 SeaPoints = {
     [1] = {
@@ -222,14 +215,10 @@ local function StopFlight()
     TurboTime = 0
     Anchor = nil
     AnchorName = nil
-    local root = Root()
-    if root then
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-    end
     ReleaseFlight()
 end
 
+-- ÚNICO controlador global de movimento do hub.
 Connections.Flight = RunService.Stepped:Connect(function(_, delta)
     local root = Root()
     local humanoid = Humanoid(Character())
@@ -243,54 +232,25 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
         LastPosition = nil
         return
     end
-    if LastPosition then
-        local drift = (root.Position - LastPosition).Magnitude
-        if drift > 1500 then
-            if State.Turbo and os.clock() - TurboLastFast < 1.5 then TurboBlocked = os.clock() + TurboRecharge end
-            LastPosition = nil
-            StopFlight()
-            return
-        elseif drift > 25 and State.Turbo and os.clock() - TurboLastFast < 1.5 then
-            TurboBlocked = os.clock() + TurboRecharge
-            TurboTime = 0
-            TurboUsed = 0
-        end
-    end
-    PrepareFlightCollisions()
-    local clip = root:FindFirstChild("DesgracaClip")
-    if not clip then
-        clip = Instance.new("BodyVelocity")
-        clip.Name = "DesgracaClip"
-        clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-        clip.Velocity = Vector3.zero
-        clip.Parent = root
-    end
-    humanoid.Sit = false
+
     local offset = Goal - root.Position
+    local remaining = offset.Magnitude
+    if remaining <= 3 then
+        Goal = nil
+        LastPosition = nil
+        return
+    end
+
     local speed = FlightSpeed
-    local limit = 0
-    if State.Turbo then
-        if os.clock() < TurboBlocked then
-            speed = math.min(FlightSpeed, 300)
-        elseif Priority == 4 then
-            limit = 500
-        elseif Priority == 1 and (State.Katakuri or State.DoughFarm)
-            and (root.Position - CakeCenter).Magnitude <= 1500 and (Goal - CakeCenter).Magnitude <= 1500 then
-            limit = 1000
-        end
-    end
-    if os.clock() - TurboLastFast >= TurboPause then TurboUsed = 0 end
-    local dt = math.min(delta, 0.1)
-    if limit > 0 and TurboUsed < TurboMax and offset.Magnitude > speed * dt then
-        TurboUsed += dt
-        TurboLastFast = os.clock()
-        speed = 300 + (limit - 300) * math.min(TurboUsed / 0.5, 1)
-    end
-    local step = speed * dt
-    local position = offset.Magnitude <= step and Goal or root.Position + offset.Unit * step
-    root.CFrame = CFrame.new(position) * root.CFrame.Rotation
-    LastPosition = position
-    root.AssemblyLinearVelocity = Vector3.zero
+    if State.Turbo and remaining <= 500 then speed = math.max(speed, 1500) end
+    local dt = math.min(math.max(delta, 0), 0.05)
+    if dt <= 0 then return end
+    local step = math.min(remaining, speed * dt)
+    local nextPosition = root.Position + offset.Unit * step
+
+    -- Movimento por CFrame sem BodyMover e sem alterar a velocidade do pulo.
+    root.CFrame = CFrame.new(nextPosition) * root.CFrame.Rotation
+    LastPosition = nextPosition
 end)
 
 local function TryEntrance(position)
@@ -714,11 +674,7 @@ local function Attack(model)
     local root = Root()
     if not root then return false end
     local distance = (root.Position - position).Magnitude
-    if State.Turbo and Priority == 4 and distance <= 350 then
-        Goal = position
-        root.CFrame = CFrame.new(position) * root.CFrame.Rotation
-        LastPosition = position
-    elseif distance > 40 then
+    if distance > 40 then
         MoveTo(position)
     else
         Goal = position
@@ -4447,7 +4403,7 @@ end)
 ChestCacheAt = 0
 ChestCache = {}
 ChestSkip = {}
-DarkbeardAltar = nil -- Vector3 do altar no centro do Dark Arena (Segunda Sea). Preencher.
+DarkbeardAltar = Vector3.new(3777, 14, -3499) -- altar central da Dark Arena (Sea 2)
 StopItemNames = {"God's Chalice", "Sweet Chalice", "Fist of Darkness"}
 BerryCacheAt = 0
 BerryCache = {}
@@ -4544,20 +4500,8 @@ local function StopItemReached()
 end
 
 -- Turbo: avança em degraus de velocidade alta até o alvo (baús a até 500 studs)
-local function TurboMoveTo(target, speed)
-    StopFlight()
-    local deadline = os.clock() + 5
-    while Running and os.clock() < deadline do
-        local root = Root()
-        if not root or not (State.AutoFarmChest or State.AutoSpawnDarkbeard) then return false end
-        local offset = target - root.Position
-        if offset.Magnitude <= 6 then return true end
-        local dt = task.wait()
-        local step = math.min(offset.Magnitude, speed * dt)
-        root.CFrame = CFrame.new(root.Position + offset.Unit * step) * root.CFrame.Rotation
-        root.AssemblyLinearVelocity = Vector3.zero
-    end
-    return false
+local function TurboMoveTo(target, _speed)
+    return MoveTo(target)
 end
 
 local function ChestDone(part)
@@ -4771,33 +4715,54 @@ local function SelectedMobStep()
     return true
 end
 
--- Spawn do Darkbeard: segurar o Fist of Darkness e entrar no altar do Dark Arena
+-- Darkbeard: fluxo dedicado, sem deixar Berry assumir a automação.
 function DarkbeardSpawnStep()
     if not State.AutoSpawnDarkbeard then return false end
+    if Sea ~= 2 then
+        State.CurrentTask = "Darkbeard: disponível apenas no Sea 2"
+        StopFlight()
+        return true
+    end
+    local existing = FindMob({"Darkbeard"}, false)
+    if existing and Alive(existing) then
+        State.CurrentTask = "Darkbeard: já está spawnado"
+        State.CurrentTarget = "Darkbeard"
+        StopFlight()
+        return true
+    end
     local fist = FindTool(function(item) return item.Name == "Fist of Darkness" end)
     if not fist then
-        State.CurrentTask = "Darkbeard: sem Fist of Darkness"
-        return false
+        State.CurrentTask = "Darkbeard: aguardando Fist of Darkness"
+        State.CurrentTarget = "Fist of Darkness"
+        StopFlight()
+        return true
     end
-    if not DarkbeardAltar then
-        State.CurrentTask = "Darkbeard: configure DarkbeardAltar no script"
-        return false
+    local humanoid = Humanoid(Character())
+    if humanoid and fist.Parent ~= Character() then pcall(function() humanoid:EquipTool(fist) end) end
+    local root = Root()
+    if not root then return true end
+    local altarTarget = DarkbeardAltar + Vector3.new(0, 2, 0)
+    if (root.Position - altarTarget).Magnitude > 7 then
+        State.CurrentTask = "Darkbeard: indo ao altar"
+        State.CurrentTarget = "Dark Arena Altar"
+        MoveTo(altarTarget)
+    else
+        State.CurrentTask = "Darkbeard: aguardando ativação do altar"
+        State.CurrentTarget = "Dark Arena Altar"
+        Goal = nil
     end
-    if fist.Parent ~= Character() then
-        local humanoid = Humanoid(Character())
-        if humanoid then humanoid:EquipTool(fist) end
-    end
-    State.CurrentTask = "Darkbeard: indo ao altar"
-    MoveTo(DarkbeardAltar + Vector3.new(0, 3, 0))
     return true
 end
 
--- Matar o Darkbeard quando ele estiver spawnado
 function DarkbeardKillStep()
-    if not State.AutoKillDarkbeard then return false end
-    local boss = FindMob({"Darkbeard"}, true)
-    if not boss then return false end
-    State.CurrentTask = "Darkbeard: matando"
+    local boss = FindMob({"Darkbeard"}, false)
+    if not boss or not Alive(boss) then
+        State.CurrentTask = "Darkbeard: aguardando spawn"
+        State.CurrentTarget = "Darkbeard"
+        StopFlight()
+        return false
+    end
+    State.CurrentTask = "Darkbeard: atacando"
     State.CurrentTarget = boss.Name
     Attack(boss)
     return true
@@ -4864,9 +4829,20 @@ local function Think()
     if State.AutoChimney and ChimneyStep and ChimneyStep() then
         return
     end
+    if State.AutoKillDarkbeard or State.AutoSpawnDarkbeard then
+        local darkbeard = State.AutoKillDarkbeard and FindMob({"Darkbeard"}, false) or nil
+        if darkbeard and Alive(darkbeard) then
+            DarkbeardKillStep()
+        elseif State.AutoSpawnDarkbeard then
+            DarkbeardSpawnStep()
+        else
+            State.CurrentTask = "Darkbeard: aguardando spawn"
+            State.CurrentTarget = "Darkbeard"
+            StopFlight()
+        end
+        return
+    end
     if State.AutoFarmChest and ChestStep() then return end
-    if State.AutoKillDarkbeard and DarkbeardKillStep() then return end
-    if State.AutoSpawnDarkbeard and DarkbeardSpawnStep() then return end
     if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
     if State.AutoKillMob and SelectedMobStep() then return end
     if State.AutoFarmNearest then
