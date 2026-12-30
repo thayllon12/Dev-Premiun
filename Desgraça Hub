@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local Player = Players.LocalPlayer
@@ -38,7 +39,8 @@ local State = {
     AutoFarmLevel = false, AutoFarmNearest = false, AutoFactory = false, AutoCandy = false, AutoChimney = false,
     AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
     AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
-    AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-"
+    AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-",
+    SelectedMob = "", AutoKillMob = false
 }
 
 Saved = {}
@@ -154,6 +156,29 @@ SeaPoints = {
     },
 }
 
+-- Entrances oficiais usados pelo fluxo de teleporte do Quantum/Flazhy.
+SeaEntrances = {
+    [1] = {
+        Vector3.new(-7894.62, 5545.49, -380.25),
+        Vector3.new(-4607.82, 872.54, -1667.56),
+        Vector3.new(61163.85, 11.76, 1819.78),
+        Vector3.new(3876.28, 35.11, -1939.32),
+    },
+    [2] = {
+        Vector3.new(-288.46, 306.13, 598),
+        Vector3.new(2284.91, 15.15, 905.48),
+        Vector3.new(923.21, 126.98, 32852.83),
+        Vector3.new(-6508.56, 89.03, -132.84),
+    },
+    [3] = {
+        Vector3.new(-5058, 314, -3170),
+        Vector3.new(-12463, 374, -7550),
+        Vector3.new(5670, 1020, -340),
+        Vector3.new(28286, 14897, 103),
+    },
+}
+EntranceCooldownAt = 0
+
 -- CORREÇÃO: inclui Nearest e Factory, senão o loop de farm nunca roda para eles
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
@@ -161,7 +186,7 @@ local function Farming()
         or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit or State.AutoXmasRoll
         or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel or State.AutoFarmNearest or State.AutoFactory
         or State.AutoFarmChest or State.AutoSpawnDarkbeard or State.AutoKillDarkbeard
-        or State.AutoFarmBerry or State.AutoFarmBerryHop
+        or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob
 end
 
 local FlightCollisionPrepared = false
@@ -268,18 +293,66 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
     root.AssemblyLinearVelocity = Vector3.zero
 end)
 
-local function MoveTo(position)
+local function TryEntrance(position)
+    local root = Root()
+    local entrances = SeaEntrances[Sea] or {}
+    if not root or #entrances == 0 or os.clock() - EntranceCooldownAt < 5 then return false end
+
+    local targetDistance = (position - root.Position).Magnitude
+    if targetDistance < 1000 then return false end
+
+    local bestEntrance, bestTargetDistance = nil, math.huge
+    for _, entrance in ipairs(entrances) do
+        local fromPlayer = (entrance - root.Position).Magnitude
+        local fromTarget = (entrance - position).Magnitude
+        if fromPlayer > 300 and fromTarget < targetDistance and fromTarget < bestTargetDistance then
+            bestEntrance, bestTargetDistance = entrance, fromTarget
+        end
+    end
+    if not bestEntrance then return false end
+
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    if not commF then return false end
+
+    EntranceCooldownAt = os.clock()
+    StopFlight()
+    local ok = pcall(function()
+        commF:InvokeServer("requestEntrance", bestEntrance)
+    end)
+    if not ok then return false end
+
+    task.wait(0.1)
+    root = Root()
+    if root then
+        root.CFrame = root.CFrame + Vector3.new(0, 20, 0)
+        root.AssemblyLinearVelocity = Vector3.zero
+    end
+    task.wait(0.5)
+    return true
+end
+
+local function MoveTo(position, stopDistance)
     local root = Root()
     if not root or not Farming() then return false end
+    TryEntrance(position)
+    root = Root()
+    if not root then return false end
+
     local cancelToken = MovementCancelToken
     Goal = position
     local started = Priority
+    local arrivalDistance = math.max(6, tonumber(stopDistance) or 6)
     local limit = os.clock() + (position - root.Position).Magnitude / math.max(FlightSpeed, 1) + 3
     while Running and cancelToken == MovementCancelToken and Goal == position and Farming() and os.clock() < limit do
         if Priority > started then return false end
         root = Root()
         if not root then return false end
-        if (root.Position - position).Magnitude <= 6 then return true end
+        local remaining = (root.Position - position).Magnitude
+        if remaining <= arrivalDistance then
+            if stopDistance then StopFlight() end
+            return true
+        end
         task.wait()
     end
     if cancelToken == MovementCancelToken and Goal == position then StopFlight() end
@@ -4014,8 +4087,10 @@ Real(TabFarming, "F_AutoFarmBerry", "Auto Farm Berry", "AutoFarmBerry", "cherry"
 Real(TabFarming, "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "AutoFarmBerryHop", "globe")
 
 TabFarming:AddSection("FARM MOB")
-Stub(TabFarming, "Dropdown", "F_SelectMob", "Select Mob", "skull")
-Stub(TabFarming, "Toggle", "F_AutoKillMob", "Auto Kill Mob", "skull")
+TabFarming:AddDropdown("F_SelectMob", {Title = "Select Mob", Icon = "skull",
+    Values = MobLists[Sea] or MobLists[1], Default = State.SelectedMob,
+    Callback = function(v) State.SelectedMob = v end})
+Real(TabFarming, "F_AutoKillMob", "Auto Kill Mob", "AutoKillMob", "skull")
 
 TabFarming:AddSection("FARM ALL ISLAND")
 Stub(TabFarming, "Dropdown", "F_SelectIsland", "Select Island", "globe")
@@ -4462,28 +4537,39 @@ function ChestStep()
     if item then
         State.AutoFarmChest = false
         State.CurrentTask = "Chest: parou, pegou " .. item
+        StopFlight()
         return false
     end
+
     local part, distance = NearestChest()
     if not part then
         State.CurrentTask = "Chest: procurando baús"
         return false
     end
+
     local root = Root()
     if not root then return false end
     State.CurrentTarget = part.Name
     local target = part.Position + Vector3.new(0, 3, 0)
 
-    if distance <= 500 then
-        if State.AutoChestBypass then
-            State.CurrentTask = "Chest: bypass (teleporte)"
-            StopFlight()
-            root.CFrame = CFrame.new(target)
-            root.AssemblyLinearVelocity = Vector3.zero
-        else
-            State.CurrentTask = "Chest: turbo"
-            if not TurboMoveTo(target, 500) then return true end
+    if State.AutoChestBypass then
+        if distance > 500 then
+            State.CurrentTask = "Chest: aproximando para bypass (500)"
+            MoveTo(target, 500)
+            return true
         end
+
+        State.CurrentTask = "Chest: bypass (teleporte)"
+        StopFlight()
+        root = Root()
+        if not root then return false end
+        root.CFrame = CFrame.new(target) * root.CFrame.Rotation
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        task.wait(0.08)
+    elseif distance <= 500 then
+        State.CurrentTask = "Chest: turbo"
+        if not TurboMoveTo(target, 500) then return true end
     else
         State.CurrentTask = "Chest: indo até o baú"
         if not MoveTo(target) then return true end
@@ -4493,55 +4579,193 @@ function ChestStep()
     return true
 end
 
--- Berry (baseado no Relz Hub): arbustos em Workspace.Map com "{...}" no nome e folder "Berries"
--- com atributos "*_BerryCFrame". Vai até a berry mais próxima e aperta E.
+-- Server hop usado pelo farm de Berry quando o servidor não possui arbustos disponíveis.
+BerryHopBusy = false
+BerryNoTargetSince = 0
+LastBerryHop = 0
+local function ServerHop()
+    if BerryHopBusy or os.clock() - LastBerryHop < 20 then return false end
+    BerryHopBusy = true
+    LastBerryHop = os.clock()
+    State.CurrentTask = "Berry: procurando outro servidor"
+
+    local cursor = nil
+    for page = 1, 3 do
+        local url = "https://games.roblox.com/v1/games/" .. tostring(game.PlaceId)
+            .. "/servers/Public?sortOrder=Asc&limit=100"
+        if cursor then url = url .. "&cursor=" .. HttpService:UrlEncode(cursor) end
+
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if not ok or type(body) ~= "string" then break end
+
+        local decodedOk, data = pcall(function() return HttpService:JSONDecode(body) end)
+        if not decodedOk or type(data) ~= "table" then break end
+
+        local candidates = {}
+        for _, server in ipairs(data.data or {}) do
+            if server.id and server.id ~= game.JobId
+                and (server.playing or 0) < (server.maxPlayers or 0) then
+                table.insert(candidates, server)
+            end
+        end
+        table.sort(candidates, function(a, b)
+            return (a.playing or 0) < (b.playing or 0)
+        end)
+
+        for _, server in ipairs(candidates) do
+            local teleported = pcall(function()
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, Player)
+            end)
+            if teleported then
+                task.delay(15, function() BerryHopBusy = false end)
+                return true
+            end
+        end
+
+        cursor = data.nextPageCursor
+        if not cursor then break end
+    end
+
+    BerryHopBusy = false
+    State.CurrentTask = "Berry: não foi possível trocar de servidor"
+    return false
+end
+
+-- BerryBush usa tags e atributos _BerryCFrame; a coleta é confirmada pelo RF/ClaimBerry.
 function BerryStep()
-    if os.clock() - BerryCacheAt >= 1 then
-        BerryCacheAt = os.clock()
-        BerryCache = {}
-        local map = Workspace:FindFirstChild("Map")
-        for _, bush in ipairs(map and map:GetDescendants() or {}) do
-            local folder = bush:FindFirstChild("Berries")
-            if string.find(bush.Name, "{", 1, true) and string.find(bush.Name, "}", 1, true) and folder then
-                local hasBerry = false
-                for key in pairs(folder:GetAttributes()) do
-                    if string.find(key, "_BerryCFrame", 1, true) then hasBerry = true break end
+    local root = Root()
+    if not root then return false end
+
+    local bestBush, bestKey, bestCFrame
+    local bestDistance = math.huge
+    local seen = {}
+
+    local ok, tagged = pcall(CollectionService.GetTagged, CollectionService, "BerryBush")
+    if ok and type(tagged) == "table" then
+        for _, taggedBush in ipairs(tagged) do
+            local bush = taggedBush and taggedBush.Parent
+            if bush and bush:IsDescendantOf(Workspace) and not seen[bush] then
+                seen[bush] = true
+                local baseCFrame = bush:GetAttribute("CFrame")
+                if typeof(baseCFrame) ~= "CFrame" then
+                    if bush:IsA("Model") then
+                        baseCFrame = bush:GetPivot()
+                    elseif bush:IsA("BasePart") then
+                        baseCFrame = bush.CFrame
+                    end
                 end
-                if hasBerry then
-                    for _, berry in ipairs(folder:GetChildren()) do
-                        table.insert(BerryCache, berry)
+
+                if typeof(baseCFrame) == "CFrame" then
+                    for key, value in pairs(taggedBush:GetAttributes()) do
+                        if type(value) == "string" and #value > 0
+                            and key:sub(1, 12) == "_BerryCFrame" then
+                            local localCFrame = bush:GetAttribute(key)
+                            if typeof(localCFrame) == "CFrame" then
+                                local worldCFrame = baseCFrame:ToWorldSpace(localCFrame)
+                                local distance = (worldCFrame.Position - root.Position).Magnitude
+                                if (BerrySkip[bush] or 0) <= os.clock() and distance < bestDistance then
+                                    bestBush, bestKey, bestCFrame = bush, key, worldCFrame
+                                    bestDistance = distance
+                                end
+                            end
+                        end
                     end
                 end
             end
         end
     end
 
-    local root = Root()
-    if not root then return false end
-    local best, bestPos, bestDistance = nil, nil, math.huge
-    for _, berry in ipairs(BerryCache) do
-        if berry.Parent and (BerrySkip[berry] or 0) <= os.clock() then
-            local pos = berry:GetPivot().Position
-            local distance = (pos - root.Position).Magnitude
-            if distance < bestDistance then best, bestPos, bestDistance = berry, pos, distance end
-        end
-    end
-    if not best then
+    if not bestBush or not bestKey or not bestCFrame then
         State.CurrentTask = "Berry: procurando berries"
-        return false
+        State.CurrentTarget = "Nenhuma"
+        if State.AutoFarmBerryHop then
+            if BerryNoTargetSince == 0 then BerryNoTargetSince = os.clock() end
+            if os.clock() - BerryNoTargetSince >= 5 then
+                task.spawn(ServerHop)
+            end
+        else
+            BerryNoTargetSince = 0
+        end
+        return true
     end
 
+    BerryNoTargetSince = 0
     State.CurrentTask = "Berry: coletando"
-    State.CurrentTarget = "Berry"
-    if MoveTo(bestPos + Vector3.new(0, 3, 0)) then
-        local prompt = best:FindFirstChildWhichIsA("ProximityPrompt", true)
-        if prompt and fireproximityprompt then
-            pcall(fireproximityprompt, prompt)
-        elseif typeof(sendKeyEvent) == "function" then
-            pcall(sendKeyEvent, "E")
+    State.CurrentTarget = bestBush.Name .. " / " .. bestKey
+
+    if not MoveTo(bestCFrame.Position + Vector3.new(0, 2, 0)) then return true end
+
+    root = Root()
+    if root and (root.Position - bestCFrame.Position).Magnitude <= 60 then
+        local modules = ReplicatedStorage:FindFirstChild("Modules")
+        local net = modules and modules:FindFirstChild("Net")
+        local claim = net and net:FindFirstChild("RF/ClaimBerry")
+        if claim and claim:IsA("RemoteFunction") then
+            local claimed = pcall(function()
+                claim:InvokeServer(bestBush.Name, bestKey)
+            end)
+            if not claimed then
+                BerrySkip[bestBush] = os.clock() + 3
+            else
+                BerrySkip[bestBush] = os.clock() + 1
+            end
+        else
+            BerrySkip[bestBush] = os.clock() + 3
         end
-        BerrySkip[best] = os.clock() + 3
-        BerryCacheAt = 0
+    end
+    return true
+end
+
+local MobLists = {
+    [1] = {
+        "Bandit", "Monkey", "Gorilla", "Pirate", "Brute", "Desert Bandit", "Desert Officer",
+        "Snow Bandit", "Snowman", "Chief Petty Officer", "Sky Bandit", "Dark Master",
+        "Prisoner", "Dangerous Prisoner", "Toga Warrior", "Gladiator", "Military Soldier",
+        "Military Spy", "Fishman Warrior", "Fishman Commando", "God's Guard", "Shanda",
+        "Royal Squad", "Royal Soldier", "Galley Pirate", "Galley Captain",
+        "The Gorilla King", "Chef", "Yeti", "Vice Admiral", "Warden", "Chief Warden",
+        "Swan", "Magma Admiral", "Fishman Lord", "Wysper", "Thunder God", "Cyborg", "Saw"
+    },
+    [2] = {
+        "Raider", "Mercenary", "Swan Pirate", "Factory Staff", "Marine Lieutenant",
+        "Marine Captain", "Zombie", "Vampire", "Snow Trooper", "Winter Warrior",
+        "Lab Subordinate", "Horned Warrior", "Magma Ninja", "Lava Pirate", "Ship Deckhand",
+        "Ship Engineer", "Ship Steward", "Ship Officer", "Arctic Warrior", "Snow Lurker",
+        "Sea Soldier", "Water Fighter", "Diamond", "Jeremy", "Orbitus", "Smoke Admiral",
+        "Awakened Ice Admiral", "Tide Keeper", "Don Swan"
+    },
+    [3] = {
+        "Pirate Millionaire", "Pistol Billionaire", "Dragon Crew Warrior", "Dragon Crew Archer",
+        "Hydra Enforcer", "Venomous Assailant", "Marine Commodore", "Marine Rear Admiral",
+        "Fishman Raider", "Fishman Captain", "Forest Pirate", "Mythological Pirate",
+        "Jungle Pirate", "Musketeer Pirate", "Reborn Skeleton", "Living Zombie",
+        "Demonic Soul", "Posessed Mummy", "Peanut Scout", "Peanut President", "Ice Cream Chef",
+        "Ice Cream Commander", "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker",
+        "Cocoa Warrior", "Chocolate Bar Battler", "Sweet Thief", "Candy Rebel", "Candy Pirate",
+        "Snow Demon", "Isle Outlaw", "Island Boy", "Sun-kissed Warrior", "Isle Champion",
+        "Serpent Hunter", "Skull Slayer", "Reef Bandit", "Coral Pirate", "Sea Chanter",
+        "Ocean Prophet", "High Disciple", "Grand Devotee", "Stone", "Hydra Leader",
+        "Kilo Admiral", "Captain Elephant", "Beautiful Pirate", "Cake Queen"
+    }
+}
+State.SelectedMob = MobLists[Sea] and MobLists[Sea][1] or "Bandit"
+
+local function SelectedMobStep()
+    local selected = State.SelectedMob
+    if type(selected) ~= "string" or selected == "" then
+        State.CurrentTask = "Kill Mob: selecione um mob"
+        return true
+    end
+
+    local mob = FindMob(selected, false)
+    if mob and Alive(mob) then
+        State.CurrentTask = "Kill Mob: " .. selected
+        State.CurrentTarget = selected
+        Attack(mob)
+    else
+        State.CurrentTask = "Kill Mob: aguardando " .. selected
+        State.CurrentTarget = selected
+        StopFlight()
     end
     return true
 end
@@ -4643,6 +4867,7 @@ local function Think()
     if State.AutoKillDarkbeard and DarkbeardKillStep() then return end
     if State.AutoSpawnDarkbeard and DarkbeardSpawnStep() then return end
     if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
+    if State.AutoKillMob and SelectedMobStep() then return end
     if State.AutoFarmNearest then
         local root = Root()
         local enemies = Workspace:FindFirstChild("Enemies")
