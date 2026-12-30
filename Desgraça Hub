@@ -40,7 +40,10 @@ local State = {
     AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
     AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
     AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-",
-    SelectedMob = "", AutoKillMob = false, AutoFarmIsland = false, AutoFarmElite = false, SelectedIsland = ""
+    SelectedMob = "", AutoKillMob = false, AutoFarmIsland = false, AutoFarmElite = false, SelectedIsland = "",
+    AutoEliteHop = false, AutoBone = false, AcceptBoneQuest = false, AutoSoulReaper = false,
+    AutoRandomBones = false, AutoGravestoneLuck = false, AutoGravestonePray = false,
+    AutoAttackIndra = false, AutoUnlockHaki = false, AutoSummonIndra = false, AutoDoughFully = false
 }
 
 Saved = {}
@@ -174,6 +177,9 @@ local function Farming()
         or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel or State.AutoFarmNearest or State.AutoFactory
         or State.AutoFarmChest or State.AutoSpawnDarkbeard or State.AutoKillDarkbeard
         or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob or State.AutoFarmIsland or State.AutoFarmElite
+        or State.AutoEliteHop or State.AutoBone or State.AutoSoulReaper or State.AutoRandomBones
+        or State.AutoGravestoneLuck or State.AutoGravestonePray or State.AutoAttackIndra or State.AutoUnlockHaki or State.AutoSummonIndra
+        or State.AutoDoughFully
 end
 
 local FlightCollisionPrepared = false
@@ -1408,19 +1414,23 @@ CocoaCount = 0
 LastInventory = 0
 LastEntrance = 0
 
+local function NormalizeMobName(name)
+    return tostring(name or ""):lower():gsub("%b[]", ""):gsub("[%p%c]", ""):gsub("%s+", "")
+end
+
 local function FindMob(names, stored)
     local root = Root()
     if not root then return nil end
 
     local wanted = {}
     if type(names) == "string" then
-        wanted[names:lower()] = true
+        wanted[NormalizeMobName(names)] = true
     elseif type(names) == "table" then
         for key, value in pairs(names) do
             if type(value) == "string" then
-                wanted[value:lower()] = true
+                wanted[NormalizeMobName(value)] = true
             elseif type(key) == "string" and value == true then
-                wanted[key:lower()] = true
+                wanted[NormalizeMobName(key)] = true
             end
         end
     end
@@ -1438,7 +1448,7 @@ local function FindMob(names, stored)
     for _, container in ipairs(containers) do
         local best, bestDistance = nil, math.huge
         for _, model in ipairs(container:GetChildren()) do
-            if model:IsA("Model") and wanted[model.Name:lower()] then
+            if model:IsA("Model") and wanted[NormalizeMobName(model.Name)] then
                 local humanoid = Humanoid(model)
                 local part = model:FindFirstChild("HumanoidRootPart")
                     or model:FindFirstChild("Torso")
@@ -4098,7 +4108,7 @@ State.SelectedMob = MobLists[Sea] and MobLists[Sea][1] or "Bandit"
 TabFarming:AddSection("FARM MOB")
 TabFarming:AddDropdown("F_SelectMob", {Title = "Select Mob", Icon = "skull",
     Values = MobLists[Sea] or MobLists[1], Default = State.SelectedMob,
-    Callback = function(v) State.SelectedMob = v end})
+    Callback = function(v) State.SelectedMob = v; Saved.F_SelectMob = v; Persist() end})
 Real(TabFarming, "F_AutoKillMob", "Auto Kill Mob", "AutoKillMob", "skull")
 
 TabFarming:AddSection("FARM ALL ISLAND")
@@ -4107,40 +4117,25 @@ local IslandOptions = {
     [2] = {"Kingdom of Rose", "Green Zone", "Graveyard", "Snow Mountain", "Hot and Cold", "Cursed Ship", "Ice Castle", "Forgotten Island", "Dark Arena"},
     [3] = {"Port Town", "Hydra Island", "Great Tree", "Floating Turtle", "Castle on the Sea", "Haunted Castle", "Sea of Treats"}
 }
-local IslandCenters = {
-    ["Starter Island"] = Vector3.new(1000, 16, 1420), ["Jungle"] = Vector3.new(-1612, 37, 149),
-    ["Pirate Village"] = Vector3.new(-1160, 14, 3900), ["Desert"] = Vector3.new(897, 7, 4388),
-    ["Frozen Village"] = Vector3.new(1100, 7, -1150), ["Marine Fortress"] = Vector3.new(-4500, 20, 4260),
-    ["Prison"] = Vector3.new(4875, 5, 735), ["Colosseum"] = Vector3.new(-1500, 7, -3000),
-    ["Magma Village"] = Vector3.new(-5300, 8, 8500), ["Underwater City"] = Vector3.new(61163, 11, 1819),
-    ["Fountain City"] = Vector3.new(5250, 38, 4050),
-    ["Kingdom of Rose"] = Vector3.new(-388, 73, 297), ["Green Zone"] = Vector3.new(-2448, 73, -3210),
-    ["Graveyard"] = Vector3.new(-5378, 9, -720), ["Snow Mountain"] = Vector3.new(561, 401, -5297),
-    ["Hot and Cold"] = Vector3.new(-6026, 15, -5071), ["Cursed Ship"] = Vector3.new(923, 125, 32853),
-    ["Ice Castle"] = Vector3.new(5400, 28, -6236), ["Forgotten Island"] = Vector3.new(-3054, 240, -10142),
-    ["Dark Arena"] = Vector3.new(3777, 14, -3499),
-    ["Port Town"] = Vector3.new(-290, 44, 5580), ["Hydra Island"] = Vector3.new(5228, 604, 345),
-    ["Great Tree"] = Vector3.new(2276, 25, -6493), ["Floating Turtle"] = Vector3.new(-10920, 331, -8760),
-    ["Castle on the Sea"] = Vector3.new(-5074, 314, -2991), ["Haunted Castle"] = Vector3.new(-9515, 142, 5538),
-    ["Sea of Treats"] = Vector3.new(-2090, 70, -12350)
-}
+
+
 State.SelectedIsland = IslandOptions[Sea] and IslandOptions[Sea][1] or "Starter Island"
 TabFarming:AddDropdown("F_SelectIsland", {Title = "Select Island", Icon = "globe",
     Values = IslandOptions[Sea] or IslandOptions[1], Default = State.SelectedIsland,
-    Callback = function(v) State.SelectedIsland = v end})
+    Callback = function(v) State.SelectedIsland = v; Saved.F_SelectIsland = v; Persist() end})
 Real(TabFarming, "F_AutoFarmIsland", "Auto Farm Island", "AutoFarmIsland", "globe")
 
 TabFarming:AddSection("ELITE HUNTER")
 Stub(TabFarming, "Label", "F_EliteProgress", "Elite Progress: -", "crown")
 Stub(TabFarming, "Label", "F_EliteSpawn", "Elite Spawn: -", "crown")
 Real(TabFarming, "F_AutoFarmElite", "Auto Farm Elite", "AutoFarmElite", "crown")
-Stub(TabFarming, "Toggle", "F_AutoEliteHop", "Auto Farm Elite + Hop", "crown")
+Real(TabFarming, "F_AutoEliteHop", "Auto Farm Elite + Hop", "AutoEliteHop", "crown")
 
 TabFarming:AddSection("RIP INDRA")
-Stub(TabFarming, "Toggle", "F_AutoAttackIndra", "Auto Attack Rip Indra", "ghost")
-Stub(TabFarming, "Toggle", "F_AutoUnlockHaki", "Auto Unlocked Haki", "eye")
-Stub(TabFarming, "Toggle", "F_AutoSummonIndra", "Auto Summon Rip Indra", "ghost")
-Stub(TabFarming, "Label", "F_IndraInstructions", "Find the required item from Elite Bosses and chests; wait for Haki unlocks, then summon Rip Indra.", "info")
+Real(TabFarming, "F_AutoAttackIndra", "Auto Attack Rip Indra", "AutoAttackIndra", "ghost")
+Real(TabFarming, "F_AutoUnlockHaki", "Auto Unlocked Haki", "AutoUnlockHaki", "eye")
+Real(TabFarming, "F_AutoSummonIndra", "Auto Summon Rip Indra", "AutoSummonIndra", "ghost")
+-- Instructions removed; the status is shown in the live task field.
 
 TabFarming:AddSection("KATAKURI / CAKE PRINCE")
 Stub(TabFarming, "Label", "F_CakeProgress", "Progress: -", "swords")
@@ -4148,19 +4143,19 @@ Real(TabFarming, "F_AutoCakePrince", "Auto Farm Cake Prince", "Katakuri", "sword
 Real(TabFarming, "F_AcceptQuestsCake", "Accept Quests", "AutoQuest", "swords")
 Real(TabFarming, "F_AutoSummonCake", "Auto Summon Cake Prince", "AutoSpawnCake", "swords")
 Real(TabFarming, "F_AutoKillCake", "Auto Kill Cake Prince", "AutoKillCake", "swords")
-Stub(TabFarming, "Toggle", "F_AutoDoughFully", "Auto Dough King [Fully]", "box")
+Real(TabFarming, "F_AutoDoughFully", "Auto Dough King [Fully]", "AutoDoughFully", "box")
 Real(TabFarming, "F_AutoFarmDough", "Auto Farm Dough King", "DoughFarm", "box")
 Real(TabFarming, "F_AutoKillDough", "Auto Kill Dough King", "AutoKillDough", "box")
 Stub(TabFarming, "Toggle", "F_AutoDoughHop", "Auto Farm Dough King + Hop", "box")
 
 TabFarming:AddSection("BONES")
-Stub(TabFarming, "Label", "F_Bones", "Bones: -", "bug")
-Stub(TabFarming, "Toggle", "F_AutoBone", "Auto Farm Bone", "bug")
-Stub(TabFarming, "Toggle", "F_AcceptQuestsBone", "Accept Quests", "bug")
-Stub(TabFarming, "Toggle", "F_AutoSoulReaper", "Auto Soul Reaper", "ghost")
-Stub(TabFarming, "Toggle", "F_AutoRandomBones", "Auto Random Bones", "bug")
-Stub(TabFarming, "Toggle", "F_AutoGravestoneLuck", "Auto Try Luck Gravestone", "ghost")
-Stub(TabFarming, "Toggle", "F_AutoGravestonePray", "Auto Pray Gravestone", "ghost")
+TabFarming:AddLabel2("Bones: status em tempo real", {Icon = "bug"})
+Real(TabFarming, "F_AutoBone", "Auto Farm Bone", "AutoBone", "bug")
+Real(TabFarming, "F_AcceptQuestsBone", "Accept Quests", "AcceptBoneQuest", "scroll-text")
+Real(TabFarming, "F_AutoSoulReaper", "Auto Soul Reaper", "AutoSoulReaper", "ghost")
+Real(TabFarming, "F_AutoRandomBones", "Auto Random Bones", "AutoRandomBones", "bug")
+Real(TabFarming, "F_AutoGravestoneLuck", "Auto Try Luck Gravestone", "AutoGravestoneLuck", "ghost")
+Real(TabFarming, "F_AutoGravestonePray", "Auto Pray Gravestone", "AutoGravestonePray", "ghost")
 
 TabFarming:AddSection("TYRANT OF THE SKIES")
 Stub(TabFarming, "Label", "F_BossSpawn", "Boss Spawn: -", "flame")
@@ -4656,37 +4651,39 @@ end
 function BerryStep()
     local root = Root()
     if not root then return false end
-
     local bestBush, bestKey, bestCFrame
     local bestDistance = math.huge
     local seen = {}
-
     local ok, tagged = pcall(CollectionService.GetTagged, CollectionService, "BerryBush")
+
     if ok and type(tagged) == "table" then
         for _, taggedBush in ipairs(tagged) do
-            local bush = taggedBush and taggedBush.Parent
+            local bush = taggedBush
+            if bush and not (bush:IsA("Model") or bush:IsA("BasePart")) then bush = bush.Parent end
             if bush and bush:IsDescendantOf(Workspace) and not seen[bush] then
                 seen[bush] = true
                 local baseCFrame = bush:GetAttribute("CFrame")
                 if typeof(baseCFrame) ~= "CFrame" then
-                    if bush:IsA("Model") then
-                        baseCFrame = bush:GetPivot()
-                    elseif bush:IsA("BasePart") then
-                        baseCFrame = bush.CFrame
-                    end
+                    if bush:IsA("Model") then baseCFrame = bush:GetPivot()
+                    elseif bush:IsA("BasePart") then baseCFrame = bush.CFrame end
                 end
-
                 if typeof(baseCFrame) == "CFrame" then
-                    for key, value in pairs(taggedBush:GetAttributes()) do
-                        if type(value) == "string" and #value > 0
-                            and key:sub(1, 12) == "_BerryCFrame" then
-                            local localCFrame = bush:GetAttribute(key)
-                            if typeof(localCFrame) == "CFrame" then
-                                local worldCFrame = baseCFrame:ToWorldSpace(localCFrame)
-                                local distance = (worldCFrame.Position - root.Position).Magnitude
-                                if (BerrySkip[bush] or 0) <= os.clock() and distance < bestDistance then
-                                    bestBush, bestKey, bestCFrame = bush, key, worldCFrame
-                                    bestDistance = distance
+                    local sources = {taggedBush}
+                    if taggedBush ~= bush then table.insert(sources, bush) end
+                    for _, source in ipairs(sources) do
+                        if source then
+                            for key, value in pairs(source:GetAttributes()) do
+                                if key:sub(1, 12) == "_BerryCFrame" then
+                                    local localCF = typeof(value) == "CFrame" and value or bush:GetAttribute(key)
+                                    local worldCF
+                                    if typeof(localCF) == "CFrame" then worldCF = baseCFrame:ToWorldSpace(localCF)
+                                    elseif typeof(value) == "Vector3" then worldCF = CFrame.new(value) end
+                                    if worldCF then
+                                        local distance = (worldCF.Position - root.Position).Magnitude
+                                        if (BerrySkip[bush] or 0) <= os.clock() and distance < bestDistance then
+                                            bestBush, bestKey, bestCFrame, bestDistance = bush, key, worldCF, distance
+                                        end
+                                    end
                                 end
                             end
                         end
@@ -4699,9 +4696,10 @@ function BerryStep()
     if not bestBush or not bestKey or not bestCFrame then
         State.CurrentTask = "Berry: procurando berries"
         State.CurrentTarget = "Nenhuma"
+        StopFlight()
         if State.AutoFarmBerryHop then
             if BerryNoTargetSince == 0 then BerryNoTargetSince = os.clock() end
-            if os.clock() - BerryNoTargetSince >= 5 then
+            if os.clock() - BerryNoTargetSince >= 8 then
                 BerryNoTargetSince = os.clock()
                 task.spawn(ServerHop)
             end
@@ -4712,81 +4710,160 @@ function BerryStep()
     end
 
     BerryNoTargetSince = 0
-    State.CurrentTask = "Berry: coletando"
+    State.CurrentTask = "Berry: indo para " .. bestBush.Name
     State.CurrentTarget = bestBush.Name .. " / " .. bestKey
-
-    if not MoveTo(bestCFrame.Position + Vector3.new(0, 2, 0)) then return true end
-
+    Goal = bestCFrame.Position + Vector3.new(0, 2, 0)
     root = Root()
-    if root and (root.Position - bestCFrame.Position).Magnitude <= 60 then
-        local modules = ReplicatedStorage:FindFirstChild("Modules")
-        local net = modules and modules:FindFirstChild("Net")
+    if root and (root.Position - bestCFrame.Position).Magnitude <= 10 then
+        local net = ReplicatedStorage:FindFirstChild("Modules")
+            and ReplicatedStorage.Modules:FindFirstChild("Net")
         local claim = net and net:FindFirstChild("RF/ClaimBerry")
         if claim and claim:IsA("RemoteFunction") then
-            local claimed = pcall(function()
-                claim:InvokeServer(bestBush.Name, bestKey)
-            end)
-            if not claimed then
-                BerrySkip[bestBush] = os.clock() + 3
-            else
-                BerrySkip[bestBush] = os.clock() + 1
-            end
+            local claimOk, result = pcall(function() return claim:InvokeServer(bestBush.Name, bestKey) end)
+            BerrySkip[bestBush] = os.clock() + (claimOk and result ~= false and 2 or 5)
         else
-            BerrySkip[bestBush] = os.clock() + 3
+            BerrySkip[bestBush] = os.clock() + 5
         end
+        StopFlight()
     end
     return true
 end
 
+
+
 local EliteNames = {"Deandre", "Diablo", "Urban"}
 
+EliteAcceptAt = 0
+EliteNoTargetSince = 0
 local function EliteFarmStep()
-    local elite = FindMob(EliteNames, false)
+    if Sea ~= 3 then
+        State.CurrentTask = "Elite Hunter: disponível no Sea 3"
+        StopFlight()
+        return true
+    end
+    local elite = FindMob(EliteNames, true)
     if elite and Alive(elite) then
-        State.CurrentTask = "Elite Hunter: " .. elite.Name
+        EliteNoTargetSince = 0
+        State.CurrentTask = "Elite Hunter: atacando " .. elite.Name
         State.CurrentTarget = elite.Name
         Attack(elite)
         return true
     end
-    State.CurrentTask = "Elite Hunter: aguardando elite"
+    State.CurrentTask = "Elite Hunter: aceitando/procurando contrato"
     State.CurrentTarget = "Deandre / Diablo / Urban"
     StopFlight()
+    if os.clock() >= EliteAcceptAt then
+        EliteAcceptAt = os.clock() + 12
+        local ok, progress = Invoke("EliteHunter", "Progress")
+        if not ok or progress == nil or progress == false or progress == 0 then Invoke("EliteHunter") end
+    end
+    if EliteNoTargetSince == 0 then EliteNoTargetSince = os.clock() end
+    if State.AutoEliteHop and os.clock() - EliteNoTargetSince >= 60 then
+        EliteNoTargetSince = os.clock()
+        task.spawn(ServerHop)
+    end
     return true
 end
 
-local function IslandFarmStep()
-    local islandName = State.SelectedIsland
-    local center = IslandCenters[islandName]
-    if not center then
-        State.CurrentTask = "Farm Island: selecione uma ilha"
-        StopFlight()
-        return true
-    end
-    local enemies = Workspace:FindFirstChild("Enemies")
-    local root = Root()
-    if not enemies or not root then return true end
-    local best, bestDistance
-    for _, npc in ipairs(enemies:GetChildren()) do
-        local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
-        if npc:IsA("Model") and npcRoot and Alive(npc)
-            and (npcRoot.Position - center).Magnitude <= 1800 then
-            local distance = (npcRoot.Position - root.Position).Magnitude
-            if not bestDistance or distance < bestDistance then
-                best, bestDistance = npc, distance
+
+
+local IslandMobGroups = {
+    [1] = {
+        ["Starter Island"] = {"Bandit", "Trainee"},
+        ["Jungle"] = {"Monkey", "Gorilla", "The Gorilla King"},
+        ["Pirate Village"] = {"Pirate", "Brute", "Chef"},
+        ["Desert"] = {"Desert Bandit", "Desert Officer"},
+        ["Frozen Village"] = {"Snow Bandit", "Snowman", "Yeti"},
+        ["Marine Fortress"] = {"Marine", "Chief Petty Officer", "Vice Admiral"},
+        ["Prison"] = {"Prisoner", "Dangerous Prisoner", "Warden"},
+        ["Colosseum"] = {"Toga Warrior", "Gladiator"},
+        ["Magma Village"] = {"Military Soldier", "Military Spy", "Magma General"},
+        ["Underwater City"] = {"Fishman Warrior", "Fishman Commando", "Fishman Lord"},
+        ["Fountain City"] = {"Galley Pirate", "Galley Captain", "Cyborg"}
+    },
+    [2] = {
+        ["Kingdom of Rose"] = {"Raider", "Mercenary", "Swan Pirate", "Factory Staff", "Jeremy", "Diamond"},
+        ["Green Zone"] = {"Marine Lieutenant", "Marine Captain", "Kilo Admiral"},
+        ["Graveyard"] = {"Zombie", "Vampire"},
+        ["Snow Mountain"] = {"Snow Trooper", "Winter Warrior"},
+        ["Hot and Cold"] = {"Lab Subordinate", "Horned Warrior", "Magma Ninja", "Lava Pirate", "Smoke Admiral"},
+        ["Cursed Ship"] = {"Ship Deckhand", "Ship Engineer", "Ship Steward", "Ship Officer"},
+        ["Ice Castle"] = {"Arctic Warrior", "Snow Lurker", "Awakened Ice Admiral"},
+        ["Forgotten Island"] = {"Sea Soldier", "Water Fighter", "Tide Keeper"},
+        ["Dark Arena"] = {"Darkbeard"}
+    },
+    [3] = {
+        ["Port Town"] = {"Pirate Millionaire", "Pistol Billionaire"},
+        ["Hydra Island"] = {"Dragon Crew Warrior", "Dragon Crew Archer", "Hydra Enforcer", "Venomous Assailant"},
+        ["Great Tree"] = {"Marine Commodore", "Marine Rear Admiral"},
+        ["Floating Turtle"] = {"Forest Pirate", "Mythological Pirate", "Jungle Pirate", "Musketeer Pirate", "Beautiful Pirate"},
+        ["Castle on the Sea"] = {"Deandre", "Diablo", "Urban"},
+        ["Haunted Castle"] = {"Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy", "Soul Reaper"},
+        ["Sea of Treats"] = {"Peanut Scout", "Peanut President", "Ice Cream Chef", "Ice Cream Commander", "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker", "Cocoa Warrior", "Chocolate Bar Battler", "Sweet Thief", "Candy Rebel", "Candy Pirate", "Snow Demon"}
+    }
+}
+local IslandGroupCursor = {}
+local function GetSpawnPositionForMob(mobName)
+    local saved = Positions and Positions.NPC and Positions.NPC[mobName]
+    if typeof(saved) == "CFrame" then return saved end
+    local origin = Workspace:FindFirstChild("_WorldOrigin")
+    local spawns = origin and origin:FindFirstChild("EnemySpawns")
+    if spawns then
+        local wanted = NormalizeMobName(mobName)
+        for _, spawn in ipairs(spawns:GetChildren()) do
+            if NormalizeMobName(spawn.Name) == wanted then
+                if spawn:IsA("BasePart") then return spawn.CFrame end
+                if spawn:IsA("Model") then return spawn:GetPivot() end
             end
         end
     end
-    if best then
-        State.CurrentTask = "Farm Island: " .. islandName
-        State.CurrentTarget = best.Name
-        Attack(best)
+    return nil
+end
+local function IslandFarmStep()
+    local islandName = State.SelectedIsland
+    local groups = IslandMobGroups[Sea] and IslandMobGroups[Sea][islandName]
+    if not groups then
+        State.CurrentTask = "Farm All Island: grupo não configurado"
+        State.CurrentTarget = islandName or "-"
+        StopFlight()
+        return true
+    end
+    local root = Root()
+    if not root then return true end
+    local cursor = IslandGroupCursor[islandName] or 1
+    for offset = 0, #groups - 1 do
+        local index = ((cursor + offset - 1) % #groups) + 1
+        local mob = FindMob(groups[index], false)
+        if mob and Alive(mob) then
+            IslandGroupCursor[islandName] = index
+            State.CurrentTask = "Farm All Island: " .. islandName
+            State.CurrentTarget = mob.Name
+            Attack(mob)
+            return true
+        end
+    end
+    local mobName = groups[cursor]
+    local spawnCF = GetSpawnPositionForMob(mobName)
+    if not spawnCF then
+        for offset = 1, #groups do
+            local index = ((cursor + offset - 1) % #groups) + 1
+            spawnCF = GetSpawnPositionForMob(groups[index])
+            if spawnCF then cursor, mobName = index, groups[index]; break end
+        end
+    end
+    if spawnCF then
+        IslandGroupCursor[islandName] = cursor
+        State.CurrentTask = "Farm All Island: aguardando " .. mobName
+        State.CurrentTarget = mobName
+        Goal = spawnCF.Position + Vector3.new(0, 12, 0)
     else
-        State.CurrentTask = "Farm Island: procurando NPCs em " .. islandName
-        State.CurrentTarget = islandName
+        State.CurrentTask = "Farm All Island: aguardando spawn"
         StopFlight()
     end
     return true
 end
+
+
 
 local function SelectedMobStep()
     local selected = State.SelectedMob
@@ -4982,7 +5059,7 @@ local function Think()
     end
     if State.AutoCandy then
         FarmCandy()
-    elseif State.DoughFarm then
+    elseif State.DoughFarm or State.AutoDoughFully then
         State.CurrentTask = "Preparando Dough King"
         FarmDough()
     elseif State.Katakuri then
