@@ -44,6 +44,47 @@ local TeleportService = game:GetService("TeleportService")
 local LocalizationService = game:GetService("LocalizationService")
 
 local Player = Players.LocalPlayer
+
+-- Painel de diagnóstico: copia o último erro completo para a área de transferência.
+local ErrorGui = Instance.new("ScreenGui")
+ErrorGui.Name = "DesgracaErrorReporter"
+ErrorGui.ResetOnSpawn = false
+ErrorGui.IgnoreGuiInset = true
+ErrorGui.Parent = Player:WaitForChild("PlayerGui")
+
+local ErrorButton = Instance.new("TextButton")
+ErrorButton.Name = "CopyErrors"
+ErrorButton.Size = UDim2.fromOffset(118, 32)
+ErrorButton.Position = UDim2.new(1, -128, 0, 80)
+ErrorButton.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+ErrorButton.BackgroundTransparency = 0.12
+ErrorButton.BorderSizePixel = 0
+ErrorButton.Text = "COPY ERRORS"
+ErrorButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ErrorButton.TextSize = 12
+ErrorButton.Font = Enum.Font.GothamBold
+ErrorButton.Parent = ErrorGui
+Instance.new("UICorner", ErrorButton).CornerRadius = UDim.new(0, 8)
+local ErrorStroke = Instance.new("UIStroke")
+ErrorStroke.Color = Color3.fromRGB(110, 150, 255)
+ErrorStroke.Thickness = 1
+ErrorStroke.Transparency = 0.2
+ErrorStroke.Parent = ErrorButton
+
+ErrorButton.Activated:Connect(function()
+    local report = tostring(LastError or "Nenhum erro registrado pelo loop principal.")
+    local copy = setclipboard or toclipboard
+    if type(copy) == "function" then
+        local ok = pcall(copy, "[DESGRACA HUB ERROR]\\n" .. report)
+        ErrorButton.Text = ok and "COPIED!" or "COPY FAILED"
+    else
+        ErrorButton.Text = "NO CLIPBOARD"
+        warn("[Desgraca Hub] Clipboard indisponível. Erro: " .. report)
+    end
+    task.delay(2, function()
+        if ErrorButton and ErrorButton.Parent then ErrorButton.Text = "COPY ERRORS" end
+    end)
+end)
 local Window = SnowLib:CreateWindow({
     Title = "DESGRACA HUB",
     SubTitle = "Blox Fruits | Snow Edition",
@@ -5388,7 +5429,10 @@ task.spawn(function()
         task.wait(State.ActionDelay or 0.35)
         if Farming() then
             local ok, err = pcall(Think)
-            if not ok then LastError = tostring(err):sub(-90) end
+            if not ok then
+                LastError = debug and debug.traceback and debug.traceback(tostring(err), 2) or tostring(err)
+                warn("[Desgraca Hub] Think error:\\n" .. LastError)
+            end
         end
     end
 end)
