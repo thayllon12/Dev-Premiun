@@ -2759,24 +2759,24 @@ function LevelFarmStep()
         State.CurrentTask = "Não foi possível identificar a quest deste nível"
         return
     end
+
     local root = Root()
     if not root then return end
-    State.CurrentTarget = q.NameMon
+    State.CurrentTarget = q.Boss or q.NameMon
 
-    -- trocar de ilha/quest dispara abandono da missão antiga
+    -- A troca de etapa da mesma quest (NPC normal -> Boss) precisa limpar
+    -- somente a missão anterior uma vez, nunca entrar em abandono contínuo.
     local questKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
     if LastQuestZone ~= nil and LastQuestZone ~= questKey then
         QuestNeedsAbandon = true
     end
     LastQuestZone = questKey
 
-    -- Missão existe quando Players.<você>.PlayerGui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow.Visible == true
     local hasQuest = QuestWindowVisible()
-
     if QuestNeedsAbandon then
         if hasQuest then
             if os.clock() >= QuestStartCooldown then
-                State.CurrentTask = "Abandonando missão antiga"
+                State.CurrentTask = "Trocando para missão do Boss"
                 Invoke("AbandonQuest")
                 QuestStartCooldown = os.clock() + 1.5
             end
@@ -2790,13 +2790,29 @@ function LevelFarmStep()
         if questState == "active" and activeQuest then
             local activeQuestName = activeQuest.InternalQuestName
             local activeTargets = activeQuest.Targets or {}
-            local activeTarget = activeTargets[1]
             local questTitle = QuestText()
             local titleMatchesTarget = QuestTextMatchesMob(questTitle, q)
             local targetsReadable = #activeTargets > 0
 
+            local activeBossTarget = GetBossTargetFromQuest(activeQuest)
+            if q.Boss then
+                local wantedBosses = {
+                    [NormalizeQuestValue(q.Boss)] = true,
+                    [NormalizeQuestValue(q.BossRaw)] = true,
+                    [NormalizeQuestValue(q.NameMon)] = true
+                }
+                for _, targetName in ipairs(activeTargets) do
+                    if wantedBosses[NormalizeQuestValue(targetName)] then
+                        activeBossTarget = targetName
+                        break
+                    end
+                end
+            end
+
+            -- Se a missão ativa é de outra quest, só abandona quando há
+            -- evidência clara no nome interno e o título também não é do Boss.
             if activeQuestName and activeQuestName ~= q.NameQuest and not titleMatchesTarget then
-                State.CurrentTask = "Missão incorreta; abandonando"
+                State.CurrentTask = "Missão incorreta; corrigindo"
                 if os.clock() >= QuestStartCooldown then
                     Invoke("AbandonQuest")
                     QuestStartCooldown = os.clock() + 1.5
@@ -2804,15 +2820,38 @@ function LevelFarmStep()
                 return
             end
 
-            local activeBossTarget = GetBossTargetFromQuest(activeQuest)
-            if q.Boss then
-                for _, targetName in ipairs(activeTargets) do
-                    if NormalizeQuestValue(targetName) == NormalizeQuestValue(q.Boss)
-                        or NormalizeQuestValue(targetName) == NormalizeQuestValue(q.BossRaw) then
-                        activeBossTarget = targetName
-                        break
+            -- Boss spawnado: não exigir que o parser interno reconheça o nome
+            -- do alvo. Algumas quests retornam nomes antigos/aliases no Task.
+            -- A quest interna correta ou o título da interface confirmam a missão.
+            if q.SpawnedBoss then
+                local bossQuestConfirmed = activeBossTarget ~= nil
+                    or titleMatchesTarget
+                    or (not targetsReadable and activeQuestName == q.NameQuest)
+
+                if bossQuestConfirmed then
+                    local boss = FindBossModel({q.Boss, q.BossRaw, q.NameMon})
+                    if boss then
+                        State.CurrentTask = "Boss: " .. tostring(q.Boss or q.NameMon)
+                        State.CurrentTarget = boss.Name
+                        Attack(boss)
+                    else
+                        State.CurrentTask = "Indo até o Boss: " .. tostring(q.Boss or q.NameMon)
+                        MoveTo(q.CFrameMon.Position)
                     end
+                    return
                 end
+
+                -- Não abandona por falta de dados do parser: mantém o alvo
+                -- do Boss e segue para a posição dele enquanto a UI atualiza.
+                State.CurrentTask = "Confirmando missão do Boss"
+                local boss = FindBossModel({q.Boss, q.BossRaw, q.NameMon})
+                if boss then
+                    State.CurrentTask = "Boss: " .. tostring(q.Boss or q.NameMon)
+                    Attack(boss)
+                else
+                    MoveTo(q.CFrameMon.Position)
+                end
+                return
             end
 
             if activeBossTarget then
@@ -2828,15 +2867,6 @@ function LevelFarmStep()
                 return
             end
 
-            if q.SpawnedBoss then
-                State.CurrentTask = "Atualizando missão do boss"
-                if os.clock() >= QuestStartCooldown then
-                    Invoke("AbandonQuest")
-                    QuestStartCooldown = os.clock() + 1.5
-                end
-                return
-            end
-
             if targetsReadable and not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) and not titleMatchesTarget then
                 State.CurrentTask = "Missão não corresponde ao NPC; corrigindo"
                 if os.clock() >= QuestStartCooldown then
@@ -2848,8 +2878,9 @@ function LevelFarmStep()
         elseif questState == "unknown" then
             local titleMatchesTarget = QuestTextMatchesMob(QuestText(), q)
             if not titleMatchesTarget then
-                State.CurrentTask = "Missão ativa; mantendo alvo atual"
-                local mob = FindMob({q.NameMon})
+                State.CurrentTask = q.SpawnedBoss and "Confirmando missão do Boss" or "Missão ativa; mantendo alvo atual"
+                local boss = q.SpawnedBoss and FindBossModel({q.Boss, q.BossRaw, q.NameMon}) or nil
+                local mob = boss or FindMob({q.NameMon})
                 if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
                 return
             end
