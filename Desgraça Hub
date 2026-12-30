@@ -957,7 +957,7 @@ end
 
 Env.Remotes = Env.ReplicatedStorage:WaitForChild("Remotes")
 Env.CommF = Env.Remotes:WaitForChild("CommF_")
-Env.ItemReplicationService, Env.ItemConfig
+Env.ItemReplicationService, Env.ItemConfig = nil, nil
 Env.KnownFruitSet = {}
 Env.FruitCacheReady = false
 
