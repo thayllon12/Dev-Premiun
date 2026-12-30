@@ -79,6 +79,7 @@ TurboLastFast = 0
 LastError = nil
 CakeCenter = Vector3.new(-1950, 100, -12500)
 Goal = nil
+MovementCancelToken = 0
 Anchor = nil
 AnchorName = nil
 Connections = {}
@@ -114,6 +115,7 @@ GiftCooldown = 0
 local GiftPriorityActive = false
 local GiftRaidReset = false
 local GiftBusy = false
+local GiftRunToken = 0
 
 HoldPos = nil
 HoldUntil = 0
@@ -188,10 +190,18 @@ local function ReleaseFlight()
 end
 
 local function StopFlight()
+    MovementCancelToken += 1
     Goal = nil
+    HoldPos = nil
+    HoldUntil = 0
     TurboTime = 0
     Anchor = nil
     AnchorName = nil
+    local root = Root()
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
     ReleaseFlight()
 end
 
@@ -261,16 +271,18 @@ end)
 local function MoveTo(position)
     local root = Root()
     if not root or not Farming() then return false end
+    local cancelToken = MovementCancelToken
     Goal = position
     local started = Priority
     local limit = os.clock() + (position - root.Position).Magnitude / math.max(FlightSpeed, 1) + 3
-    while Running and Goal == position and Farming() and os.clock() < limit do
+    while Running and cancelToken == MovementCancelToken and Goal == position and Farming() and os.clock() < limit do
         if Priority > started then return false end
         root = Root()
         if not root then return false end
         if (root.Position - position).Magnitude <= 6 then return true end
         task.wait()
     end
+    if cancelToken == MovementCancelToken and Goal == position then StopFlight() end
     return false
 end
 
@@ -1723,11 +1735,18 @@ function GachaRemote()
     return net and net:FindFirstChild("RF/GachaNetworkRF")
 end
 
-function GachaInvoke(data)
+function GachaInvoke(data, timeout)
     local remote = GachaRemote()
-    if not remote then return nil end
-    local ok, result = pcall(function() return remote:InvokeServer(data) end)
-    if ok then return result end
+    if not remote or not remote:IsA("RemoteFunction") then return nil end
+    local finished, succeeded, result = false, false, nil
+    task.spawn(function()
+        succeeded, result = pcall(function() return remote:InvokeServer(data) end)
+        finished = true
+    end)
+    local deadline = os.clock() + (timeout or 12)
+    while Running and not finished and os.clock() < deadline do task.wait(0.1) end
+    if not finished then return nil end
+    if succeeded then return result end
     return nil
 end
 
@@ -1768,6 +1787,12 @@ function NextRoll()
 end
 
 function RollFruit()
+    if not State.AutoRandomFruit and not State.AutoXmasRoll then
+        PendingRoll, PendingTries = nil, 0
+        StopFlight()
+        State.RandomFruitStatus = "Desligado"
+        return false
+    end
     if PendingRoll == nil then
         local box, price, candy = NextRoll()
         if not box then return false end
@@ -2765,6 +2790,9 @@ function LevelFarmStep()
             local activeQuestName = activeQuest.InternalQuestName
             local activeTargets = activeQuest.Targets or {}
             local activeTarget = activeTargets[1]
+            local questTitle = QuestText()
+            local titleMatchesTarget = QuestTextMatchesMob(questTitle, q)
+            local targetsReadable = #activeTargets > 0
 
             if activeQuestName and activeQuestName ~= q.NameQuest then
                 State.CurrentTask = "Missão incorreta; abandonando"
@@ -2808,17 +2836,23 @@ function LevelFarmStep()
                 return
             end
 
-            if not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
+            if targetsReadable and not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
                 State.CurrentTask = "Missão não corresponde ao NPC; corrigindo"
                 if os.clock() >= QuestStartCooldown then
                     Invoke("AbandonQuest")
                     QuestStartCooldown = os.clock() + 1.5
                 end
                 return
+            elseif not targetsReadable and not titleMatchesTarget then
+                State.CurrentTask = "Missão ativa; aguardando leitura do alvo"
+                return
             end
         elseif questState == "unknown" then
-            State.CurrentTask = "Lendo alvo da missão..."
-            return
+            local titleMatchesTarget = QuestTextMatchesMob(QuestText(), q)
+            if not titleMatchesTarget then
+                State.CurrentTask = "Missão ativa; aguardando leitura do alvo"
+                return
+            end
         end
 
         local boss = q.Boss and FindLevelBoss(q) or nil
@@ -3595,6 +3629,18 @@ end
 local function RunHolidayGift()
     if GiftBusy then return end
     GiftBusy = true
+    GiftRunToken += 1
+    local runToken = GiftRunToken
+    task.delay(240, function()
+        if GiftBusy and GiftRunToken == runToken then
+            GiftRunToken += 1
+            GiftBusy = false
+            GiftPriorityActive = false
+            GiftRaidReset = false
+            GiftStatus = "Coleta cancelada por tempo limite"
+            StopFlight()
+        end
+    end)
     task.spawn(function()
         local ok, err = pcall(function()
             GiftStatus = "Preparando coleta"
@@ -3605,10 +3651,10 @@ local function RunHolidayGift()
                     GiftRaidReset = true
                     local hum = Humanoid(Character())
                     if hum then hum.Health = 0 end
-                    repeat task.wait(0.25) until not Running or not State.AutoCollect1hGift or not InRaid()
+                    repeat task.wait(0.25) until not Running or runToken ~= GiftRunToken or not State.AutoCollect1hGift or not InRaid()
                 elseif island and island >= 4 then
                     GiftStatus = "Terminando Raid na ilha " .. tostring(island)
-                    repeat task.wait(0.5) until not Running or not State.AutoCollect1hGift or not InRaid()
+                    repeat task.wait(0.5) until not Running or runToken ~= GiftRunToken or not State.AutoCollect1hGift or not InRaid()
                 end
             end
             if not Running or not State.AutoCollect1hGift then return end
@@ -3618,7 +3664,7 @@ local function RunHolidayGift()
             local started = os.clock()
             local lastSeen = os.clock()
             local collected = 0
-            while Running and State.AutoCollect1hGift and os.clock() - started < 200 do
+            while Running and runToken == GiftRunToken and State.AutoCollect1hGift and os.clock() - started < 200 do
                 local countdown = GiftCountdownSeconds()
                 local prompt, position = NearestGiftPrompt()
                 if prompt then
@@ -3640,15 +3686,19 @@ local function RunHolidayGift()
                 end
                 task.wait(0.2)
             end
-            GiftStatus = "Presentes pegos: " .. collected
-            StopFlight()
-            ProcessHolidayGift()
+            if runToken == GiftRunToken then
+                GiftStatus = "Presentes pegos: " .. collected
+                StopFlight()
+                ProcessHolidayGift()
+            end
         end)
-        if not ok then GiftStatus = "Erro: " .. tostring(err):sub(1, 90) end
-        GiftCooldown = os.clock() + 100
-        GiftBusy = false
-        GiftPriorityActive = false
-        GiftRaidReset = false
+        if runToken == GiftRunToken then
+            if not ok then GiftStatus = "Erro: " .. tostring(err):sub(1, 90) end
+            GiftCooldown = os.clock() + 100
+            GiftBusy = false
+            GiftPriorityActive = false
+            GiftRaidReset = false
+        end
     end)
 end
 
@@ -3767,6 +3817,20 @@ local function Real(tab, name, title, key, icon)
     local option = tab:AddToggle(name, {Title = title, Icon = icon, Default = false,
         Callback = function(v)
             State[key] = v
+            if not v then
+                StopFlight()
+                if key == "AutoCollect1hGift" then
+                    GiftRunToken += 1
+                    GiftBusy = false
+                    GiftPriorityActive = false
+                    GiftRaidReset = false
+                    GiftStatus = "Desligado"
+                elseif key == "AutoRandomFruit" or key == "AutoXmasRoll" then
+                    PendingRoll, PendingTries = nil, 0
+                    HoldPos, HoldUntil = nil, 0
+                    State.RandomFruitStatus = "Desligado"
+                end
+            end
             Saved[name] = v
             Persist()
         end})
@@ -3897,7 +3961,7 @@ TabFarming:AddSection("FARMING")
 TabFarming:AddToggle("F_AutoFarmLevel", {Title = "Auto Farm Level", Icon = "map", Default = false,
     Callback = function(v)
         State.AutoFarmLevel = v
-        if v then QuestNeedsAbandon = true end
+        if not v then StopFlight() end
     end})
 Real(TabFarming, "F_AutoFarmNearest", "Auto Farm Nearest", "AutoFarmNearest", "target")
 Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "building-2")
