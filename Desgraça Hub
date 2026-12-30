@@ -1636,8 +1636,25 @@ function ItemCount(key)
     return nil
 end
 
+DoughCheckAt = 0
 local function FarmDough()
+    local king = FindMob({"Dough King"}, true)
+    if king and Alive(king) then
+        State.CurrentTask = "Dough King: atacando"
+        State.CurrentTarget = king.Name
+        Attack(king)
+        return
+    end
     if HasItem("Sweet Chalice") then
+        State.CurrentTask = "Dough King: farmando 500 NPCs de Cake Land"
+        if os.clock() - DoughCheckAt >= 6 then
+            DoughCheckAt = os.clock()
+            local ok, status = Invoke("CakePrinceSpawner")
+            if ok and type(status) == "string" then
+                local count = tonumber(status:match("(%d+)"))
+                if count then State.CurrentTask = "Dough King: progresso " .. count .. "/500" end
+            end
+        end
         FarmCake()
         return
     end
@@ -1646,32 +1663,50 @@ local function FarmDough()
         CocoaCount = ItemCount("Conjured Cocoa")
     end
     if not CocoaCount then
-        State.CurrentTask = "Lendo o inventário de cacau"
+        State.CurrentTask = "Dough King: lendo inventário"
+        StopFlight()
         return
     end
+    local hasChalice = HasItem("God's Chalice")
     State.CurrentTask = "Dough King: cacau " .. math.min(CocoaCount, 10) .. "/10"
-    local chalice = HasItem("God's Chalice")
-    if chalice and CocoaCount >= 10 then
-        Invoke("SweetChaliceNpc")
+    if hasChalice and CocoaCount >= 10 then
+        local ok, result = Invoke("SweetChaliceNpc")
+        State.CurrentTask = ok and ("Dough King: conversão " .. tostring(result):sub(1, 45))
+            or "Dough King: falha ao converter Sweet Chalice"
         LastInventory = 0
-        task.wait(1)
-    elseif CocoaCount < 10 then
-        local mob = FindMob(CocoaNames)
-        if mob then Attack(mob) else MoveTo(CocoaSpot) end
-    else
-        local elite = not chalice and FindMob(EliteNames, true)
-        if elite then
-            local text = QuestText()
-            if not text or not string.find(text, elite.Name, 1, true) then
-                if text then Invoke("AbandonQuest") end
-                Invoke("EliteHunter")
-            end
-            Attack(elite)
+        task.wait(0.8)
+        return
+    end
+    if CocoaCount < 10 then
+        local cocoaMob = FindMob(CocoaNames)
+        if cocoaMob then
+            State.CurrentTask = "Dough King: coletando Conjured Cocoa"
+            Attack(cocoaMob)
         else
-            FarmCake()
+            Goal = CocoaSpot
         end
+        return
+    end
+    local elite = FindMob(EliteNames, true)
+    if elite and Alive(elite) then
+        local quest = QuestText()
+        if not quest or not quest:lower():find(elite.Name:lower(), 1, true) then
+            if quest then Invoke("AbandonQuest") end
+            Invoke("EliteHunter")
+        end
+        State.CurrentTask = "Dough King: procurando God's Chalice"
+        Attack(elite)
+    else
+        State.CurrentTask = "Dough King: aguardando Elite Hunter"
+        if os.clock() - DoughCheckAt >= 10 then
+            DoughCheckAt = os.clock()
+            Invoke("EliteHunter")
+        end
+        StopFlight()
     end
 end
+
+
 
 function EnterCastle()
     local root = Root()
@@ -4865,6 +4900,173 @@ end
 
 
 
+local BoneNames = {"Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy"}
+local BoneFallbackPosition = Vector3.new(-9504, 172, 6057)
+local LastBoneBuy, LastGravestone, LastIndraSummon = 0, 0, 0
+local BoneQuestCheck = 0
+
+local function BoneSpawnPosition()
+    for _, name in ipairs(BoneNames) do
+        local spawnCF = GetSpawnPositionForMob(name)
+        if spawnCF then return spawnCF end
+    end
+    return CFrame.new(BoneFallbackPosition)
+end
+
+local function BoneFarmStep()
+    if State.AcceptBoneQuest and not QuestWindowVisible() and os.clock() - BoneQuestCheck >= 5 then
+        BoneQuestCheck = os.clock()
+        local q = LevelCheckQuest(DataValue("Level") or 0)
+        if q and q.NameQuest and q.LevelQuest and q.CFrameQuest then
+            local root = Root()
+            if root and (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
+                State.CurrentTask = "Bones: indo aceitar quest"
+                Goal = q.CFrameQuest.Position
+                return true
+            end
+            Invoke("StartQuest", q.NameQuest, q.LevelQuest)
+        end
+    end
+    local mob = FindMob(BoneNames, false)
+    if mob and Alive(mob) then
+        State.CurrentTask = "Bones: farmando " .. mob.Name
+        State.CurrentTarget = mob.Name
+        Attack(mob)
+    else
+        local spawnCF = BoneSpawnPosition()
+        State.CurrentTask = "Bones: procurando mobs no Haunted Castle"
+        State.CurrentTarget = "Reborn Skeleton / Living Zombie / Demonic Soul / Posessed Mummy"
+        Goal = spawnCF.Position + Vector3.new(0, 12, 0)
+    end
+    return true
+end
+
+local function SoulReaperStep()
+    local boss = FindMob({"Soul Reaper"}, true)
+    if boss and Alive(boss) then
+        State.CurrentTask = "Bones: atacando Soul Reaper"
+        State.CurrentTarget = boss.Name
+        Attack(boss)
+        return true
+    end
+    local essence = FindTool(function(item) return item.Name == "Hallow Essence" end)
+    if not essence then
+        State.CurrentTask = "Soul Reaper: aguardando Hallow Essence"
+        State.CurrentTarget = "Hallow Essence"
+        StopFlight()
+        return true
+    end
+    local map = Workspace:FindFirstChild("Map")
+    local haunted = map and map:FindFirstChild("Haunted Castle")
+    local summoner = haunted and haunted:FindFirstChild("Summoner")
+    local detection = summoner and summoner:FindFirstChild("Detection")
+    local targetCF = detection and detection:IsA("BasePart") and detection.CFrame
+        or CFrame.new(-8932.322265625, 146.83154296875, 6062.55078125)
+    local humanoid = Humanoid(Character())
+    if humanoid and essence.Parent ~= Character() then pcall(function() humanoid:EquipTool(essence) end) end
+    local root = Root()
+    if root and (root.Position - targetCF.Position).Magnitude > 8 then
+        State.CurrentTask = "Soul Reaper: indo ao altar"
+        State.CurrentTarget = "Haunted Castle Summoner"
+        Goal = targetCF.Position
+    else
+        State.CurrentTask = "Soul Reaper: usando Hallow Essence"
+        State.CurrentTarget = "Hallow Essence"
+        pcall(function() essence:Activate() end)
+        if root and detection and typeof(firetouchinterest) == "function" then
+            pcall(function() firetouchinterest(root, detection, 0); task.wait(0.1); firetouchinterest(root, detection, 1) end)
+        end
+        StopFlight()
+    end
+    return true
+end
+
+local function BonesUtilityStep()
+    if Sea ~= 3 then
+        State.CurrentTask = "Bones: disponível no Sea 3"
+        StopFlight()
+        return true
+    end
+    if State.AutoSoulReaper then SoulReaperStep()
+    elseif State.AutoBone then BoneFarmStep() end
+    if os.clock() - LastBoneBuy >= 3 then
+        LastBoneBuy = os.clock()
+        if State.AutoRandomBones and (ItemCount("Bones") or 0) >= 50 then Invoke("Bones", "Buy", 1, 1) end
+    end
+    if (State.AutoGravestoneLuck or State.AutoGravestonePray) and os.clock() - LastGravestone >= 5 then
+        LastGravestone = os.clock()
+        if State.AutoGravestonePray then Invoke("gravestoneEvent", 1) end
+        if State.AutoGravestoneLuck then Invoke("gravestoneEvent", 2) end
+    end
+    return true
+end
+
+local IndraColorNames = {["Really red"] = "Pure Red", ["Oyster"] = "Snow White", ["Hot pink"] = "Winter Sky"}
+local IndraPadNext = {}
+local function IndraStep()
+    if Sea ~= 3 then
+        State.CurrentTask = "Rip Indra: disponível no Sea 3"
+        StopFlight()
+        return true
+    end
+    local boss = FindMob({"rip_indra True Form", "rip_indra"}, true)
+    if boss and Alive(boss) then
+        if State.AutoAttackIndra then
+            State.CurrentTask = "Rip Indra: atacando"
+            State.CurrentTarget = boss.Name
+            Attack(boss)
+        else
+            State.CurrentTask = "Rip Indra: boss spawnado"
+            StopFlight()
+        end
+        return true
+    end
+    if not State.AutoUnlockHaki and not State.AutoSummonIndra then
+        State.CurrentTask = "Rip Indra: aguardando"
+        StopFlight()
+        return true
+    end
+    local map = Workspace:FindFirstChild("Map")
+    local boatCastle = map and map:FindFirstChild("Boat Castle")
+    local summoner = boatCastle and boatCastle:FindFirstChild("Summoner")
+    local circle = summoner and summoner:FindFirstChild("Circle")
+    if not circle then
+        State.CurrentTask = "Rip Indra: Summoner Circle não encontrado"
+        StopFlight()
+        return true
+    end
+    local root = Root()
+    for _, pad in ipairs(circle:GetChildren()) do
+        if pad:IsA("BasePart") and pad:FindFirstChild("Part") and pad.Part.BrickColor.Name == "Dark stone grey" then
+            local color = IndraColorNames[pad.BrickColor.Name]
+            if color then
+                Invoke("activateColor", color)
+                if root and (root.Position - pad.Position).Magnitude > 8 then
+                    State.CurrentTask = "Rip Indra: ativando " .. color
+                    State.CurrentTarget = color
+                    Goal = pad.Position + Vector3.new(0, 3, 0)
+                    return true
+                end
+                if root and typeof(firetouchinterest) == "function" and (IndraPadNext[pad] or 0) <= os.clock() then
+                    IndraPadNext[pad] = os.clock() + 2
+                    pcall(function() firetouchinterest(root, pad, 0); task.wait(0.1); firetouchinterest(root, pad, 1) end)
+                end
+            end
+        end
+    end
+    if State.AutoSummonIndra and not HasItem("God's Chalice") then
+        State.CurrentTask = "Rip Indra: aguardando God's Chalice"
+        State.CurrentTarget = "God's Chalice"
+        StopFlight()
+        return true
+    end
+    State.CurrentTask = State.AutoSummonIndra and "Rip Indra: cores ativadas; aguardando spawn"
+        or "Rip Indra: cores lendárias ativadas"
+    State.CurrentTarget = "Pure Red / Snow White / Winter Sky"
+    StopFlight()
+    return true
+end
+
 local function SelectedMobStep()
     local selected = State.SelectedMob
     if type(selected) ~= "string" or selected == "" then
@@ -4878,9 +5080,14 @@ local function SelectedMobStep()
         State.CurrentTarget = selected
         Attack(mob)
     else
-        State.CurrentTask = "Kill Mob: procurando " .. selected
+        State.CurrentTask = "Kill Mob: indo até " .. selected
         State.CurrentTarget = selected
-        StopFlight()
+        local spawnCF = GetSpawnPositionForMob(selected)
+        if spawnCF then
+            Goal = spawnCF.Position + Vector3.new(0, 12, 0)
+        else
+            StopFlight()
+        end
     end
     return true
 end
@@ -4987,7 +5194,7 @@ local function Think()
         ChimneyStep()
         return
     end
-    local boss = State.AutoKillDough and FindMob({"Dough King"}, true)
+    local boss = (State.AutoKillDough or State.AutoDoughFully or State.DoughFarm) and FindMob({"Dough King"}, true)
         or State.AutoKillCake and FindMob({"Cake Prince"}, true)
     if boss then
         State.CurrentTask = "Matando " .. boss.Name
@@ -5025,6 +5232,14 @@ local function Think()
     end
     if State.AutoFarmElite and EliteFarmStep() then return end
     if State.AutoFarmIsland and IslandFarmStep() then return end
+    if State.AutoBone or State.AutoSoulReaper or State.AutoRandomBones or State.AutoGravestoneLuck or State.AutoGravestonePray then
+        BonesUtilityStep()
+        return
+    end
+    if State.AutoAttackIndra or State.AutoUnlockHaki or State.AutoSummonIndra then
+        IndraStep()
+        return
+    end
     if State.AutoFarmChest and ChestStep() then return end
     if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
     if State.AutoKillMob and SelectedMobStep() then return end
