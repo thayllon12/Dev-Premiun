@@ -1,6 +1,38 @@
 local URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/main/SnowLib"
-local Source = game:HttpGet(URL)
-local SnowLib = loadstring(Source)()
+
+local function LoadSnowLib()
+    local httpGet = game and game.HttpGet
+    if type(httpGet) ~= "function" then
+        error("SnowLib: game:HttpGet não está disponível neste executor.", 0)
+    end
+
+    local okSource, source = pcall(function()
+        return game:HttpGet(URL)
+    end)
+    if not okSource or type(source) ~= "string" or source == "" then
+        error("SnowLib: falha ao baixar a biblioteca: " .. tostring(source), 0)
+    end
+
+    if type(loadstring) ~= "function" then
+        error("SnowLib: loadstring não está disponível neste executor.", 0)
+    end
+
+    local compiler, compileError = loadstring(source)
+    if type(compiler) ~= "function" then
+        error("SnowLib: falha ao compilar a biblioteca: " .. tostring(compileError), 0)
+    end
+
+    local okLibrary, library = pcall(compiler)
+    if not okLibrary then
+        error("SnowLib: erro durante a inicialização: " .. tostring(library), 0)
+    end
+    if type(library) ~= "table" or type(library.CreateWindow) ~= "function" then
+        error("SnowLib: biblioteca carregada sem a API CreateWindow. Verifique a versão publicada.", 0)
+    end
+    return library
+end
+
+local SnowLib = LoadSnowLib()
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
