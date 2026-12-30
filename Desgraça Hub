@@ -2473,15 +2473,18 @@ Sea1BossRename = { ["Magma Admiral"] = "Magma General", ["Wysper"] = "Sky Warlor
 function FindBossModel(names)
     local wanted = {}
     for _, n in ipairs(names) do
-        if n then
+        if type(n) == "string" then
             wanted[string.lower(n)] = true
             wanted[string.lower((string.gsub(n, "^The ", "")))] = true
         end
     end
     local root = Root()
+    local enemies = Workspace:FindFirstChild("Enemies")
     local best, bestDistance = nil, math.huge
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("Model") and wanted[string.lower(obj.Name)] and Alive(obj) then
+    if not enemies then return nil end
+    for _, obj in ipairs(enemies:GetChildren()) do
+        if obj:IsA("Model") and (wanted[string.lower(obj.Name)]
+            or wanted[string.lower((string.gsub(obj.Name, "^The ", "")))]) and Alive(obj) then
             local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
             local distance = (root and part) and (part.Position - root.Position).Magnitude or 0
             if distance < bestDistance then best, bestDistance = obj, distance end
@@ -2500,12 +2503,16 @@ function Sea1FarmTarget(level)
     if not best then return nil end
 
     local normal = best[4]
+    local questLevel = best[2]
     local bossRaw, bossName = nil, nil
     if best[5] then
         bossRaw = best[4]
         bossName = Sea1BossRename[bossRaw] or bossRaw
         for _, m in ipairs(Sea1Missions) do
-            if m[1] == best[1] and m[2] < best[2] and not m[5] then normal = m[4] end
+            if m[1] == best[1] and m[2] < best[2] and not m[5] then
+                normal = m[4]
+                questLevel = m[2]
+            end
         end
     end
 
@@ -2513,7 +2520,7 @@ function Sea1FarmTarget(level)
     local giverName = Sea1Giver[best[1]]
     return {
         NameQuest = best[1],
-        LevelQuest = best[2],
+        LevelQuest = questLevel,
         NameMon = normal,
         CFrameQuest = (giverName and SavedPositions.Quest[giverName]) or (old and old.CFrameQuest),
         CFrameMon = SavedPositions.NPC[normal] or (old and old.CFrameMon),
@@ -2522,9 +2529,131 @@ function Sea1FarmTarget(level)
     }
 end
 
+local QuestGiverAliases = {
+    Area1Quest = {"Area 1 Quest Giver"}, Area2Quest = {"Area 2 Quest Giver"},
+    MarineQuest3 = {"Marine Quest Giver"}, ZombieQuest = {"Zombie Quest Giver"},
+    SnowMountainQuest = {"Snow Mountain Quest Giver"}, PunkHazardQuest = {"Punk Hazard Quest Giver"},
+    IceSideQuest = {"Ice Side Quest Giver"}, ForgottenQuest = {"Forgotten Quest Giver"},
+    PiratePortQuest = {"Pirate Port Quest Giver"}, AmazonQuest = {"Amazon Quest Giver"},
+    AmazonQuest2 = {"Amazon Quest Giver"}, MarineTreeIsland = {"Marine Tree Island Quest Giver"},
+    DeepForestIsland = {"Deep Forest Island Quest Giver"}, DeepForestIsland2 = {"Deep Forest Island Quest Giver"},
+    DeepForestIsland3 = {"Deep Forest Island Quest Giver"}, HauntedQuest1 = {"Haunted Quest Giver"},
+    HauntedQuest2 = {"Haunted Quest Giver"}, NutsIslandQuest = {"Peanut Scout Quest Giver"},
+    IceCreamIslandQuest = {"Ice Cream Quest Giver"}, CakeQuest1 = {"Cake Quest Giver"},
+    CakeQuest2 = {"Cake Quest Giver"}, ChocQuest1 = {"Chocolate Quest Giver"},
+    ChocQuest2 = {"Chocolate Quest Giver"}, CandyQuest1 = {"Candy Cane Quest Giver"},
+    CandyQuest2 = {"Candy Cane Quest Giver"}, TikiQuest1 = {"Tiki Quest Giver"},
+    TikiQuest2 = {"Tiki Quest Giver"}, TikiQuest3 = {"Tiki Quest Giver"},
+    SubmergedQuest1 = {"Submerged Quest Giver"}, SubmergedQuest2 = {"Submerged Quest Giver"},
+    SubmergedQuest3 = {"Submerged Quest Giver"}
+}
+
+local LevelBossesBySea = {
+    [1] = Sea1BossPool,
+    [2] = {"Diamond", "Jeremy", "Fajita", "Don Swan", "Smoke Admiral", "Cursed Captain",
+        "Awakened Ice Admiral", "Tide Keeper", "Order"},
+    [3] = {"Stone", "Island Empress", "Kilo Admiral", "Captain Elephant", "Beautiful Pirate",
+        "Cake Queen", "Longma", "Soul Reaper", "Cake Prince", "Dough King", "rip_indra", "rip_indra True Form"}
+}
+
+local function ModelPosition(model)
+    if not model then return nil end
+    local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("UpperTorso")
+        or model:FindFirstChild("Torso") or model.PrimaryPart
+    if part and part:IsA("BasePart") then return part.CFrame end
+    local ok, pivot = pcall(function() return model:GetPivot() end)
+    return ok and pivot or nil
+end
+
+local QuestGiverPositionCache = {}
+local QuestGiverPositionCacheAt = {}
+local function ResolveQuestGiverPosition(questName)
+    local now = os.clock()
+    if QuestGiverPositionCacheAt[questName] and now - QuestGiverPositionCacheAt[questName] < 8 then
+        return QuestGiverPositionCache[questName]
+    end
+
+    local aliases = {}
+    local sea1Name = Sea1Giver and Sea1Giver[questName]
+    if sea1Name then aliases[#aliases + 1] = sea1Name end
+    for _, name in ipairs(QuestGiverAliases[questName] or {}) do aliases[#aliases + 1] = name end
+    if #aliases == 0 then
+        QuestGiverPositionCacheAt[questName] = now
+        return nil
+    end
+
+    local wanted = {}
+    for _, name in ipairs(aliases) do wanted[NormalizeQuestValue(name)] = true end
+    local npcFolder = Workspace:FindFirstChild("NPCs")
+    local searchRoot = npcFolder or Workspace
+    local found = nil
+    for _, obj in ipairs(searchRoot:GetDescendants()) do
+        if obj:IsA("Model") and wanted[NormalizeQuestValue(obj.Name)] then
+            found = ModelPosition(obj)
+            if found then break end
+        end
+    end
+    QuestGiverPositionCache[questName] = found
+    QuestGiverPositionCacheAt[questName] = now
+    return found
+end
+
+local function ResolveEnemySpawnPosition(mobName)
+    if type(mobName) ~= "string" or mobName == "" then return nil end
+    local worldOrigin = Workspace:FindFirstChild("WorldOrigin")
+    local spawns = worldOrigin and worldOrigin:FindFirstChild("EnemySpawns")
+    if not spawns then return nil end
+
+    local wanted = NormalizeQuestValue(mobName)
+    local root = Root()
+    local best, bestScore, bestDistance = nil, math.huge, math.huge
+    for _, spawn in ipairs(spawns:GetChildren()) do
+        if spawn:IsA("BasePart") then
+            local name = NormalizeQuestValue(spawn.Name)
+            local score
+            if name == wanted then
+                score = 0
+            elseif name:find(wanted, 1, true) then
+                score = 1
+            elseif wanted:find(name, 1, true) and #name >= 5 then
+                score = 2
+            end
+            if score then
+                local distance = root and (spawn.Position - root.Position).Magnitude or 0
+                if score < bestScore or (score == bestScore and distance < bestDistance) then
+                    best, bestScore, bestDistance = spawn.CFrame, score, distance
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function FindLevelBoss(q)
+    if not q or not q.CFrameMon then return nil end
+    local names = {}
+    if q.Boss then
+        names[#names + 1] = q.Boss
+        if q.BossRaw then names[#names + 1] = q.BossRaw end
+    else
+        for _, name in ipairs(LevelBossesBySea[Sea] or {}) do names[#names + 1] = name end
+    end
+    local boss = FindBossModel(names)
+    local part = boss and (boss:FindFirstChild("HumanoidRootPart") or boss:FindFirstChild("Torso") or boss.PrimaryPart)
+    if not part then return nil end
+    if (part.Position - q.CFrameMon.Position).Magnitude > 2200 then return nil end
+    return boss
+end
+
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
     local q = (Sea == 1 and Sea1FarmTarget(level)) or ApplySea1Positions(LevelCheckQuest(level))
+    if q then
+        local liveQuestPosition = ResolveQuestGiverPosition(q.NameQuest)
+        if liveQuestPosition then q.CFrameQuest = liveQuestPosition end
+        local liveSpawnPosition = ResolveEnemySpawnPosition(q.NameMon)
+        if liveSpawnPosition then q.CFrameMon = liveSpawnPosition end
+    end
     if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
         State.CurrentTask = "Não foi possível identificar a quest deste nível"
         return
@@ -2555,7 +2684,7 @@ function LevelFarmStep()
     end
 
     if hasQuest then
-        local boss = q.Boss and FindBossModel({q.Boss, q.BossRaw})
+        local boss = FindLevelBoss(q)
         if boss then
             State.CurrentTask = "Boss: " .. q.Boss
             State.CurrentTarget = q.Boss
