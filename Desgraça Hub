@@ -2638,11 +2638,28 @@ local function FindLevelBoss(q)
     else
         for _, name in ipairs(LevelBossesBySea[Sea] or {}) do names[#names + 1] = name end
     end
-    local boss = FindBossModel(names)
-    local part = boss and (boss:FindFirstChild("HumanoidRootPart") or boss:FindFirstChild("Torso") or boss.PrimaryPart)
-    if not part then return nil end
-    if (part.Position - q.CFrameMon.Position).Magnitude > 2200 then return nil end
-    return boss
+
+    local wanted = {}
+    for _, name in ipairs(names) do
+        if type(name) == "string" then
+            wanted[string.lower(name)] = true
+            wanted[string.lower((string.gsub(name, "^The ", "")))] = true
+        end
+    end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    if not enemies then return nil end
+    local best, bestDistance = nil, 2200
+    for _, model in ipairs(enemies:GetChildren()) do
+        if model:IsA("Model") and (wanted[string.lower(model.Name)]
+            or wanted[string.lower((string.gsub(model.Name, "^The ", "")))]) and Alive(model) then
+            local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
+            if part then
+                local distance = (part.Position - q.CFrameMon.Position).Magnitude
+                if distance < bestDistance then best, bestDistance = model, distance end
+            end
+        end
+    end
+    return best
 end
 
 function LevelFarmStep()
@@ -2663,10 +2680,11 @@ function LevelFarmStep()
     State.CurrentTarget = q.NameMon
 
     -- trocar de ilha/quest dispara abandono da missão antiga
-    if LastQuestZone ~= nil and LastQuestZone ~= q.NameQuest then
+    local questKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
+    if LastQuestZone ~= nil and LastQuestZone ~= questKey then
         QuestNeedsAbandon = true
     end
-    LastQuestZone = q.NameQuest
+    LastQuestZone = questKey
 
     -- Missão existe quando Players.<você>.PlayerGui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow.Visible == true
     local hasQuest = QuestWindowVisible()
