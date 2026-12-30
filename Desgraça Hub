@@ -465,7 +465,7 @@ Env.FruitFastCombo = 1
 Env.LastFruitAttack = 0
 Env.BASE_FRUIT_ATTACK_INTERVAL = 0.1
 
-Env.FruitM1Speed
+Env.FruitM1Speed = nil
 do
     local modules = Env.ReplicatedStorage:FindFirstChild("Modules")
     local moduleScript = modules and modules:FindFirstChild("FruitM1Speed")
@@ -522,8 +522,8 @@ Env.HitNearby = function()
 end
 
 -- ===== WINDY ATTACK (adaptado do módulo de combate do Windy Hub) =====
-Env.FindFruitForFastAttack
-Env.HitNearbyFruit
+Env.FindFruitForFastAttack = nil
+Env.HitNearbyFruit = nil
 Env.WindyAttackCombo = 0
 Env.WindyAttackLast = 0
 Env.WindyAttackInterval = 0.1
@@ -1677,7 +1677,7 @@ end
 
 DoughCheckAt = 0
 DoughHopAt = 0
-Env.ServerHop
+Env.ServerHop = nil
 Env.FarmDough = function()
     local king = Env.FindMob({"Dough King"}, true)
     if king and Env.Alive(king) then
