@@ -2485,8 +2485,18 @@ function FindBossModel(names)
     if not enemies then return nil end
     for _, model in ipairs(enemies:GetChildren()) do
         local normalized = NormalizeQuestValue(model.Name)
-        if model:IsA("Model") and (wanted[normalized]
-            or wanted[NormalizeQuestValue((string.gsub(model.Name, "^The ", "")))]) and Alive(model) then
+        local stripped = NormalizeQuestValue((string.gsub(model.Name, "^The ", "")))
+        local matches = wanted[normalized] or wanted[stripped]
+        if not matches then
+            for wantedName in pairs(wanted) do
+                if wantedName ~= "" and (normalized:find(wantedName, 1, true)
+                    or stripped:find(wantedName, 1, true)) then
+                    matches = true
+                    break
+                end
+            end
+        end
+        if model:IsA("Model") and matches and Alive(model) then
             local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
             local distance = (root and part) and (part.Position - root.Position).Magnitude or 0
             if distance < bestDistance then best, bestDistance = model, distance end
@@ -2529,7 +2539,9 @@ function Sea1FarmTarget(level)
 
     local old = LevelCheckQuest(best[3])
     local giverName = Sea1Giver[best[1]]
-    local bossPosition = spawnedBoss and (ModelPosition and ModelPosition(spawnedBoss))
+    local bossPart = spawnedBoss and (spawnedBoss:FindFirstChild("HumanoidRootPart")
+        or spawnedBoss:FindFirstChild("Torso") or spawnedBoss.PrimaryPart)
+    local bossPosition = bossPart and bossPart.CFrame
     return {
         NameQuest = best[1],
         LevelQuest = questLevel,
