@@ -2472,22 +2472,24 @@ Sea1BossRename = { ["Magma Admiral"] = "Magma General", ["Wysper"] = "Sky Warlor
 -- Procura o boss vivo em todo o Workspace (nome exato ou sem "The ", sem diferenciar maiúsculas)
 function FindBossModel(names)
     local wanted = {}
-    for _, n in ipairs(names) do
-        if type(n) == "string" then
-            wanted[string.lower(n)] = true
-            wanted[string.lower((string.gsub(n, "^The ", "")))] = true
+    for _, name in ipairs(names) do
+        if type(name) == "string" then
+            local normalized = NormalizeQuestValue(name)
+            wanted[normalized] = true
+            wanted[NormalizeQuestValue((string.gsub(name, "^The ", "")))] = true
         end
     end
     local root = Root()
     local enemies = Workspace:FindFirstChild("Enemies")
     local best, bestDistance = nil, math.huge
     if not enemies then return nil end
-    for _, obj in ipairs(enemies:GetChildren()) do
-        if obj:IsA("Model") and (wanted[string.lower(obj.Name)]
-            or wanted[string.lower((string.gsub(obj.Name, "^The ", "")))]) and Alive(obj) then
-            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
+    for _, model in ipairs(enemies:GetChildren()) do
+        local normalized = NormalizeQuestValue(model.Name)
+        if model:IsA("Model") and (wanted[normalized]
+            or wanted[NormalizeQuestValue((string.gsub(model.Name, "^The ", "")))]) and Alive(model) then
+            local part = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model.PrimaryPart
             local distance = (root and part) and (part.Position - root.Position).Magnitude or 0
-            if distance < bestDistance then best, bestDistance = obj, distance end
+            if distance < bestDistance then best, bestDistance = model, distance end
         end
     end
     return best
@@ -2504,28 +2506,39 @@ function Sea1FarmTarget(level)
 
     local normal = best[4]
     local questLevel = best[2]
-    local bossRaw, bossName = nil, nil
+    local bossRaw, bossName, spawnedBoss = nil, nil, nil
     if best[5] then
         bossRaw = best[4]
         bossName = Sea1BossRename[bossRaw] or bossRaw
-        for _, m in ipairs(Sea1Missions) do
-            if m[1] == best[1] and m[2] < best[2] and not m[5] then
-                normal = m[4]
-                questLevel = m[2]
+
+        -- Sem boss spawnado, mantém a missão normal anterior.
+        -- Quando o boss aparece, troca para o índice real da missão dele.
+        spawnedBoss = FindBossModel({bossName, bossRaw})
+        if spawnedBoss then
+            normal = bossName
+            questLevel = best[2]
+        else
+            for _, m in ipairs(Sea1Missions) do
+                if m[1] == best[1] and m[2] < best[2] and not m[5] then
+                    normal = m[4]
+                    questLevel = m[2]
+                end
             end
         end
     end
 
     local old = LevelCheckQuest(best[3])
     local giverName = Sea1Giver[best[1]]
+    local bossPosition = spawnedBoss and (ModelPosition and ModelPosition(spawnedBoss))
     return {
         NameQuest = best[1],
         LevelQuest = questLevel,
         NameMon = normal,
         CFrameQuest = (giverName and SavedPositions.Quest[giverName]) or (old and old.CFrameQuest),
-        CFrameMon = SavedPositions.NPC[normal] or (old and old.CFrameMon),
+        CFrameMon = bossPosition or SavedPositions.NPC[normal] or (old and old.CFrameMon),
         Boss = bossName,
         BossRaw = bossRaw,
+        SpawnedBoss = spawnedBoss,
     }
 end
 
@@ -2718,7 +2731,66 @@ function LevelFarmStep()
     end
 
     if hasQuest then
-        local boss = FindLevelBoss(q)
+        local questState, activeQuest = GetCurrentGameQuest()
+        if questState == "active" and activeQuest then
+            local activeQuestName = activeQuest.InternalQuestName
+            local activeTargets = activeQuest.Targets or {}
+            local activeTarget = activeTargets[1]
+
+            if activeQuestName and activeQuestName ~= q.NameQuest then
+                State.CurrentTask = "Missão incorreta; abandonando"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
+            end
+
+            if q.Boss then
+                local bossMission = false
+                for _, targetName in ipairs(activeTargets) do
+                    if NormalizeQuestValue(targetName) == NormalizeQuestValue(q.Boss)
+                        or NormalizeQuestValue(targetName) == NormalizeQuestValue(q.BossRaw) then
+                        bossMission = true
+                        activeTarget = targetName
+                        break
+                    end
+                end
+                if bossMission then
+                    local boss = FindBossModel({activeTarget, q.Boss, q.BossRaw})
+                    if boss then
+                        State.CurrentTask = "Boss: " .. q.Boss
+                        State.CurrentTarget = q.Boss
+                        Attack(boss)
+                    else
+                        State.CurrentTask = "Aguardando spawn: " .. q.Boss
+                        MoveTo(q.CFrameMon.Position)
+                    end
+                    return
+                elseif q.SpawnedBoss and q.LevelQuest > 0 then
+                    State.CurrentTask = "Atualizando missão do boss"
+                    if os.clock() >= QuestStartCooldown then
+                        Invoke("AbandonQuest")
+                        QuestStartCooldown = os.clock() + 1.5
+                    end
+                    return
+                end
+            end
+
+            if not CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest) then
+                State.CurrentTask = "Missão não corresponde ao NPC; corrigindo"
+                if os.clock() >= QuestStartCooldown then
+                    Invoke("AbandonQuest")
+                    QuestStartCooldown = os.clock() + 1.5
+                end
+                return
+            end
+        elseif questState == "unknown" then
+            State.CurrentTask = "Lendo alvo da missão..."
+            return
+        end
+
+        local boss = q.Boss and FindLevelBoss(q) or nil
         if boss then
             State.CurrentTask = "Boss: " .. q.Boss
             State.CurrentTarget = q.Boss
