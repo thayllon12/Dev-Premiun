@@ -227,6 +227,21 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
         return
     end
 
+    -- Noclip e sustentação ficam ativos somente enquanto o voo automático está em movimento.
+    PrepareFlightCollisions()
+    local clip = root:FindFirstChild("DesgracaClip")
+    if not clip then
+        clip = Instance.new("BodyVelocity")
+        clip.Name = "DesgracaClip"
+        clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+        clip.P = 1e5
+        clip.Velocity = Vector3.zero
+        clip.Parent = root
+    end
+    clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    clip.Velocity = Vector3.zero
+    humanoid.Sit = false
+
     local offset = Goal - root.Position
     local remaining = offset.Magnitude
     if remaining <= 3 then
@@ -242,7 +257,6 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
     local step = math.min(remaining, speed * dt)
     local nextPosition = root.Position + offset.Unit * step
 
-    -- Movimento por CFrame sem BodyMover e sem alterar a velocidade do pulo.
     root.CFrame = CFrame.new(nextPosition) * root.CFrame.Rotation
     LastPosition = nextPosition
 end)
