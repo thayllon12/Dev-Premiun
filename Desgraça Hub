@@ -4088,7 +4088,7 @@ Real(TabFarming, "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "AutoFarmBerryHo
 
 local MobLists = {
     [1] = {
-        "Bandit", "Monkey", "Gorilla", "Pirate", "Brute", "Desert Bandit", "Desert Officer",
+        "Bandit", "Trainee", "Monkey", "Gorilla", "Pirate", "Brute", "Desert Bandit", "Desert Officer",
         "Snow Bandit", "Snowman", "Chief Petty Officer", "Sky Bandit", "Dark Master",
         "Prisoner", "Dangerous Prisoner", "Toga Warrior", "Gladiator", "Military Soldier",
         "Military Spy", "Fishman Warrior", "Fishman Commando", "God's Guard", "Shanda",
@@ -4715,6 +4715,7 @@ function BerryStep()
         if State.AutoFarmBerryHop then
             if BerryNoTargetSince == 0 then BerryNoTargetSince = os.clock() end
             if os.clock() - BerryNoTargetSince >= 5 then
+                BerryNoTargetSince = os.clock()
                 task.spawn(ServerHop)
             end
         else
