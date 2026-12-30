@@ -41,6 +41,11 @@ local State = {
     AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-"
 }
 
+Saved = {}
+Toggles = {}
+Restore = {}
+RealKeys = {}
+
 local function Character()
     return Player.Character
 end
@@ -147,11 +152,14 @@ SeaPoints = {
     },
 }
 
+-- CORREÇÃO: inclui Nearest e Factory, senão o loop de farm nunca roda para eles
 local function Farming()
     return State.Katakuri or State.AutoKillCake or State.AutoKillDough or State.DoughFarm
         or State.AutoRaidFull or State.AutoPirateRaid or State.RaidAura or State.AutoLeftover or State.TweenFruit
         or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit or State.AutoXmasRoll
-        or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel
+        or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel or State.AutoFarmNearest or State.AutoFactory
+        or State.AutoFarmChest or State.AutoSpawnDarkbeard or State.AutoKillDarkbeard
+        or State.AutoFarmBerry or State.AutoFarmBerryHop
 end
 
 local FlightCollisionPrepared = false
@@ -403,7 +411,7 @@ local function HitNearby()
     registerHit:FireServer(primaryPart, bladeHits)
 end
 
--- ===== WINDY ATTACK (adapted from the supplied Windy Hub combat module) =====
+-- ===== WINDY ATTACK (adaptado do módulo de combate do Windy Hub) =====
 local FindFruitForFastAttack
 local HitNearbyFruit
 local WindyAttackCombo = 0
@@ -471,7 +479,6 @@ local function HitNearbyWindy()
 
     local weaponType = tool:GetAttribute("WeaponType") or tool.ToolTip
     if weaponType ~= "Melee" and weaponType ~= "Sword" then
-        -- Frutas mantêm o fluxo próprio de M1 já existente no hub.
         if weaponType == "Blox Fruit" then
             local fruitTool = FindFruitForFastAttack()
             if fruitTool then pcall(HitNearbyFruit, fruitTool) end
@@ -618,7 +625,7 @@ local function Attack(model)
         AnchorName = model.Name
     end
 
-    local position = (State.BringNPC and Anchor or targetRoot.Position) + Vector3.new(0, State.AttackDistance, 0)
+    local position = ((State.BringNPC and Priority ~= 6) and Anchor or targetRoot.Position) + Vector3.new(0, State.AttackDistance, 0)
     local root = Root()
     if not root then return false end
     local distance = (root.Position - position).Magnitude
@@ -1350,35 +1357,27 @@ local function FindMob(names, stored)
     return nil
 end
 
+local function QuestWindowVisible()
+    local gui = Player:FindFirstChild("PlayerGui")
+    local hud = gui and gui:FindFirstChild("HUDRoot")
+    local root = hud and hud:FindFirstChild("Root")
+    local mainHud = root and root:FindFirstChild("HUD")
+    local safe = mainHud and mainHud:FindFirstChild("CoreSafeArea")
+    local qw = safe and safe:FindFirstChild("QuestWindow")
+    return qw ~= nil and qw.Visible == true
+end
+
+-- nil = sem missão (QuestWindow invisível); "" = missão ativa sem título legível
 local function QuestText()
-    local playerGui = Player:FindFirstChild("PlayerGui")
-    local hudRoot = playerGui and playerGui:FindFirstChild("HUDRoot")
-    local root = hudRoot and hudRoot:FindFirstChild("Root")
-    local hud = root and root:FindFirstChild("HUD")
-    local safeArea = hud and hud:FindFirstChild("CoreSafeArea")
-    local questWindow = safeArea and safeArea:FindFirstChild("QuestWindow")
-    if not questWindow or not questWindow.Visible then return nil end
-
-    local questTitle = questWindow:FindFirstChild("Title_1")
-    if not questTitle then return nil end
-
-    if questTitle:IsA("TextLabel") or questTitle:IsA("TextButton") then
-        local value = tostring(questTitle.Text or "")
-        value = value:gsub("^%s+", ""):gsub("%s+$", "")
-        if value ~= "" and value:lower() ~= "quest" then
-            return value
-        end
-        return nil
-    end
-
-    local textObject = questTitle:FindFirstChildWhichIsA("TextLabel", true)
-        or questTitle:FindFirstChildWhichIsA("TextButton", true)
+    if not QuestWindowVisible() then return nil end
+    local gui = Player:FindFirstChild("PlayerGui")
+    local qw = gui and gui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow
+    local title = qw and qw:FindFirstChild("Title_1")
+    local textObject = title and (title:IsA("TextLabel") and title or title:FindFirstChildWhichIsA("TextLabel", true))
     local value = textObject and tostring(textObject.Text or "") or ""
     value = value:gsub("^%s+", ""):gsub("%s+$", "")
-    if value ~= "" and value:lower() ~= "quest" then
-        return value
-    end
-    return nil
+    if value:lower() == "quest" then value = "" end
+    return value
 end
 
 local QuestTranslator = nil
@@ -1646,6 +1645,15 @@ end
 
 Connections.Notice = Player:WaitForChild("PlayerGui").DescendantAdded:Connect(ReadNotice)
 
+-- CORREÇÃO: Factory agora retorna prioridade 6, que o Think trata como ação própria
+local function FactoryActive()
+    local map = Workspace:FindFirstChild("Map")
+    local dressrosa = map and map:FindFirstChild("Dressrosa")
+    local factory = dressrosa and dressrosa:FindFirstChild("SmileFactory")
+    local grass = factory and factory:FindFirstChild("Grass")
+    return grass ~= nil and grass:IsA("BasePart") and grass.Transparency == 0
+end
+
 local function GetPriority()
     if InRaid() then
         RaidStarting = 0
@@ -1665,7 +1673,7 @@ local function GetPriority()
         end
         if os.clock() < PirateUntil then return 3 end
     end
-    if State.AutoFactory and Sea == 2 then return 3 end
+    if State.AutoFactory and Sea == 2 and FactoryActive() then return 6 end
     if State.TweenFruit and FindWorldFruit() then return 2 end
     return 1
 end
@@ -2209,7 +2217,6 @@ end
 local function GetCurrentGameQuest()
     ConnectQuestUpdate()
 
-    -- Preferência: payload recebido diretamente do evento usado pelo jogo.
     if QuestUpdateSeen then
         if QuestUpdateSnapshot == nil then
             return "none", nil
@@ -2225,7 +2232,6 @@ local function GetCurrentGameQuest()
         }
     end
 
-    -- Fallback apenas para instalações em que o módulo já recebeu QuestData.
     if not GuideModuleLoadTried then
         GuideModuleLoadTried = true
         local moduleScript = ReplicatedStorage:FindFirstChild("GuideModule")
@@ -2286,90 +2292,258 @@ local function CurrentQuestMatches(expectedQuest, expectedLevel, expectedMob, ac
         end
     end
 
-    -- O nome interno + o alvo da tabela Task são os campos confirmados no scan.
     return internalMatches and mobMatches
+end
+
+QuestNeedsAbandon = false
+LastQuestZone = nil
+
+SavedPositions = {
+    Quest = {
+        ["Adventurer"] = CFrame.new(-1679.763183594, 48.740005493, 175.640014648, -0.962582350, 0, 0.270989984, 0, 1, 0, -0.270989984, 0, -0.962582350),
+        ["Bandit Quest Giver"] = CFrame.new(1051.797851562, 11.014939308, 1557.742553711, 0.657206416, 0, -0.753710628, 0, 1, 0, 0.753710628, 0, 0.657206416),
+        ["Coliseum Quest Giver"] = CFrame.new(-1341.218627930, 14.674579620, -2928.092773438, 0.453946024, -0.411854059, 0.790132403, 0.000000030, 0.886763811, 0.462222844, -0.891029179, -0.209824204, 0.402542919),
+        ["Desert Adventurer"] = CFrame.new(920.721984863, 4.912545681, 4203.284667969, 0.402129769, 0, -0.915582776, 0, 1, 0, 0.915582776, 0, 0.402129769),
+        ["Freezeburg Quest Giver"] = CFrame.new(5262.107910156, 73.972114563, 4089.847656250, -0.705384254, -0.368173569, 0.605707228, 0.000000015, 0.854522824, 0.519413829, -0.708825111, 0.366386354, -0.602766931),
+        ["Head Jailer"] = CFrame.new(5319.129882812, 20.580993652, 854.776550293, 0.254819423, -0.344855875, 0.903405488, -0.000000011, 0.934246242, 0.356628656, -0.966988683, -0.090875924, 0.238064080),
+        ["Jail Keeper"] = CFrame.new(5208.685546875, 21.853500366, 740.952880859, 0.995421588, -0.034643799, 0.089082532, 0.000000006, 0.932002604, 0.362451583, -0.095581852, -0.360792130, 0.927735507),
+        ["King Neptune"] = CFrame.new(61401.386718750, 28.577198029, 1628.602050781, 0.998921096, 0.005778303, -0.046078533, -0.000000001, 0.992228806, 0.124426648, 0.046439424, -0.124292403, 0.991158307),
+        ["Marine"] = CFrame.new(-4699.331054688, 4.741010666, 4227.639160156, 0.679526091, 0, -0.733651400, 0, 1, 0, 0.733651400, 0, 0.679526091),
+        ["Marine Leader"] = CFrame.new(-2655.284179688, 30.566717148, 2113.724365234, 0.993827224, 0, 0.110939160, 0, 1, 0, -0.110939160, 0, 0.993827224),
+        ["Mole"] = CFrame.new(-5949.067382812, 5467.939941406, 2086.515136719, -0.571324110, 0, 0.820724487, 0, 1, 0, -0.820724487, 0, -0.571324110),
+        ["Pirate Adventurer"] = CFrame.new(-1151.586059570, 13.615270615, 3863.125, -0.954073191, 0, -0.299573988, 0, 1, 0, 0.299573988, 0, -0.954073191),
+        ["Sky Adventurer"] = CFrame.new(-5406.293945312, 410.108978271, -694.0390625, 0.948340952, 0, 0.317252904, 0, 1, 0, -0.317252904, 0, 0.948340952),
+        ["Sky Quest Giver 2"] = CFrame.new(-7034.234375000, 5592.424316406, 1356.436889648, 0.491530120, -0.042127397, 0.869841039, 0.000000003, 0.998829246, 0.048374444, -0.870860577, -0.023777494, 0.490954667),
+        ["Villager"] = CFrame.new(1400.563598633, 77.390998840, -1311.285034180, 0.603328884, 0, 0.797492564, 0, 1, 0, -0.797492564, 0, 0.603328884),
+        ["The Mayor"] = CFrame.new(-5308.437011719, 17.107345581, 8483.659179688, 0.995646596, 0.028451622, -0.088760279, 0.000000003, 0.952273488, 0.305246085, 0.093208812, -0.303917229, 0.948127866),
+    },
+
+    NPC = {
+        ["Bandit"] = CFrame.new(1000.876708984, 13.185732841, 1568.191894531, 0.260860384, 0, 0.965376556, 0, 1, 0, -0.965376556, 0, 0.260860384),
+        ["Brute"] = CFrame.new(-1085.943481445, 25.998674393, 4342.671875, -0.953998387, 0, 0.299811691, 0, 1, 0, -0.299811691, 0, -0.953998387),
+        ["Chef"] = CFrame.new(-1124.715942383, 49.172237396, 4122.002441406, 0.707327724, 0, -0.706885755, 0, 1, 0, 0.706885755, 0, 0.707327724),
+        ["Chief Petty Officer"] = CFrame.new(-4763.676757812, 12.881652832, 4288.842773438, 0.827184021, 0, -0.561931133, 0, 1, 0, 0.561931133, 0, 0.827184021),
+        ["Cyborg"] = CFrame.new(6259.865234375, 20.288982391, 4947.131835938, -0.850825548, -0.007869013, 0.525389314, -0.000000001, 0.999887884, 0.014975807, -0.525448263, 0.012741799, -0.850730121),
+        ["Dangerous Prisoner"] = CFrame.new(5237.039062500, 45.703201294, 1062.652587891, 0.476198018, -0.211974576, 0.853406250, -0.000000008, 0.970509827, 0.241061524, -0.879338086, -0.114793025, 0.462154835),
+        ["Dark Master"] = CFrame.new(-5411.254394531, 504.932647705, -372.778625488, 0.642763317, 0, -0.766064942, 0, 1, 0, 0.766064942, 0, 0.642763317),
+        ["Desert Bandit"] = CFrame.new(999.850463867, 4.569200039, 4490.331054688, 0.573598683, 0, 0.819136441, 0, 1, 0, -0.819136441, 0, 0.573598683),
+        ["Desert Officer"] = CFrame.new(1523.781250000, 12.397597313, 4095.429687500, -0.707106888, 0, 0.707106709, 0, 1, 0, -0.707106709, 0, -0.707106888),
+        ["Fishman Commando"] = CFrame.new(62061.292968750, 74.844070435, 1322.472656250, -0.372485071, -0.300410837, 0.878070712, -0.000000003, 0.946157992, 0.323705256, -0.928038180, 0.120575368, -0.352429718),
+        ["Fishman Lord"] = CFrame.new(61357.507812500, 78.410789490, 1017.164001465, -0.995824516, 0.016449731, -0.089794122, -0.000000002, 0.983630896, 0.180195153, 0.091288432, 0.179442748, -0.979523718),
+        ["Fishman Warrior"] = CFrame.new(60696.445312500, 72.895599365, 1298.053100586, -0.427839369, 0.238348499, -0.871862054, -0.000000163, 0.964604139, 0.263702273, 0.903854787, 0.112822361, -0.412695587),
+        ["Galley Captain"] = CFrame.new(5399.965332031, 114.007461548, 4751.607421875, 0.563246787, 0.030962834, -0.825708389, 0.000000006, 0.999297678, 0.037472177, 0.826288700, -0.021106089, 0.562851191),
+        ["Galley Pirate"] = CFrame.new(5608.061523438, 148.870147705, 4098.078613281, 0.632445455, -0.250563651, 0.732960165, -0.000000007, 0.946237445, 0.323472857, -0.774604917, -0.204578936, 0.598443568),
+        ["Gladiator"] = CFrame.new(-1180.265869141, 53.558513641, -3075.590332031, 0.360166311, 0.210859984, 0.908745468, -0.000000009, 0.974120498, -0.226029232, -0.932888091, 0.081408106, 0.350845397),
+        ["God's Guard"] = CFrame.new(-4234.556152344, 1089.334350586, -267.375946045, 0.979064524, -0.011815241, -0.203207076, 0.015833233, 0.999709725, 0.018158546, 0.202933550, -0.020995812, 0.978967369),
+        ["Gorilla"] = CFrame.new(-1387.328247070, 13.083445549, -577.800048828, 0, 0, -1, 0, 1, 0, 1, 0, 0),
+        ["Lightning God"] = CFrame.new(-7117.784179688, 5612.702148438, 127.732910156, 0.684931040, -0.129825994, 0.716948211, 0.002963527, 0.984485507, 0.175440863, -0.728601873, -0.118040189, 0.674689412),
+        ["Magma General"] = CFrame.new(-5631.346191406, 71.248733521, 8645.980468750, 0.914627850, 0.041437760, -0.402167588, -0.000000004, 0.994733691, 0.102493413, 0.404296756, -0.093743332, 0.909811139),
+        ["Military Soldier"] = CFrame.new(-5555.180664062, 78.164543152, 8465.742187500, 0.997193396, 0.016403077, -0.073049858, -0.000000017, 0.975704491, 0.219090611, 0.074868836, -0.218475714, 0.972966075),
+        ["Military Spy"] = CFrame.new(-5918.220214844, 99.380096436, 8781.819335938, 0.950087607, 0.019210668, -0.311391294, -0.000000001, 0.998102427, 0.061575942, 0.311983317, -0.058502540, 0.948284686),
+        ["Monkey"] = CFrame.new(-1637.554687500, 29.621860504, 19.640625, -0.995625257, 0, 0.093436278, 0, 1, 0, -0.093436278, 0, -0.995625257),
+        ["Pirate"] = CFrame.new(-1176.765136719, 15.965270042, 4027.270019531, 0.999990702, 0, -0.004316091, 0, 1, 0, 0.004316091, 0, 0.999990702),
+        ["Prisoner"] = CFrame.new(5222.739746094, 41.100494385, 376.382904053, 0.812538087, -0.006704861, 0.582869530, -0.000000001, 0.999933839, 0.011502434, -0.582908094, -0.009346166, 0.812484324),
+        ["Royal Soldier"] = CFrame.new(-6917.185546875, 5617.054687500, 897.027954102, -0.795645237, -0.116945378, 0.594367266, 0, 0.981187999, 0.193054765, -0.605762899, 0.153603122, -0.780677497),
+        ["Royal Squad"] = CFrame.new(-6806.499511719, 5623.203125, 1269.811035156, 0.784294963, 0.058422711, -0.617631137, 0, 0.995555997, 0.094171226, 0.620388150, -0.073858015, 0.780809522),
+        ["Ruthless Prisoner"] = CFrame.new(5348.556640625, 125.558311462, 736.748229980, 0.543713093, -0.189090863, 0.817692280, 0, 0.974288583, 0.225303665, -0.839271128, -0.122500561, 0.529733479),
+        ["Shanda"] = CFrame.new(-6016.827636719, 5467.824218750, 1884.727294922, -0.997568011, 0, -0.069700152, 0, 1, 0, 0.069700152, 0, -0.997568011),
+        ["Sky Bandit"] = CFrame.new(-5221.644531250, 280.721466064, -1068.639892578, -0.857151866, 0, -0.515064001, 0, 1, 0, 0.515064001, 0, -0.857151866),
+        ["Sky Warlord"] = CFrame.new(-6271.026855469, 5564.983886719, 1895.661254883, 0.796081781, -0.048890356, -0.603210986, 0.000000003, 0.996731520, -0.080785260, 0.605189025, 0.064311676, 0.793479860),
+        ["Snow Bandit"] = CFrame.new(1260.257812500, 76.699836731, -1387.610351562, -0.294269115, 0, 0.955722630, 0, 1, 0, -0.955722630, 0, -0.294269115),
+        ["Snowman"] = CFrame.new(1149.488525391, 96.056816101, -1540.463867188, -0.708915353, 0, -0.705293596, 0, 1, 0, 0.705293596, 0, -0.708915353),
+        ["The Gorilla King"] = CFrame.new(-1251.054687500, 13.941958427, -536.363281250, -0.226204708, 0, 0.974079788, 0, 1, 0, -0.974079788, 0, -0.226204708),
+        ["Toga Warrior"] = CFrame.new(-1747.723144531, 52.666084290, -2605.203125, 0.061079208, 0.060166068, -0.996317923, 0, 0.998181581, 0.060278613, 0.998132944, -0.003681770, 0.060968142),
+        ["Trainee"] = CFrame.new(-2674.523437500, 30.399557114, 2186.976562500, 0.225084037, 0, 0.974339366, 0, 1, 0, -0.974339366, 0, 0.225084037),
+        ["Vice Admiral"] = CFrame.new(-5010.819824219, 20.061595917, 4383.727539062, 0.534310162, 0, -0.845288455, 0, 1, 0, 0.845288455, 0, 0.534310162),
+        ["Warden"] = CFrame.new(5613.219726562, 18.452753067, 735.318237305, 0.994506836, -0.007695815, -0.104388349, 0, 0.997293472, -0.073523395, 0.104671642, 0.073119521, 0.991815209),
+        ["Yeti"] = CFrame.new(1181.661621094, 100.253097534, -1616.931884766, -0.929564416, 0, 0.368659735, 0, 1, 0, -0.368659735, 0, -0.929564416),
+    }
+}
+
+-- Quest giver (Sea 1) pelo nome interno da quest
+Sea1QuestGiver = {
+    BanditQuest1 = "Bandit Quest Giver", JungleQuest = "Adventurer", BuggyQuest1 = "Pirate Adventurer",
+    DesertQuest = "Desert Adventurer", SnowQuest = "Villager", MarineQuest2 = "Marine",
+    SkyQuest = "Sky Adventurer", PrisonerQuest = "Jail Keeper", ColosseumQuest = "Coliseum Quest Giver",
+    FishmanQuest = "King Neptune",
+}
+
+-- Bosses do Sea 1 segundo o Windy (CreateBossQuest por ilha + lista Sea1 de bosses),
+-- já com o Update 30 (05/09/2026): Magma Admiral -> Magma General, Thunder God -> Lightning God,
+-- Wysper -> Sky Warlord; removidos: Chief Warden e Swan.
+Sea1BossPool = {
+    "The Gorilla King", "Yeti", "Vice Admiral", "Warden", "Magma General", "Fishman Lord",
+    "Sky Warlord", "Lightning God", "Cyborg", "Saber Expert", "The Saw", "Greybeard",
+}
+
+-- Boss da ilha da missão atual (nome interno da quest -> boss). Só é farmado quando spawnado.
+Sea1BossForQuest = {
+    JungleQuest = "The Gorilla King",   -- Jungle (Banana Tree)
+    SnowQuest = "Yeti",                 -- Frozen Village
+    MarineQuest2 = "Vice Admiral",      -- Marine Fortress
+    FishmanQuest = "Fishman Lord",      -- Underwater City
+    PrisonerQuest = "Warden",           -- Prison
+    MagmaQuest = "Magma General",       -- Magma Village
+    SkyQuest = "Sky Warlord",           -- Upper Skylands
+    DesertQuest = "Saber Expert",       -- Desert
+    FountainQuest = "Cyborg",           -- Fountain City
+}
+
+local function ApplySea1Positions(q)
+    if Sea ~= 1 or not q then return q end
+    local giver = Sea1QuestGiver[q.NameQuest]
+    if giver and SavedPositions.Quest[giver] then q.CFrameQuest = SavedPositions.Quest[giver] end
+    local mob = SavedPositions.NPC[q.NameMon]
+    if mob then q.CFrameMon = mob end
+    return q
+end
+
+-- ===== SEA 1: missões pelo módulo ReplicatedStorage.Quests (LevelReq, ordem da missão, Task) =====
+-- {quest interno, índice da missão no StartQuest, LevelReq, mob/boss (Task), é boss}
+Sea1Missions = {
+    {"BanditQuest1", 1, 0, "Bandit", false},
+    {"JungleQuest", 1, 10, "Monkey", false}, {"JungleQuest", 2, 15, "Gorilla", false}, {"JungleQuest", 3, 20, "The Gorilla King", true},
+    {"BuggyQuest1", 1, 30, "Pirate", false}, {"BuggyQuest1", 2, 40, "Brute", false}, {"BuggyQuest1", 3, 55, "Chef", false},
+    {"DesertQuest", 1, 60, "Desert Bandit", false}, {"DesertQuest", 2, 75, "Desert Officer", false},
+    {"SnowQuest", 1, 90, "Snow Bandit", false}, {"SnowQuest", 2, 100, "Snowman", false}, {"SnowQuest", 3, 105, "Yeti", true},
+    {"MarineQuest2", 1, 120, "Chief Petty Officer", false}, {"MarineQuest2", 2, 130, "Vice Admiral", true},
+    {"SkyQuest", 1, 150, "Sky Bandit", false}, {"SkyQuest", 2, 175, "Dark Master", false},
+    {"PrisonerQuest", 1, 190, "Prisoner", false}, {"PrisonerQuest", 2, 210, "Dangerous Prisoner", false},
+    {"ImpelQuest", 1, 225, "Ruthless Prisoner", false}, {"ImpelQuest", 2, 230, "Warden", true},
+    {"ColosseumQuest", 1, 250, "Toga Warrior", false}, {"ColosseumQuest", 2, 275, "Gladiator", false},
+    {"MagmaQuest", 1, 300, "Military Soldier", false}, {"MagmaQuest", 2, 325, "Military Spy", false}, {"MagmaQuest", 3, 350, "Magma Admiral", true},
+    {"FishmanQuest", 1, 375, "Fishman Warrior", false}, {"FishmanQuest", 2, 400, "Fishman Commando", false}, {"FishmanQuest", 3, 425, "Fishman Lord", true},
+    {"SkyExp1Quest", 1, 450, "God's Guard", false}, {"SkyExp1Quest", 2, 475, "Shanda", false}, {"SkyExp1Quest", 3, 500, "Wysper", true},
+    {"SkyExp2Quest", 1, 525, "Royal Squad", false}, {"SkyExp2Quest", 2, 550, "Royal Soldier", false}, {"SkyExp2Quest", 3, 575, "Thunder God", true},
+    {"FountainQuest", 1, 625, "Galley Pirate", false}, {"FountainQuest", 2, 650, "Galley Captain", false}, {"FountainQuest", 3, 675, "Cyborg", true},
+}
+
+-- NPC de quest (nomes da sua tabela SavedPositions.Quest)
+Sea1Giver = {
+    BanditQuest1 = "Bandit Quest Giver", JungleQuest = "Adventurer", BuggyQuest1 = "Pirate Adventurer",
+    DesertQuest = "Desert Adventurer", SnowQuest = "Villager", MarineQuest2 = "Marine",
+    SkyQuest = "Sky Adventurer", PrisonerQuest = "Jail Keeper", ImpelQuest = "Head Jailer",
+    ColosseumQuest = "Coliseum Quest Giver", FishmanQuest = "King Neptune",
+    SkyExp1Quest = "Sky Quest Giver 2", SkyExp2Quest = "Sky Quest Giver 2",
+}
+
+-- Nomes antigos do módulo -> nome atual após o Update 30 (Sea 1 Rework)
+Sea1BossRename = { ["Magma Admiral"] = "Magma General", ["Wysper"] = "Sky Warlord", ["Thunder God"] = "Lightning God" }
+
+-- Procura o boss vivo em todo o Workspace (nome exato ou sem "The ", sem diferenciar maiúsculas)
+function FindBossModel(names)
+    local wanted = {}
+    for _, n in ipairs(names) do
+        if n then
+            wanted[string.lower(n)] = true
+            wanted[string.lower((string.gsub(n, "^The ", "")))] = true
+        end
+    end
+    local root = Root()
+    local best, bestDistance = nil, math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and wanted[string.lower(obj.Name)] and Alive(obj) then
+            local part = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj.PrimaryPart
+            local distance = (root and part) and (part.Position - root.Position).Magnitude or 0
+            if distance < bestDistance then best, bestDistance = obj, distance end
+        end
+    end
+    return best
+end
+
+-- Missão de Sea 1 para o nível: maior LevelReq <= nível.
+-- Se for boss, farma o mob normal anterior do grupo e ataca o boss só quando estiver spawnado.
+function Sea1FarmTarget(level)
+    local best = nil
+    for _, m in ipairs(Sea1Missions) do
+        if m[3] <= level and (not best or m[3] > best[3]) then best = m end
+    end
+    if not best then return nil end
+
+    local normal = best[4]
+    local bossRaw, bossName = nil, nil
+    if best[5] then
+        bossRaw = best[4]
+        bossName = Sea1BossRename[bossRaw] or bossRaw
+        for _, m in ipairs(Sea1Missions) do
+            if m[1] == best[1] and m[2] < best[2] and not m[5] then normal = m[4] end
+        end
+    end
+
+    local old = LevelCheckQuest(best[3])
+    local giverName = Sea1Giver[best[1]]
+    return {
+        NameQuest = best[1],
+        LevelQuest = best[2],
+        NameMon = normal,
+        CFrameQuest = (giverName and SavedPositions.Quest[giverName]) or (old and old.CFrameQuest),
+        CFrameMon = SavedPositions.NPC[normal] or (old and old.CFrameMon),
+        Boss = bossName,
+        BossRaw = bossRaw,
+    }
 end
 
 function LevelFarmStep()
     local level = tonumber(DataValue("Level")) or 1
-    local q = LevelCheckQuest(level)
+    local q = (Sea == 1 and Sea1FarmTarget(level)) or ApplySea1Positions(LevelCheckQuest(level))
     if not q or not q.NameMon or not q.NameQuest or not q.LevelQuest or not q.CFrameQuest or not q.CFrameMon then
         State.CurrentTask = "Não foi possível identificar a quest deste nível"
         return
     end
-
     local root = Root()
     if not root then return end
-
-    local desiredKey = q.NameQuest .. ":" .. tostring(q.LevelQuest)
     State.CurrentTarget = q.NameMon
 
-    local questState, activeQuest = GetCurrentGameQuest()
-    local targetMatches = questState == "active"
-        and CurrentQuestMatches(q.NameQuest, q.LevelQuest, q.NameMon, activeQuest)
+    -- trocar de ilha/quest dispara abandono da missão antiga
+    if LastQuestZone ~= nil and LastQuestZone ~= q.NameQuest then
+        QuestNeedsAbandon = true
+    end
+    LastQuestZone = q.NameQuest
 
-    if targetMatches then
-        QuestSessionKey = desiredKey
+    -- Missão existe quando Players.<você>.PlayerGui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow.Visible == true
+    local hasQuest = QuestWindowVisible()
+
+    if QuestNeedsAbandon then
+        if hasQuest then
+            if os.clock() >= QuestStartCooldown then
+                State.CurrentTask = "Abandonando missão antiga"
+                Invoke("AbandonQuest")
+                QuestStartCooldown = os.clock() + 1.5
+            end
+            return
+        end
+        QuestNeedsAbandon = false
+    end
+
+    if hasQuest then
+        local boss = q.Boss and FindBossModel({q.Boss, q.BossRaw})
+        if boss then
+            State.CurrentTask = "Boss: " .. q.Boss
+            State.CurrentTarget = q.Boss
+            Attack(boss)
+            return
+        end
         State.CurrentTask = "Farmando " .. q.NameMon
         local mob = FindMob({q.NameMon})
-        if mob then
-            Attack(mob)
-        else
-            MoveTo(q.CFrameMon.Position)
-        end
+        if mob then Attack(mob) else MoveTo(q.CFrameMon.Position) end
         return
     end
 
-    if questState == "unknown" then
-        -- Não trava o farm se o hub foi injetado depois do evento inicial.
-        -- Vai até o NPC e solicita a missão desejada; o QuestUpdate atualiza o snapshot.
-        State.CurrentTask = "Estado da missão não recebido; solicitando " .. q.NameMon
-    elseif questState == "active" then
-        State.CurrentTask = "Missão atual: " .. tostring(activeQuest.QuestName or activeQuest.InternalQuestName or "desconhecida")
-            .. " | indo para " .. q.NameMon
-    else
-        State.CurrentTask = "Indo pegar missão: " .. q.NameMon
-    end
-
-    if questState == "active" and os.clock() >= QuestStartCooldown then
-        State.CurrentTask = "Abandonando missão anterior"
-        local abandoned, abandonResult = Invoke("AbandonQuest")
-        QuestStartCooldown = os.clock() + 1.5
-        if not abandoned then
-            State.CurrentTask = "Falha ao abandonar missão: " .. tostring(abandonResult):sub(1, 45)
-        end
-        return
-    end
-
+    State.CurrentTask = "Pegando quest: " .. q.NameQuest
     local entrance = QuestEntrances[q.NameQuest]
     if entrance and (root.Position - q.CFrameQuest.Position).Magnitude > 10000 then
-        State.CurrentTask = "Indo para a área da quest"
         Invoke("requestEntrance", entrance)
         task.wait(1)
         return
     end
-
     if (root.Position - q.CFrameQuest.Position).Magnitude > 12 then
-        State.CurrentTask = "Indo pegar quest: " .. q.NameQuest
         MoveTo(q.CFrameQuest.Position)
         return
     end
-
-    if os.clock() < QuestStartCooldown then
-        State.CurrentTask = "Iniciando missão: " .. q.NameMon
-        return
-    end
-
+    if os.clock() < QuestStartCooldown then return end
     local ok, result = Invoke("StartQuest", q.NameQuest, q.LevelQuest)
     QuestStartCooldown = os.clock() + 2
-
-    if ok and result ~= false then
-        QuestSessionKey = desiredKey
-        State.CurrentTask = "Solicitação enviada: " .. q.NameMon
-    else
-        QuestSessionKey = nil
-        State.CurrentTask = "Falha ao iniciar missão: " .. tostring(result):sub(1, 55)
-    end
+    if not ok then State.CurrentTask = "Falha ao iniciar missão: " .. tostring(result):sub(1, 45) end
 end
 
 -- ===== CHIMNEY (lógica de entregas) =====
@@ -3284,8 +3458,14 @@ local TabMisc = Window:AddTab({Title = "Miscellaneous", Icon = "bug"})
 local function NoopFn() end
 
 local function Real(tab, name, title, key, icon)
+    RealKeys[name] = key
     local option = tab:AddToggle(name, {Title = title, Icon = icon, Default = false,
-        Callback = function(v) State[key] = v end})
+        Callback = function(v)
+            State[key] = v
+            Saved[name] = v
+            Persist()
+        end})
+    Toggles[name] = option
     return option
 end
 
@@ -3409,24 +3589,29 @@ TabFarming:AddDropdown("F_SelectWeapon", {Title = "Select Weapon", Icon = "sword
 Real(TabFarming, "F_AutoWeapon", "Auto Weapon", "AutoWeapon", "sword")
 
 TabFarming:AddSection("FARMING")
-Real(TabFarming, "F_AutoFarmLevel", "Auto Farm Level", "AutoFarmLevel", "map")
+TabFarming:AddToggle("F_AutoFarmLevel", {Title = "Auto Farm Level", Icon = "map", Default = false,
+    Callback = function(v)
+        State.AutoFarmLevel = v
+        if v then QuestNeedsAbandon = true end
+    end})
 Real(TabFarming, "F_AutoFarmNearest", "Auto Farm Nearest", "AutoFarmNearest", "target")
-Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "factory")
-TabFarming:AddToggle("F_AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "ship", Default = State.AutoPirateRaid,
+Real(TabFarming, "F_AutoFactory", "Auto Factory Raid", "AutoFactory", "building-2")
+TabFarming:AddToggle("F_AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "anchor", Default = State.AutoPirateRaid,
     Callback = function(v)
         State.AutoPirateRaid = v
         State.Raid = v or State.AutoRaidFull
     end})
 
 TabFarming:AddSection("CHEST")
-Stub(TabFarming, "Toggle", "F_AutoFarmChest", "Auto Farm Chest", "treasure-chest")
-Stub(TabFarming, "Toggle", "F_AutoChestBypass", "Auto Chest Bypass", "lock-open")
-Stub(TabFarming, "Toggle", "F_StopIfItems", "Stop If Items", "package")
-Stub(TabFarming, "Toggle", "F_AutoSpawnDarkbeard", "Auto Spawn Darkbeard", "skull")
+Real(TabFarming, "F_AutoFarmChest", "Auto Farm Chest", "AutoFarmChest", "box")
+Real(TabFarming, "F_AutoChestBypass", "Auto Chest Bypass", "AutoChestBypass", "unlock")
+Real(TabFarming, "F_StopIfItems", "Stop If Items", "StopIfItems", "package")
+Real(TabFarming, "F_AutoSpawnDarkbeard", "Auto Spawn Darkbeard", "AutoSpawnDarkbeard", "skull")
+Real(TabFarming, "F_AutoKillDarkbeard", "Auto Kill Darkbeard", "AutoKillDarkbeard", "skull")
 
 TabFarming:AddSection("COLLECT BERRY")
-Stub(TabFarming, "Toggle", "F_AutoFarmBerry", "Auto Farm Berry", "cherry")
-Stub(TabFarming, "Toggle", "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "globe")
+Real(TabFarming, "F_AutoFarmBerry", "Auto Farm Berry", "AutoFarmBerry", "cherry")
+Real(TabFarming, "F_AutoFarmBerryHop", "Auto Farm Berry + Hop", "AutoFarmBerryHop", "globe")
 
 TabFarming:AddSection("FARM MOB")
 Stub(TabFarming, "Dropdown", "F_SelectMob", "Select Mob", "skull")
@@ -3481,14 +3666,14 @@ Stub(TabFarming, "Toggle", "F_AutoFarmMaterial", "Auto Farm Materials", "box")
 TabFarming:AddSection("BOSS")
 Stub(TabFarming, "Dropdown", "F_SelectBoss", "Select Boss", "trophy")
 Stub(TabFarming, "Toggle", "F_AutoFarmBoss", "Auto Farm Boss", "trophy")
-Stub(TabFarming, "Toggle", "F_AcceptBossQuests", "Accept Quests", "scroll")
+Stub(TabFarming, "Toggle", "F_AcceptBossQuests", "Accept Quests", "scroll-text")
 Stub(TabFarming, "Toggle", "F_AutoFarmAllBoss", "Auto Farm All Boss", "trophy")
 Stub(TabFarming, "Toggle", "F_AutoCursedCaptain", "Auto Cursed Captain", "skull")
 Stub(TabFarming, "Toggle", "F_AutoAwakenedBoss", "Auto Awakened Boss", "flame")
 
 TabFarming:AddSection("MASTERY")
 Stub(TabFarming, "Dropdown", "F_MasteryIsland", "Choose Island", "star")
-Stub(TabFarming, "Label", "F_MasteryHealthSwitch", "NPC Health % Switch to Weapon: -", "heart-pulse")
+Stub(TabFarming, "Label", "F_MasteryHealthSwitch", "NPC Health % Switch to Weapon: -", "heart")
 Stub(TabFarming, "Dropdown", "F_MasterySkills", "Select Skills to Use", "star")
 Stub(TabFarming, "Toggle", "F_AutoMasteryFruits", "Auto Mastery Fruits", "star")
 Stub(TabFarming, "Toggle", "F_AutoMasteryGun", "Auto Mastery Gun", "star")
@@ -3496,14 +3681,14 @@ Stub(TabFarming, "Toggle", "F_AutoMasteryAllSwords", "Auto Mastery All Swords", 
 
 -- ===== EVENTS =====
 TabEvents:AddSection("Halloween")
-Stub(TabEvents, "Toggle", "PH_Evt_Halloween", "Auto Halloween", "wand")
+Stub(TabEvents, "Toggle", "PH_Evt_Halloween", "Auto Halloween", "wand-sparkles")
 
 TabEvents:AddSection("Natal")
 Real(TabEvents, "AutoSantaRestock", "Auto Restock Papai Noel", "AutoSantaRestock", "package")
-Real(TabEvents, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf", "trees")
+Real(TabEvents, "AutoTreeElf", "Auto Summon Tree Elf", "AutoTreeElf", "tree-pine")
 Real(TabEvents, "AutoSleigh", "Auto Trenó", "AutoSleigh", "navigation")
 Real(TabEvents, "AutoChimney", "Auto Chaminé", "AutoChimney", "home")
-Real(TabEvents, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress", "train")
+Real(TabEvents, "AutoKrampusExpress", "Auto Krampus Express", "AutoKrampusExpress", "train-front")
 Real(TabEvents, "AutoKrampusGate", "Auto Krampus Gate", "AutoKrampusGate", "map")
 Real(TabEvents, "AutoCandy", "Auto Farm Candy", "AutoCandy", "gift")
 Real(TabEvents, "AutoXmasRoll", "Auto Random XMas", "AutoXmasRoll", "star")
@@ -3523,13 +3708,13 @@ Real(TabSettings, "WindyAttack", "Windy Attack", "WindyAttack", "zap")
 Real(TabSettings, "BringNPC", "Bring NPC", "BringNPC", "user")
 
 TabSettings:AddSection("Movement")
-Real(TabSettings, "Turbo", "Turbo", "Turbo", "charge")
+Real(TabSettings, "Turbo", "Turbo", "Turbo", "zap")
 TabSettings:AddSlider("FlightSpeed", {Title = "Flight Speed", Min = 50, Max = 300, Default = 300, Rounding = 0,
-    Callback = function(v) FlightSpeed = v end})
+    Callback = function(v) FlightSpeed = v; Saved.FlightSpeed = v; Persist() end})
 TabSettings:AddSlider("FarmAttackHeight", {Title = "Farm Height", Min = 5, Max = 40, Default = 20, Rounding = 0,
-    Callback = function(v) State.AttackDistance = v end})
+    Callback = function(v) State.AttackDistance = v; Saved.AttackDistance = v; Persist() end})
 TabSettings:AddSlider("ActionDelay", {Title = "Action Delay", Min = 0.1, Max = 2, Default = 0.35, Rounding = 2,
-    Callback = function(v) State.ActionDelay = v end})
+    Callback = function(v) State.ActionDelay = v; Saved.ActionDelay = v; Persist() end})
 
 TabSettings:AddSection("Config")
 Stub(TabSettings, "Button", "PH_Set_Config", "Config", "settings")
@@ -3586,7 +3771,7 @@ Stub(TabSeaEvents, "Toggle", "PH_Sea_Auto", "Auto Sea Event", "navigation")
 -- ===== MIRAGEM AND RACE =====
 TabMirage:AddSection("Race")
 Real(TabMirage, "AutoV3", "Auto V3", "AutoV3", "user")
-Real(TabMirage, "AutoV4", "Auto V4", "AutoV4", "charge")
+Real(TabMirage, "AutoV4", "Auto V4", "AutoV4", "zap")
 Stub(TabMirage, "Toggle", "PH_Race_Evolve", "Evolve", "star")
 
 -- ===== VOLCANO EVENT =====
@@ -3615,7 +3800,7 @@ Real(TabRaid, "AutoUseLeftoverFruits", "Auto Use Leftover Fruits", "AutoLeftover
 TabRaid:AddSection("Raids")
 TabRaid:AddDropdown("SelectChip", {Title = "Select Chip", Icon = "list",
     Values = {"Flame", "Ice", "Quake", "Light", "Dark", "Spider", "Magma", "Buddha", "Sand", "Phoenix", "Dough"},
-    Default = "Flame", Callback = function(v) State.SelectedChip = v end})
+    Default = "Flame", Callback = function(v) State.SelectedChip = v; Saved.SelectedChip = v; Persist() end})
 TabRaid:AddButton("BuySelectedChip", {
     Title = "Buy Selected Chip", ButtonTitle = "Buy", Icon = "download",
     Callback = function()
@@ -3627,7 +3812,7 @@ TabRaid:AddButton("BuySelectedChip", {
         end
     end})
 Real(TabRaid, "AutoBuySelectedChip", "Auto Buy Selected Chip", "AutoBuyChip", "refresh-cw")
-Real(TabRaid, "AutoRaidFull", "Auto Raid", "AutoRaidFull", "charge")
+Real(TabRaid, "AutoRaidFull", "Auto Raid", "AutoRaidFull", "zap")
 Real(TabRaid, "RaidAura45", "Kill Aura 4-5 Island", "RaidAura", "target")
 TabRaid:AddToggle("AutoPirateRaid", {Title = "Auto Pirate Raid", Icon = "bell", Default = false,
     Callback = function(v)
@@ -3677,9 +3862,6 @@ Stub(TabMisc, "Toggle", "PH_Haki_Abilities", "Abilities", "eye")
 
 -- ===== CONFIG, PERSISTÊNCIA E SHUTDOWN =====
 ConfigFile = "DesgracaHub_" .. Player.UserId .. ".json"
-Saved = {}
-Toggles = {}
-Restore = {}
 pcall(function()
     if isfile(ConfigFile) then Saved = HttpService:JSONDecode(readfile(ConfigFile)) end
 end)
@@ -3703,31 +3885,24 @@ if getgenv then
     getgenv().DesgracaShutdown = Shutdown
 end
 
--- ===== BRING NPC =====
+-- ===== BRING NPC (igual ao Lixo.lua) =====
 local BringNPCOriginals = {}
-local BringNPCPositions = {}
-
 local function RestoreBroughtNPCs()
     for npc, saved in pairs(BringNPCOriginals) do
         local humanoid = npc:FindFirstChildOfClass("Humanoid")
-        local npcRoot = npc:FindFirstChild("HumanoidRootPart")
         if humanoid then
             humanoid.WalkSpeed = saved.WalkSpeed
             humanoid.JumpPower = saved.JumpPower
         end
-        if npcRoot and saved.CanCollide ~= nil then
-            npcRoot.CanCollide = saved.CanCollide
-        end
         BringNPCOriginals[npc] = nil
-        BringNPCPositions[npc] = nil
     end
 end
 
 task.spawn(function()
     while Running do
-        task.wait(0.05)
-        local root = Root()
-        if not State.BringNPC or not Farming() or not root then
+        task.wait()
+        -- Factory (prioridade 6) não puxa com Bring
+        if not State.BringNPC or Priority == 6 or not Farming() or not Anchor then
             if next(BringNPCOriginals) then RestoreBroughtNPCs() end
         else
             pcall(function()
@@ -3736,31 +3911,22 @@ task.spawn(function()
                 if type(sethiddenproperty) == "function" then
                     pcall(sethiddenproperty, Player, "SimulationRadius", math.huge)
                 end
-
                 for _, npc in ipairs(enemies:GetChildren()) do
                     local humanoid = npc:FindFirstChildOfClass("Humanoid")
-                    local npcRoot = npc:FindFirstChild("HumanoidRootPart")
-                    local isTarget = npc.Name == AnchorName or Priority == 4
-                    if humanoid and npcRoot and humanoid.Health > 0 and isTarget
-                        and (npcRoot.Position - root.Position).Magnitude <= 375 then
+                    local root = npc:FindFirstChild("HumanoidRootPart")
+                    if (npc.Name == AnchorName or Priority == 4) and humanoid and root and humanoid.Health > 0
+                        and (root.Position - Anchor).Magnitude <= 350
+                        and (type(isnetworkowner) ~= "function" or isnetworkowner(root)) then
                         if not BringNPCOriginals[npc] then
-                            BringNPCOriginals[npc] = {
-                                WalkSpeed = humanoid.WalkSpeed,
-                                JumpPower = humanoid.JumpPower,
-                                CanCollide = npcRoot.CanCollide
-                            }
-                            -- Snapshot único: o destino não acompanha o jogador depois.
-                            BringNPCPositions[npc] = root.Position - Vector3.new(0, State.AttackDistance, 0)
+                            BringNPCOriginals[npc] = {WalkSpeed = humanoid.WalkSpeed, JumpPower = humanoid.JumpPower}
                         end
-
-                        local holdPosition = BringNPCPositions[npc]
-                        if holdPosition then
-                            humanoid.WalkSpeed = 0
-                            humanoid.JumpPower = 0
-                            npcRoot.CanCollide = false
-                            npcRoot.CFrame = CFrame.new(holdPosition)
-                            npcRoot.AssemblyLinearVelocity = Vector3.zero
-                        end
+                        humanoid.WalkSpeed = 0
+                        humanoid.JumpPower = 0
+                        root.CanCollide = false
+                        root.CFrame = CFrame.new(Anchor)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        local head = npc:FindFirstChild("Head")
+                        if head then head.CanCollide = false end
                     end
                 end
             end)
@@ -3768,9 +3934,221 @@ task.spawn(function()
     end
 end)
 
+-- ===== CHEST / BERRY / DARKBEARD =====
+ChestCacheAt = 0
+ChestCache = {}
+ChestSkip = {}
+DarkbeardAltar = nil -- Vector3 do altar no centro do Dark Arena (Segunda Sea). Preencher.
+StopItemNames = {"God's Chalice", "Sweet Chalice", "Fist of Darkness"}
+BerryCacheAt = 0
+BerryCache = {}
+BerrySkip = {}
+
+local function TouchChest(part)
+    local root = Root()
+    if root and part and part.Parent and typeof(firetouchinterest) == "function" then
+        pcall(function()
+            firetouchinterest(root, part, 0)
+            task.wait(0.1)
+            firetouchinterest(root, part, 1)
+        end)
+    end
+end
+
+-- Só baús com TouchTransmitter (os já coletados perdem o transmitter e somem da lista)
+local function ChestList()
+    if os.clock() - ChestCacheAt < 0.5 then return ChestCache end
+    ChestCacheAt = os.clock()
+    ChestCache = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3")
+            and obj:FindFirstChildOfClass("TouchTransmitter") and (ChestSkip[obj] or 0) <= os.clock() then
+            table.insert(ChestCache, obj)
+        end
+    end
+    return ChestCache
+end
+
+local function NearestChest()
+    local root = Root()
+    if not root then return nil, nil end
+    local best, bestDistance = nil, math.huge
+    for _, part in ipairs(ChestList()) do
+        if part.Parent and part:FindFirstChildOfClass("TouchTransmitter") then
+            local distance = (part.Position - root.Position).Magnitude
+            if distance < bestDistance then best, bestDistance = part, distance end
+        end
+    end
+    return best, bestDistance
+end
+
+local function StopItemReached()
+    for _, name in ipairs(StopItemNames) do
+        if HasItem(name) then return name end
+    end
+    return nil
+end
+
+-- Turbo: avança em degraus de velocidade alta até o alvo (baús a até 500 studs)
+local function TurboMoveTo(target, speed)
+    Goal = nil
+    local deadline = os.clock() + 5
+    while Running and os.clock() < deadline do
+        local root = Root()
+        if not root or not (State.AutoFarmChest or State.AutoSpawnDarkbeard) then return false end
+        local offset = target - root.Position
+        if offset.Magnitude <= 6 then return true end
+        local dt = task.wait()
+        local step = math.min(offset.Magnitude, speed * dt)
+        root.CFrame = CFrame.new(root.Position + offset.Unit * step) * root.CFrame.Rotation
+        root.AssemblyLinearVelocity = Vector3.zero
+    end
+    return false
+end
+
+local function ChestDone(part)
+    TouchChest(part)
+    ChestSkip[part] = os.clock() + 3
+    ChestCacheAt = 0
+end
+
+function ChestStep()
+    local item = State.StopIfItems and StopItemReached()
+    if item then
+        State.AutoFarmChest = false
+        State.CurrentTask = "Chest: parou, pegou " .. item
+        return false
+    end
+    local part, distance = NearestChest()
+    if not part then
+        State.CurrentTask = "Chest: procurando baús"
+        return false
+    end
+    local root = Root()
+    if not root then return false end
+    State.CurrentTarget = part.Name
+    local target = part.Position + Vector3.new(0, 3, 0)
+
+    if distance <= 500 then
+        if State.AutoChestBypass then
+            State.CurrentTask = "Chest: bypass (teleporte)"
+            Goal = nil
+            root.CFrame = CFrame.new(target)
+            root.AssemblyLinearVelocity = Vector3.zero
+        else
+            State.CurrentTask = "Chest: turbo"
+            if not TurboMoveTo(target, 500) then return true end
+        end
+    else
+        State.CurrentTask = "Chest: indo até o baú"
+        if not MoveTo(target) then return true end
+    end
+
+    ChestDone(part)
+    return true
+end
+
+-- Berry (baseado no Relz Hub): arbustos em Workspace.Map com "{...}" no nome e folder "Berries"
+-- com atributos "*_BerryCFrame". Vai até a berry mais próxima e aperta E.
+function BerryStep()
+    if os.clock() - BerryCacheAt >= 1 then
+        BerryCacheAt = os.clock()
+        BerryCache = {}
+        local map = Workspace:FindFirstChild("Map")
+        for _, bush in ipairs(map and map:GetDescendants() or {}) do
+            local folder = bush:FindFirstChild("Berries")
+            if string.find(bush.Name, "{", 1, true) and string.find(bush.Name, "}", 1, true) and folder then
+                local hasBerry = false
+                for key in pairs(folder:GetAttributes()) do
+                    if string.find(key, "_BerryCFrame", 1, true) then hasBerry = true break end
+                end
+                if hasBerry then
+                    for _, berry in ipairs(folder:GetChildren()) do
+                        table.insert(BerryCache, berry)
+                    end
+                end
+            end
+        end
+    end
+
+    local root = Root()
+    if not root then return false end
+    local best, bestPos, bestDistance = nil, nil, math.huge
+    for _, berry in ipairs(BerryCache) do
+        if berry.Parent and (BerrySkip[berry] or 0) <= os.clock() then
+            local pos = berry:GetPivot().Position
+            local distance = (pos - root.Position).Magnitude
+            if distance < bestDistance then best, bestPos, bestDistance = berry, pos, distance end
+        end
+    end
+    if not best then
+        State.CurrentTask = "Berry: procurando berries"
+        return false
+    end
+
+    State.CurrentTask = "Berry: coletando"
+    State.CurrentTarget = "Berry"
+    if MoveTo(bestPos + Vector3.new(0, 3, 0)) then
+        local prompt = best:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if prompt and fireproximityprompt then
+            pcall(fireproximityprompt, prompt)
+        elseif typeof(sendKeyEvent) == "function" then
+            pcall(sendKeyEvent, "E")
+        end
+        BerrySkip[best] = os.clock() + 3
+        BerryCacheAt = 0
+    end
+    return true
+end
+
+-- Spawn do Darkbeard: segurar o Fist of Darkness e entrar no altar do Dark Arena
+function DarkbeardSpawnStep()
+    if not State.AutoSpawnDarkbeard then return false end
+    local fist = FindTool(function(item) return item.Name == "Fist of Darkness" end)
+    if not fist then
+        State.CurrentTask = "Darkbeard: sem Fist of Darkness"
+        return false
+    end
+    if not DarkbeardAltar then
+        State.CurrentTask = "Darkbeard: configure DarkbeardAltar no script"
+        return false
+    end
+    if fist.Parent ~= Character() then
+        local humanoid = Humanoid(Character())
+        if humanoid then humanoid:EquipTool(fist) end
+    end
+    State.CurrentTask = "Darkbeard: indo ao altar"
+    MoveTo(DarkbeardAltar + Vector3.new(0, 3, 0))
+    return true
+end
+
+-- Matar o Darkbeard quando ele estiver spawnado
+function DarkbeardKillStep()
+    if not State.AutoKillDarkbeard then return false end
+    local boss = FindMob({"Darkbeard"}, true)
+    if not boss then return false end
+    State.CurrentTask = "Darkbeard: matando"
+    State.CurrentTarget = boss.Name
+    Attack(boss)
+    return true
+end
+
 -- ===== LOOPS DE PRIORIDADE E AÇÃO =====
+-- CORREÇÃO: Think trata Factory (6) e Nearest antes do Level, e o Level respeita o Nearest
 local function Think()
     Priority = GetPriority()
+    if Priority == 6 then
+        local core = FindMob({"Core"}, true)
+        if core then
+            State.CurrentTask = "Factory: atacando Core"
+            State.CurrentTarget = "Core"
+            Attack(core)
+        else
+            State.CurrentTask = "Factory: aguardando Core"
+            MoveTo(Vector3.new(448.46756, 199.356781, -441.389252))
+        end
+        return
+    end
     if Priority == 5 then
         State.CurrentTask = "Coletando presente de 1 hora"
         return
@@ -3806,18 +4184,6 @@ local function Think()
         Attack(boss)
         return
     end
-    if State.AutoFactory and Sea == 2 then
-        local core = FindMob({"Core"}, true)
-        if core then
-            State.CurrentTask = "Factory: atacando Core"
-            State.CurrentTarget = "Core"
-            Attack(core)
-        else
-            State.CurrentTask = "Factory: aguardando Core"
-            MoveTo(Vector3.new(448.46756, 199.356781, -441.389252))
-        end
-        return
-    end
     if (State.AutoRaidFull or State.AutoLeftover) and HasRaidChip() then
         StartRaid()
         return
@@ -3828,10 +4194,10 @@ local function Think()
     if State.AutoChimney and ChimneyStep and ChimneyStep() then
         return
     end
-    if State.AutoFarmLevel and not ChimneyHasPriority() then
-        LevelFarmStep()
-        return
-    end
+    if State.AutoFarmChest and ChestStep() then return end
+    if State.AutoKillDarkbeard and DarkbeardKillStep() then return end
+    if State.AutoSpawnDarkbeard and DarkbeardSpawnStep() then return end
+    if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
     if State.AutoFarmNearest then
         local root = Root()
         local enemies = Workspace:FindFirstChild("Enemies")
@@ -3855,6 +4221,10 @@ local function Think()
             State.CurrentTask = "Auto Nearest: procurando inimigos"
             StopFlight()
         end
+        return
+    end
+    if State.AutoFarmLevel and not ChimneyHasPriority() then
+        LevelFarmStep()
         return
     end
     if State.AutoCandy then
@@ -3992,8 +4362,16 @@ task.spawn(function()
     end
 end)
 
-for _, apply in ipairs(Restore) do
-    task.spawn(apply)
+for name, option in pairs(Toggles) do
+    local v = Saved[name]
+    if v ~= nil then
+        if RealKeys[name] then State[RealKeys[name]] = v end
+        pcall(function() option:Set(v) end)
+    end
 end
+if Saved.FlightSpeed then FlightSpeed = Saved.FlightSpeed end
+if Saved.AttackDistance then State.AttackDistance = Saved.AttackDistance end
+if Saved.ActionDelay then State.ActionDelay = Saved.ActionDelay end
+if Saved.SelectedChip then State.SelectedChip = Saved.SelectedChip end
 
 print("[Desgraca Hub] Loaded with SnowLib " .. tostring(SnowLib.Version))
