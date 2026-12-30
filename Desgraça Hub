@@ -465,23 +465,23 @@ Env.FruitFastCombo = 1
 Env.LastFruitAttack = 0
 Env.BASE_FRUIT_ATTACK_INTERVAL = 0.1
 
-local FruitM1Speed
+Env.FruitM1Speed
 do
     local modules = Env.ReplicatedStorage:FindFirstChild("Modules")
-    local moduleScript = modules and modules:FindFirstChild("FruitM1Speed")
+    local moduleScript = modules and modules:FindFirstChild("Env.FruitM1Speed")
     if moduleScript and moduleScript:IsA("ModuleScript") then
         local ok, result = pcall(require, moduleScript)
         if ok and type(result) == "table"
             and type(result.getWeaponCooldownScale) == "function" then
-            FruitM1Speed = result
+            Env.FruitM1Speed = result
         end
     end
 end
 
 Env.GetFruitAttackInterval = function()
     local scale = 1
-    if FruitM1Speed then
-        local ok, result = pcall(FruitM1Speed.getWeaponCooldownScale, Env.Player, "Demon Fruit")
+    if Env.FruitM1Speed then
+        local ok, result = pcall(Env.FruitM1Speed.getWeaponCooldownScale, Env.Player, "Demon Fruit")
         if ok and type(result) == "number" then
             scale = math.clamp(result, 0.05, 1)
         end
@@ -522,8 +522,8 @@ Env.HitNearby = function()
 end
 
 -- ===== WINDY ATTACK (adaptado do módulo de combate do Windy Hub) =====
-local FindFruitForFastAttack
-local HitNearbyFruit
+Env.FindFruitForFastAttack
+Env.HitNearbyFruit
 Env.WindyAttackCombo = 0
 Env.WindyAttackLast = 0
 Env.WindyAttackInterval = 0.1
@@ -590,8 +590,8 @@ Env.HitNearbyWindy = function()
     local weaponType = tool:GetAttribute("WeaponType") or tool.ToolTip
     if weaponType ~= "Melee" and weaponType ~= "Sword" then
         if weaponType == "Blox Fruit" then
-            local fruitTool = FindFruitForFastAttack()
-            if fruitTool then pcall(HitNearbyFruit, fruitTool) end
+            local fruitTool = Env.FindFruitForFastAttack()
+            if fruitTool then pcall(Env.HitNearbyFruit, fruitTool) end
         end
         return
     end
@@ -642,7 +642,7 @@ Env.HitNearbyWindy = function()
     Env.WindyAttackLast = now
 end
 
-FindFruitForFastAttack = function()
+Env.FindFruitForFastAttack = function()
     local character = Env.Character()
     local backpack = Env.Player:FindFirstChildOfClass("Backpack")
     if character then
@@ -662,7 +662,7 @@ FindFruitForFastAttack = function()
     return nil
 end
 
-HitNearbyFruit = function(tool)
+Env.HitNearbyFruit = function(tool)
     local root = Env.Root()
     local remote = tool and tool:FindFirstChild("LeftClickRemote")
     if not root or not remote or not remote:IsA("RemoteEvent") then return end
@@ -705,8 +705,8 @@ task.spawn(function()
         elseif Env.State.FastAttack then
             local character = Env.Character()
             local equipped = character and character:FindFirstChildOfClass("Tool")
-            local fruitTool = FindFruitForFastAttack()
-            if fruitTool then pcall(HitNearbyFruit, fruitTool) end
+            local fruitTool = Env.FindFruitForFastAttack()
+            if fruitTool then pcall(Env.HitNearbyFruit, fruitTool) end
             if equipped and equipped.ToolTip ~= "Gun" and equipped.ToolTip ~= "Blox Fruit" then
                 pcall(Env.HitNearby)
             end
@@ -957,17 +957,17 @@ end
 
 Env.Remotes = Env.ReplicatedStorage:WaitForChild("Env.Remotes")
 Env.CommF = Env.Remotes:WaitForChild("CommF_")
-local ItemReplicationService, ItemConfig
+Env.ItemReplicationService, Env.ItemConfig
 Env.KnownFruitSet = {}
 Env.FruitCacheReady = false
 
 Env.LoadFruitCacheModules = function()
     if Env.FruitCacheReady then return true end
     local ok = pcall(function()
-        ItemReplicationService = require(Env.ReplicatedStorage:WaitForChild("ItemReplicationService", 5))
-        ItemConfig = require(Env.ReplicatedStorage:WaitForChild("ItemConfig", 5))
+        Env.ItemReplicationService = require(Env.ReplicatedStorage:WaitForChild("Env.ItemReplicationService", 5))
+        Env.ItemConfig = require(Env.ReplicatedStorage:WaitForChild("Env.ItemConfig", 5))
     end)
-    Env.FruitCacheReady = ok and ItemReplicationService ~= nil and ItemConfig ~= nil
+    Env.FruitCacheReady = ok and Env.ItemReplicationService ~= nil and Env.ItemConfig ~= nil
     return Env.FruitCacheReady
 end
 
@@ -999,12 +999,12 @@ Env.GetFruitSnapshot = function()
     local cap = tonumber(Env.DataValue("FruitCap")) or 0
     if not Env.LoadFruitCacheModules() then return counts, cap, false end
     local ok, entries = pcall(function()
-        return ItemReplicationService._UserCache[Env.Player.UserId]:GetItems("Quantity")
+        return Env.ItemReplicationService._UserCache[Env.Player.UserId]:GetItems("Quantity")
     end)
     if not ok or type(entries) ~= "table" then return counts, cap, false end
     for _, entry in pairs(entries) do
         if type(entry) == "table" and entry.ItemId then
-            local matchOk, result = pcall(function() return ItemConfig.match(entry.ItemId) end)
+            local matchOk, result = pcall(function() return Env.ItemConfig.match(entry.ItemId) end)
             if matchOk then
                 local item = Env.UnwrapItemResult(result)
                 if type(item) == "table" and item.Index and item.Index.IdType == "PhysicalMoveset" then
@@ -1644,10 +1644,10 @@ function ItemCount(key)
     if Env.LoadFruitCacheModules() then
         local ok, total = pcall(function()
             local count = 0
-            local cache = ItemReplicationService._UserCache[Env.Player.UserId]
+            local cache = Env.ItemReplicationService._UserCache[Env.Player.UserId]
             for _, entry in pairs(cache:GetItems("Quantity")) do
                 if type(entry) == "table" and entry.ItemId then
-                    local item = Env.UnwrapItemResult(ItemConfig.match(entry.ItemId))
+                    local item = Env.UnwrapItemResult(Env.ItemConfig.match(entry.ItemId))
                     if type(item) == "table" and item.Index then
                         local display = item.Display and item.Display.Name
                         if same(item.Index.StorageKey) or same(display) then
@@ -1677,7 +1677,7 @@ end
 
 DoughCheckAt = 0
 DoughHopAt = 0
-local ServerHop
+Env.ServerHop
 Env.FarmDough = function()
     local king = Env.FindMob({"Dough King"}, true)
     if king and Env.Alive(king) then
@@ -1743,9 +1743,9 @@ Env.FarmDough = function()
             DoughCheckAt = os.clock()
             Env.Invoke("EliteHunter")
         end
-        if Env.State.AutoDoughHop and os.clock() - DoughHopAt >= 60 and type(ServerHop) == "function" then
+        if Env.State.AutoDoughHop and os.clock() - DoughHopAt >= 60 and type(Env.ServerHop) == "function" then
             DoughHopAt = os.clock()
-            task.spawn(ServerHop)
+            task.spawn(Env.ServerHop)
         end
         Env.StopFlight()
     end
@@ -4681,7 +4681,7 @@ end
 BerryHopBusy = false
 BerryNoTargetSince = 0
 LastBerryHop = 0
-ServerHop = function()
+Env.ServerHop = function()
     if BerryHopBusy or os.clock() - LastBerryHop < 20 then return false end
     BerryHopBusy = true
     LastBerryHop = os.clock()
@@ -4783,7 +4783,7 @@ function BerryStep()
             if BerryNoTargetSince == 0 then BerryNoTargetSince = os.clock() end
             if os.clock() - BerryNoTargetSince >= 8 then
                 BerryNoTargetSince = os.clock()
-                task.spawn(ServerHop)
+                task.spawn(Env.ServerHop)
             end
         else
             BerryNoTargetSince = 0
@@ -4842,7 +4842,7 @@ Env.EliteFarmStep = function()
     if EliteNoTargetSince == 0 then EliteNoTargetSince = os.clock() end
     if Env.State.AutoEliteHop and os.clock() - EliteNoTargetSince >= 60 then
         EliteNoTargetSince = os.clock()
-        task.spawn(ServerHop)
+        task.spawn(Env.ServerHop)
     end
     return true
 end
