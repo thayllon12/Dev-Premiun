@@ -40,7 +40,7 @@ local State = {
     AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
     AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
     AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-",
-    SelectedMob = "", AutoKillMob = false
+    SelectedMob = "", AutoKillMob = false, AutoFarmIsland = false, AutoFarmElite = false, SelectedIsland = ""
 }
 
 Saved = {}
@@ -173,7 +173,7 @@ local function Farming()
         or State.AutoCandy or State.AutoChimney or State.AutoCollect1hGift or State.AutoRandomFruit or State.AutoXmasRoll
         or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel or State.AutoFarmNearest or State.AutoFactory
         or State.AutoFarmChest or State.AutoSpawnDarkbeard or State.AutoKillDarkbeard
-        or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob
+        or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob or State.AutoFarmIsland or State.AutoFarmElite
 end
 
 local FlightCollisionPrepared = false
@@ -251,7 +251,7 @@ Connections.Flight = RunService.Stepped:Connect(function(_, delta)
     end
 
     local speed = FlightSpeed
-    if State.Turbo and remaining <= 500 then speed = math.max(speed, 1500) end
+    if State.Turbo and remaining <= 350 then speed = math.max(speed, 650) end
     local dt = math.min(math.max(delta, 0), 0.05)
     if dt <= 0 then return end
     local step = math.min(remaining, speed * dt)
@@ -687,15 +687,12 @@ local function Attack(model)
         AnchorName = model.Name
     end
 
-    local position = ((State.BringNPC and Priority ~= 6) and Anchor or targetRoot.Position) + Vector3.new(0, State.AttackDistance, 0)
+    local height = model.Name == "Darkbeard" and math.max(State.AttackDistance, 35) or State.AttackDistance
+    local position = ((State.BringNPC and Priority ~= 6) and Anchor or targetRoot.Position) + Vector3.new(0, height, 0)
     local root = Root()
     if not root then return false end
-    local distance = (root.Position - position).Magnitude
-    if distance > 40 then
-        MoveTo(position)
-    else
-        Goal = position
-    end
+    -- Não bloquear Think com MoveTo: atualizar Goal em cada ciclo acompanha NPCs móveis.
+    Goal = position
 
     local tool = EquipWeapon()
     local click = tool and tool:FindFirstChild("LeftClickRemote")
@@ -4100,13 +4097,38 @@ TabFarming:AddDropdown("F_SelectMob", {Title = "Select Mob", Icon = "skull",
 Real(TabFarming, "F_AutoKillMob", "Auto Kill Mob", "AutoKillMob", "skull")
 
 TabFarming:AddSection("FARM ALL ISLAND")
-Stub(TabFarming, "Dropdown", "F_SelectIsland", "Select Island", "globe")
-Stub(TabFarming, "Toggle", "F_AutoFarmIsland", "Auto Farm Island", "globe")
+local IslandOptions = {
+    [1] = {"Starter Island", "Jungle", "Pirate Village", "Desert", "Frozen Village", "Marine Fortress", "Prison", "Colosseum", "Magma Village", "Underwater City", "Fountain City"},
+    [2] = {"Kingdom of Rose", "Green Zone", "Graveyard", "Snow Mountain", "Hot and Cold", "Cursed Ship", "Ice Castle", "Forgotten Island", "Dark Arena"},
+    [3] = {"Port Town", "Hydra Island", "Great Tree", "Floating Turtle", "Castle on the Sea", "Haunted Castle", "Sea of Treats"}
+}
+local IslandCenters = {
+    ["Starter Island"] = Vector3.new(1000, 16, 1420), ["Jungle"] = Vector3.new(-1612, 37, 149),
+    ["Pirate Village"] = Vector3.new(-1160, 14, 3900), ["Desert"] = Vector3.new(897, 7, 4388),
+    ["Frozen Village"] = Vector3.new(1100, 7, -1150), ["Marine Fortress"] = Vector3.new(-4500, 20, 4260),
+    ["Prison"] = Vector3.new(4875, 5, 735), ["Colosseum"] = Vector3.new(-1500, 7, -3000),
+    ["Magma Village"] = Vector3.new(-5300, 8, 8500), ["Underwater City"] = Vector3.new(61163, 11, 1819),
+    ["Fountain City"] = Vector3.new(5250, 38, 4050),
+    ["Kingdom of Rose"] = Vector3.new(-388, 73, 297), ["Green Zone"] = Vector3.new(-2448, 73, -3210),
+    ["Graveyard"] = Vector3.new(-5378, 9, -720), ["Snow Mountain"] = Vector3.new(561, 401, -5297),
+    ["Hot and Cold"] = Vector3.new(-6026, 15, -5071), ["Cursed Ship"] = Vector3.new(923, 125, 32853),
+    ["Ice Castle"] = Vector3.new(5400, 28, -6236), ["Forgotten Island"] = Vector3.new(-3054, 240, -10142),
+    ["Dark Arena"] = Vector3.new(3777, 14, -3499),
+    ["Port Town"] = Vector3.new(-290, 44, 5580), ["Hydra Island"] = Vector3.new(5228, 604, 345),
+    ["Great Tree"] = Vector3.new(2276, 25, -6493), ["Floating Turtle"] = Vector3.new(-10920, 331, -8760),
+    ["Castle on the Sea"] = Vector3.new(-5074, 314, -2991), ["Haunted Castle"] = Vector3.new(-9515, 142, 5538),
+    ["Sea of Treats"] = Vector3.new(-2090, 70, -12350)
+}
+State.SelectedIsland = IslandOptions[Sea] and IslandOptions[Sea][1] or "Starter Island"
+TabFarming:AddDropdown("F_SelectIsland", {Title = "Select Island", Icon = "globe",
+    Values = IslandOptions[Sea] or IslandOptions[1], Default = State.SelectedIsland,
+    Callback = function(v) State.SelectedIsland = v end})
+Real(TabFarming, "F_AutoFarmIsland", "Auto Farm Island", "AutoFarmIsland", "globe")
 
 TabFarming:AddSection("ELITE HUNTER")
 Stub(TabFarming, "Label", "F_EliteProgress", "Elite Progress: -", "crown")
 Stub(TabFarming, "Label", "F_EliteSpawn", "Elite Spawn: -", "crown")
-Stub(TabFarming, "Toggle", "F_AutoFarmElite", "Auto Farm Elite", "crown")
+Real(TabFarming, "F_AutoFarmElite", "Auto Farm Elite", "AutoFarmElite", "crown")
 Stub(TabFarming, "Toggle", "F_AutoEliteHop", "Auto Farm Elite + Hop", "crown")
 
 TabFarming:AddSection("RIP INDRA")
@@ -4712,6 +4734,56 @@ function BerryStep()
     return true
 end
 
+local EliteNames = {"Deandre", "Diablo", "Urban"}
+
+local function EliteFarmStep()
+    local elite = FindMob(EliteNames, false)
+    if elite and Alive(elite) then
+        State.CurrentTask = "Elite Hunter: " .. elite.Name
+        State.CurrentTarget = elite.Name
+        Attack(elite)
+        return true
+    end
+    State.CurrentTask = "Elite Hunter: aguardando elite"
+    State.CurrentTarget = "Deandre / Diablo / Urban"
+    StopFlight()
+    return true
+end
+
+local function IslandFarmStep()
+    local islandName = State.SelectedIsland
+    local center = IslandCenters[islandName]
+    if not center then
+        State.CurrentTask = "Farm Island: selecione uma ilha"
+        StopFlight()
+        return true
+    end
+    local enemies = Workspace:FindFirstChild("Enemies")
+    local root = Root()
+    if not enemies or not root then return true end
+    local best, bestDistance
+    for _, npc in ipairs(enemies:GetChildren()) do
+        local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc:FindFirstChild("Torso")
+        if npc:IsA("Model") and npcRoot and Alive(npc)
+            and (npcRoot.Position - center).Magnitude <= 1800 then
+            local distance = (npcRoot.Position - root.Position).Magnitude
+            if not bestDistance or distance < bestDistance then
+                best, bestDistance = npc, distance
+            end
+        end
+    end
+    if best then
+        State.CurrentTask = "Farm Island: " .. islandName
+        State.CurrentTarget = best.Name
+        Attack(best)
+    else
+        State.CurrentTask = "Farm Island: procurando NPCs em " .. islandName
+        State.CurrentTarget = islandName
+        StopFlight()
+    end
+    return true
+end
+
 local function SelectedMobStep()
     local selected = State.SelectedMob
     if type(selected) ~= "string" or selected == "" then
@@ -4725,7 +4797,7 @@ local function SelectedMobStep()
         State.CurrentTarget = selected
         Attack(mob)
     else
-        State.CurrentTask = "Kill Mob: aguardando " .. selected
+        State.CurrentTask = "Kill Mob: procurando " .. selected
         State.CurrentTarget = selected
         StopFlight()
     end
@@ -4776,6 +4848,11 @@ function DarkbeardKillStep()
     if not boss or not Alive(boss) then
         State.CurrentTask = "Darkbeard: aguardando spawn"
         State.CurrentTarget = "Darkbeard"
+        StopFlight()
+        return false
+    end
+    local bossRoot = boss:FindFirstChild("HumanoidRootPart") or boss:FindFirstChild("Torso")
+    if not bossRoot then
         StopFlight()
         return false
     end
@@ -4847,7 +4924,7 @@ local function Think()
         return
     end
     if State.AutoKillDarkbeard or State.AutoSpawnDarkbeard then
-        local darkbeard = State.AutoKillDarkbeard and FindMob({"Darkbeard"}, false) or nil
+        local darkbeard = FindMob({"Darkbeard"}, false)
         if darkbeard and Alive(darkbeard) then
             DarkbeardKillStep()
         elseif State.AutoSpawnDarkbeard then
@@ -4859,6 +4936,8 @@ local function Think()
         end
         return
     end
+    if State.AutoFarmElite and EliteFarmStep() then return end
+    if State.AutoFarmIsland and IslandFarmStep() then return end
     if State.AutoFarmChest and ChestStep() then return end
     if (State.AutoFarmBerry or State.AutoFarmBerryHop) and BerryStep() then return end
     if State.AutoKillMob and SelectedMobStep() then return end
