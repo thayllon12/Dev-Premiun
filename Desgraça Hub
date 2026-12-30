@@ -4040,11 +4040,13 @@ local function ChestList()
         end
     end
 
-    -- Fallback para objetos sem a tag, preservando o filtro antigo Chest1/2/3.
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("BasePart")
-            and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3") then
-            AddChestPart(obj)
+    -- Só faz a varredura pesada quando o servidor não fornece a tag oficial.
+    if #ChestCache == 0 then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart")
+                and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3") then
+                AddChestPart(obj)
+            end
         end
     end
 
