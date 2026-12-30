@@ -213,52 +213,57 @@ local function StopFlight()
 end
 
 -- ÚNICO controlador global de movimento do hub.
-Connections.Flight = RunService.Stepped:Connect(function(_, delta)
+Connections.Flight = RunService.Heartbeat:Connect(function(delta)
+    local character = Character()
     local root = Root()
-    local humanoid = Humanoid(Character())
+    local humanoid = Humanoid(character)
+    local clip = root and root:FindFirstChild("DesgracaClip")
     if not Goal or not Farming() or not root or not humanoid or humanoid.Health <= 0 then
-        if Goal or FlightCollisionPrepared or (root and root:FindFirstChild("DesgracaClip")) then StopFlight() end
+        if Goal or FlightCollisionPrepared or clip then StopFlight() end
         LastPosition = nil
         return
     end
-    if (Character():GetAttribute("DisableMovement") or 0) > 0 then
+    if (character:GetAttribute("DisableMovement") or 0) > 0 then
         StopFlight()
         LastPosition = nil
         return
     end
-
-    -- Noclip e sustentação ficam ativos somente enquanto o voo automático está em movimento.
     PrepareFlightCollisions()
-    local clip = root:FindFirstChild("DesgracaClip")
     if not clip then
         clip = Instance.new("BodyVelocity")
         clip.Name = "DesgracaClip"
         clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
         clip.P = 1e5
-        clip.Velocity = Vector3.zero
         clip.Parent = root
     end
     clip.MaxForce = Vector3.new(1e9, 1e9, 1e9)
-    clip.Velocity = Vector3.zero
     humanoid.Sit = false
-
     local offset = Goal - root.Position
     local remaining = offset.Magnitude
     if remaining <= 3 then
+        clip.Velocity = Vector3.zero
         Goal = nil
         LastPosition = nil
         return
     end
-
-    local speed = FlightSpeed
-    if State.Turbo and remaining <= 350 then speed = math.max(speed, 650) end
-    local dt = math.min(math.max(delta, 0), 0.05)
+    local dt = math.clamp(delta, 0, 0.05)
     if dt <= 0 then return end
-    local step = math.min(remaining, speed * dt)
-    local nextPosition = root.Position + offset.Unit * step
-
-    root.CFrame = CFrame.new(nextPosition) * root.CFrame.Rotation
-    LastPosition = nextPosition
+    local turboEligible = State.Turbo and (remaining <= 350 or Priority == 4 or State.Katakuri)
+    local speed = FlightSpeed
+    if turboEligible then
+        TurboTime = math.min(TurboMax, TurboTime + dt)
+        TurboUsed = TurboTime
+        TurboLastFast = os.clock()
+        speed = 300 + 700 * math.clamp(TurboTime / TurboMax, 0, 1)
+    else
+        TurboTime = 0
+        TurboUsed = 0
+    end
+    local direction = offset.Unit
+    local velocity = direction * speed
+    if remaining < 18 then velocity = direction * math.min(speed, math.max(12, remaining * 2)) end
+    clip.Velocity = velocity
+    LastPosition = root.Position
 end)
 
 local function TryEntrance(position)
@@ -688,7 +693,7 @@ local function Attack(model)
     end
 
     local height = model.Name == "Darkbeard" and math.max(State.AttackDistance, 35) or State.AttackDistance
-    local position = ((State.BringNPC and Priority ~= 6) and Anchor or targetRoot.Position) + Vector3.new(0, height, 0)
+    local position = ((State.BringNPC and Priority ~= 6 and model.Name ~= "Darkbeard") and Anchor or targetRoot.Position) + Vector3.new(0, height, 0)
     local root = Root()
     if not root then return false end
     -- Não bloquear Think com MoveTo: atualizar Goal em cada ciclo acompanha NPCs móveis.
@@ -2406,7 +2411,7 @@ end
 QuestNeedsAbandon = false
 LastQuestZone = nil
 
-SavedPositions = {
+Positions = {
     Quest = {
         ["Adventurer"] = CFrame.new(-1679.763183594, 48.740005493, 175.640014648, -0.962582350, 0, 0.270989984, 0, 1, 0, -0.270989984, 0, -0.962582350),
         ["Bandit Quest Giver"] = CFrame.new(1051.797851562, 11.014939308, 1557.742553711, 0.657206416, 0, -0.753710628, 0, 1, 0, 0.753710628, 0, 0.657206416),
@@ -2500,8 +2505,8 @@ Sea1BossForQuest = {
 local function ApplySea1Positions(q)
     if Sea ~= 1 or not q then return q end
     local giver = Sea1QuestGiver[q.NameQuest]
-    if giver and SavedPositions.Quest[giver] then q.CFrameQuest = SavedPositions.Quest[giver] end
-    local mob = SavedPositions.NPC[q.NameMon]
+    if giver and Positions.Quest[giver] then q.CFrameQuest = Positions.Quest[giver] end
+    local mob = Positions.NPC[q.NameMon]
     if mob then q.CFrameMon = mob end
     return q
 end
@@ -2526,7 +2531,7 @@ Sea1Missions = {
     {"FountainQuest", 1, 625, "Galley Pirate", false}, {"FountainQuest", 2, 650, "Galley Captain", false}, {"FountainQuest", 3, 675, "Cyborg", true},
 }
 
--- NPC de quest (nomes da sua tabela SavedPositions.Quest)
+-- NPC de quest (nomes da sua tabela Positions.Quest)
 Sea1Giver = {
     BanditQuest1 = "Bandit Quest Giver", JungleQuest = "Adventurer", BuggyQuest1 = "Pirate Adventurer",
     DesertQuest = "Desert Adventurer", SnowQuest = "Villager", MarineQuest2 = "Marine",
@@ -2615,8 +2620,8 @@ function Sea1FarmTarget(level)
         NameQuest = best[1],
         LevelQuest = questLevel,
         NameMon = normal,
-        CFrameQuest = (giverName and SavedPositions.Quest[giverName]) or (old and old.CFrameQuest),
-        CFrameMon = bossPosition or SavedPositions.NPC[normal] or (old and old.CFrameMon),
+        CFrameQuest = (giverName and Positions.Quest[giverName]) or (old and old.CFrameQuest),
+        CFrameMon = bossPosition or Positions.NPC[normal] or (old and old.CFrameMon),
         Boss = bossName,
         BossRaw = bossRaw,
         SpawnedBoss = spawnedBoss,
@@ -4538,7 +4543,7 @@ local function StopItemReached()
     return nil
 end
 
--- Turbo: avança em degraus de velocidade alta até o alvo (baús a até 500 studs)
+-- TurboMoveTo usa o controlador central; a aceleração fica no Flight loop.
 local function TurboMoveTo(target, _speed)
     return MoveTo(target)
 end
@@ -4549,6 +4554,7 @@ local function ChestDone(part)
     ChestCacheAt = 0
 end
 
+LastChestTeleport = 0
 function ChestStep()
     local item = State.StopIfItems and StopItemReached()
     if item then
@@ -4557,44 +4563,42 @@ function ChestStep()
         StopFlight()
         return false
     end
-
     local part, distance = NearestChest()
     if not part then
         State.CurrentTask = "Chest: procurando baús"
+        StopFlight()
         return false
     end
-
     local root = Root()
     if not root then return false end
     State.CurrentTarget = part.Name
     local target = part.Position + Vector3.new(0, 3, 0)
-
     if State.AutoChestBypass then
-        if distance > 500 then
-            State.CurrentTask = "Chest: aproximando para bypass (500)"
-            MoveTo(target, 500)
-            return true
+        State.CurrentTask = "Chest: voo + bypass"
+        Goal = target
+        if distance > 12 and os.clock() - LastChestTeleport >= 0.35 then
+            LastChestTeleport = os.clock()
+            pcall(function() root.CFrame = CFrame.new(target) * root.CFrame.Rotation end)
         end
-
-        State.CurrentTask = "Chest: bypass (teleporte)"
-        StopFlight()
         root = Root()
-        if not root then return false end
-        root.CFrame = CFrame.new(target) * root.CFrame.Rotation
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        task.wait(0.08)
-    elseif distance <= 500 then
+        if root and (root.Position - target).Magnitude <= 14 then
+            TouchChest(part)
+            ChestDone(part)
+            StopFlight()
+        end
+        return true
+    end
+    if distance <= 350 then
         State.CurrentTask = "Chest: turbo"
-        if not TurboMoveTo(target, 500) then return true end
+        if not TurboMoveTo(target, 1000) then return true end
     else
-        State.CurrentTask = "Chest: indo até o baú"
+        State.CurrentTask = "Chest: voando até o baú"
         if not MoveTo(target) then return true end
     end
-
     ChestDone(part)
     return true
 end
+
 
 -- Server hop usado pelo farm de Berry quando o servidor não possui arbustos disponíveis.
 BerryHopBusy = false
@@ -4926,7 +4930,13 @@ local function Think()
     if State.AutoKillDarkbeard or State.AutoSpawnDarkbeard then
         local darkbeard = FindMob({"Darkbeard"}, false)
         if darkbeard and Alive(darkbeard) then
-            DarkbeardKillStep()
+            if State.AutoKillDarkbeard then
+                DarkbeardKillStep()
+            else
+                State.CurrentTask = "Darkbeard: spawnado; Auto Kill desligado"
+                State.CurrentTarget = "Darkbeard"
+                StopFlight()
+            end
         elseif State.AutoSpawnDarkbeard then
             DarkbeardSpawnStep()
         else
