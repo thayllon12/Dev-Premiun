@@ -4838,6 +4838,7 @@ local IslandMobGroups = {
     }
 }
 local IslandGroupCursor = {}
+local IslandWaitStarted = {}
 local function GetSpawnPositionForMob(mobName)
     local saved = Positions and Positions.NPC and Positions.NPC[mobName]
     if typeof(saved) == "CFrame" then return saved end
@@ -4887,10 +4888,22 @@ local function IslandFarmStep()
         end
     end
     if spawnCF then
-        IslandGroupCursor[islandName] = cursor
+        local currentRoot = Root()
+        local waitKey = islandName .. "|" .. mobName
         State.CurrentTask = "Farm All Island: aguardando " .. mobName
         State.CurrentTarget = mobName
-        Goal = spawnCF.Position + Vector3.new(0, 12, 0)
+        if currentRoot and (currentRoot.Position - spawnCF.Position).Magnitude > 18 then
+            IslandGroupCursor[islandName] = cursor
+            IslandWaitStarted[waitKey] = nil
+            Goal = spawnCF.Position + Vector3.new(0, 12, 0)
+        else
+            Goal = nil
+            if not IslandWaitStarted[waitKey] then IslandWaitStarted[waitKey] = os.clock() end
+            if os.clock() - IslandWaitStarted[waitKey] >= 4 then
+                IslandWaitStarted[waitKey] = nil
+                IslandGroupCursor[islandName] = cursor % #groups + 1
+            end
+        end
     else
         State.CurrentTask = "Farm All Island: aguardando spawn"
         StopFlight()
@@ -5003,6 +5016,7 @@ end
 
 local IndraColorNames = {["Really red"] = "Pure Red", ["Oyster"] = "Snow White", ["Hot pink"] = "Winter Sky"}
 local IndraPadNext = {}
+local IndraColorNext = {}
 local function IndraStep()
     if Sea ~= 3 then
         State.CurrentTask = "Rip Indra: disponível no Sea 3"
@@ -5040,7 +5054,10 @@ local function IndraStep()
         if pad:IsA("BasePart") and pad:FindFirstChild("Part") and pad.Part.BrickColor.Name == "Dark stone grey" then
             local color = IndraColorNames[pad.BrickColor.Name]
             if color then
-                Invoke("activateColor", color)
+                if (IndraColorNext[pad] or 0) <= os.clock() then
+                    IndraColorNext[pad] = os.clock() + 4
+                    Invoke("activateColor", color)
+                end
                 if root and (root.Position - pad.Position).Magnitude > 8 then
                     State.CurrentTask = "Rip Indra: ativando " .. color
                     State.CurrentTarget = color
@@ -5124,8 +5141,23 @@ function DarkbeardSpawnStep()
         State.CurrentTarget = "Dark Arena Altar"
         MoveTo(altarTarget)
     else
-        State.CurrentTask = "Darkbeard: aguardando ativação do altar"
+        State.CurrentTask = "Darkbeard: ativando altar"
         State.CurrentTarget = "Dark Arena Altar"
+        local altarPart, nearest = nil, math.huge
+        for _, object in ipairs(Workspace:GetDescendants()) do
+            if object:IsA("BasePart") then
+                local d = (object.Position - DarkbeardAltar).Magnitude
+                if d < nearest then altarPart, nearest = object, d end
+            end
+        end
+        if altarPart and nearest <= 15 and typeof(firetouchinterest) == "function" then
+            pcall(function()
+                firetouchinterest(root, altarPart, 0)
+                task.wait(0.1)
+                firetouchinterest(root, altarPart, 1)
+            end)
+        end
+        pcall(function() fist:Activate() end)
         Goal = nil
     end
     return true
