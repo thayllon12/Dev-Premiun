@@ -3950,7 +3950,8 @@ local function Real(tab, name, title, key, icon)
         Callback = function(v)
             State[key] = v
             if not v then
-                StopFlight()
+                -- Não interrompe o movimento se outra automação ainda estiver ativa.
+                if not Farming() then StopFlight() end
                 if key == "AutoCollect1hGift" then
                     GiftRunToken += 1
                     GiftBusy = false
