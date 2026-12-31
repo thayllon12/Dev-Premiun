@@ -5423,7 +5423,35 @@ function CakePrinceProgressText()
     local boss = FindMob({"Cake Prince"}, true)
     if boss then return "Cake Prince: BOSS SPAWNED" end
 
-    if os.clock() - CakeProgressAt >= 6 then
+    local dialogueText = nil
+    local playerGui = Player:FindFirstChild("PlayerGui")
+    local dialogueGui = playerGui and playerGui:FindFirstChild("DialogueGui")
+    local dialogueWindow = dialogueGui and dialogueGui:FindFirstChild("DialogueWindow")
+    if dialogueGui and dialogueGui.Enabled and dialogueWindow and dialogueWindow.Visible then
+        for _, object in ipairs(dialogueWindow:GetDescendants()) do
+            if object:IsA("TextLabel") and object.Text and object.Text ~= "" then
+                local value = tostring(object.Text)
+                local lower = value:lower()
+                if lower:find("enemy", 1, true) or lower:find("defeat", 1, true)
+                    or lower:find("portal", 1, true) or lower:find("dimension", 1, true) then
+                    dialogueText = value
+                    break
+                end
+            end
+        end
+    end
+
+    if dialogueText then
+        local lower = dialogueText:lower()
+        local remaining = tonumber(dialogueText:match("(%d+)"))
+        if remaining and (lower:find("more", 1, true) or lower:find("need", 1, true)) then
+            remaining = math.clamp(remaining, 0, 500)
+            CakeProgressCache = "Cake Prince: " .. tostring(500 - remaining) .. "/500 kills"
+        else
+            CakeProgressCache = "Cake Prince: " .. dialogueText
+        end
+        CakeProgressAt = os.clock()
+    elseif os.clock() - CakeProgressAt >= 6 then
         CakeProgressAt = os.clock()
         local ok, result = Invoke("CakePrinceSpawner")
         if ok and result ~= nil then
@@ -5603,12 +5631,22 @@ function TyrantSummonStep()
         TyrantPotMissingSince = 0
         TyrantPotCache = {Items = {}, At = 0}
         if TyrantPotCycles >= 3 then
-            TyrantPotCycles = 0
-            TyrantHadPots = false
+            TyrantPotCycles = 3
             TyrantPotWaitSince = os.clock()
-            State.CurrentTask = "Tyrant: vasos concluídos; aguardando invocação"
+            State.CurrentTask = "Tyrant: 3 rodadas concluídas; aguardando invocação"
         else
             State.CurrentTask = "Tyrant: rodada de vasos " .. tostring(TyrantPotCycles) .. "/3 concluída"
+        end
+        return true
+    end
+
+    if TyrantPotCycles >= 3 then
+        State.CurrentTask = "Tyrant: aguardando o boss aparecer"
+        if TyrantPotWaitSince > 0 and os.clock() - TyrantPotWaitSince > 30 then
+            TyrantPotCycles = 0
+            TyrantHadPots = false
+            TyrantPotWaitSince = 0
+            TyrantPotCache = {Items = {}, At = 0}
         end
         return true
     end
