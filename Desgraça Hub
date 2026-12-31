@@ -5477,9 +5477,14 @@ function TyrantSummonStep()
 
     local pots = TyrantPotCandidates()
     if #pots > 0 then
+        if TyrantPotMissingSince > 0 and os.clock() - TyrantPotMissingSince >= 10 then
+            TyrantPotCycles = math.min(TyrantPotCycles + 1, 3)
+            if TyrantPotCycles >= 3 then
+                TyrantPotWaitSince = os.clock()
+            end
+        end
         TyrantHadPots = true
         TyrantPotMissingSince = 0
-        TyrantPotWaitSince = 0
         State.CurrentTask = "Tyrant: quebrando vasos (" .. tostring(math.min(TyrantPotCycles + 1, 3)) .. "/3)"
         State.CurrentTarget = "Tiki Outpost pots"
         return TyrantHitPot(pots[1])
