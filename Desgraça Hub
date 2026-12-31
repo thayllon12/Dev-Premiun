@@ -12,6 +12,129 @@ TeleportService = game:GetService("TeleportService")
 LocalizationService = game:GetService("LocalizationService")
 
 Player = Players.LocalPlayer
+
+-- ===== DESGRACA HUB KEY SYSTEM =====
+local DESGRACA_SECRET_KEY = "DESGRAÇADO"
+local KeyAccepted = false
+local KeyGui = Instance.new("ScreenGui")
+KeyGui.Name = "DesgracaKeySystem"
+KeyGui.ResetOnSpawn = false
+KeyGui.IgnoreGuiInset = true
+KeyGui.DisplayOrder = 99999
+KeyGui.Parent = Player:WaitForChild("PlayerGui")
+
+local KeyScale = Instance.new("UIScale")
+KeyScale.Scale = math.clamp((Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize.X or 500) / 500, 0.72, 1)
+KeyScale.Parent = KeyGui
+
+local KeyOverlay = Instance.new("Frame")
+KeyOverlay.Size = UDim2.fromScale(1, 1)
+KeyOverlay.BackgroundColor3 = Color3.fromRGB(5, 7, 12)
+KeyOverlay.BackgroundTransparency = 0.12
+KeyOverlay.BorderSizePixel = 0
+KeyOverlay.Parent = KeyGui
+
+local KeyCard = Instance.new("Frame")
+KeyCard.Size = UDim2.fromOffset(360, 228)
+KeyCard.Position = UDim2.fromScale(0.5, 0.5)
+KeyCard.AnchorPoint = Vector2.new(0.5, 0.5)
+KeyCard.BackgroundColor3 = Color3.fromRGB(17, 20, 29)
+KeyCard.BorderSizePixel = 0
+KeyCard.Parent = KeyOverlay
+Instance.new("UICorner", KeyCard).CornerRadius = UDim.new(0, 13)
+
+local KeyStroke = Instance.new("UIStroke")
+KeyStroke.Color = Color3.fromRGB(92, 112, 150)
+KeyStroke.Transparency = 0.35
+KeyStroke.Thickness = 1.2
+KeyStroke.Parent = KeyCard
+
+local KeyTitle = Instance.new("TextLabel")
+KeyTitle.BackgroundTransparency = 1
+KeyTitle.Position = UDim2.fromOffset(22, 18)
+KeyTitle.Size = UDim2.new(1, -44, 0, 30)
+KeyTitle.Font = Enum.Font.GothamBold
+KeyTitle.Text = "DESGRACA HUB"
+KeyTitle.TextColor3 = Color3.fromRGB(245, 247, 255)
+KeyTitle.TextSize = 20
+KeyTitle.TextXAlignment = Enum.TextXAlignment.Left
+KeyTitle.Parent = KeyCard
+
+local KeySubtitle = Instance.new("TextLabel")
+KeySubtitle.BackgroundTransparency = 1
+KeySubtitle.Position = UDim2.fromOffset(23, 51)
+KeySubtitle.Size = UDim2.new(1, -46, 0, 22)
+KeySubtitle.Font = Enum.Font.Gotham
+KeySubtitle.Text = "Enter your access key to continue"
+KeySubtitle.TextColor3 = Color3.fromRGB(155, 164, 184)
+KeySubtitle.TextSize = 12
+KeySubtitle.TextXAlignment = Enum.TextXAlignment.Left
+KeySubtitle.Parent = KeyCard
+
+local KeyInput = Instance.new("TextBox")
+KeyInput.Position = UDim2.fromOffset(22, 91)
+KeyInput.Size = UDim2.new(1, -44, 0, 42)
+KeyInput.BackgroundColor3 = Color3.fromRGB(27, 32, 44)
+KeyInput.BorderSizePixel = 0
+KeyInput.ClearTextOnFocus = false
+KeyInput.Font = Enum.Font.GothamMedium
+KeyInput.PlaceholderText = "Enter key..."
+KeyInput.PlaceholderColor3 = Color3.fromRGB(112, 122, 143)
+KeyInput.Text = ""
+KeyInput.TextColor3 = Color3.fromRGB(240, 243, 250)
+KeyInput.TextSize = 14
+KeyInput.Parent = KeyCard
+Instance.new("UICorner", KeyInput).CornerRadius = UDim.new(0, 8)
+
+local KeyButton = Instance.new("TextButton")
+KeyButton.Position = UDim2.fromOffset(22, 146)
+KeyButton.Size = UDim2.new(1, -44, 0, 40)
+KeyButton.BackgroundColor3 = Color3.fromRGB(70, 104, 170)
+KeyButton.BorderSizePixel = 0
+KeyButton.Font = Enum.Font.GothamBold
+KeyButton.Text = "UNLOCK HUB"
+KeyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+KeyButton.TextSize = 13
+KeyButton.AutoButtonColor = true
+KeyButton.Parent = KeyCard
+Instance.new("UICorner", KeyButton).CornerRadius = UDim.new(0, 8)
+
+local KeyStatus = Instance.new("TextLabel")
+KeyStatus.BackgroundTransparency = 1
+KeyStatus.Position = UDim2.fromOffset(22, 192)
+KeyStatus.Size = UDim2.new(1, -44, 0, 20)
+KeyStatus.Font = Enum.Font.Gotham
+KeyStatus.Text = "KEY REQUIRED"
+KeyStatus.TextColor3 = Color3.fromRGB(145, 155, 176)
+KeyStatus.TextSize = 11
+KeyStatus.TextXAlignment = Enum.TextXAlignment.Center
+KeyStatus.Parent = KeyCard
+
+local function VerifyDesgracaKey()
+    if KeyAccepted then return end
+    if KeyInput.Text == DESGRACA_SECRET_KEY then
+        KeyAccepted = true
+        KeyStatus.Text = "ACCESS GRANTED"
+        KeyStatus.TextColor3 = Color3.fromRGB(105, 220, 155)
+        KeyButton.Text = "UNLOCKED"
+        task.wait(0.25)
+        KeyGui:Destroy()
+    else
+        KeyStatus.Text = "INVALID KEY"
+        KeyStatus.TextColor3 = Color3.fromRGB(245, 105, 105)
+        KeyInput.Text = ""
+    end
+end
+
+KeyButton.Activated:Connect(VerifyDesgracaKey)
+KeyInput.FocusLost:Connect(function(enterPressed)
+    if enterPressed then VerifyDesgracaKey() end
+end)
+
+repeat task.wait() until KeyAccepted or not KeyGui.Parent
+if not KeyAccepted then return end
+-- ===== END KEY SYSTEM =====
+
 Window = SnowLib:CreateWindow({
     Title = "DESGRACA HUB",
     SubTitle = "Blox Fruits | Snow Edition",
