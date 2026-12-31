@@ -1,3 +1,132 @@
+-- ===== DESGRACA HUB LOADING SCREEN =====
+do
+    local PlayersService = game:GetService("Players")
+    local TweenService = game:GetService("TweenService")
+    local ContentProvider = game:GetService("ContentProvider")
+    local LocalPlayer = PlayersService.LocalPlayer
+    local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+    local GUI_NAME = "DesgracaHubLoaderGui"
+    local LOGO_ASSET_ID = "rbxassetid://8135067619"
+
+    local oldGui = PlayerGui:FindFirstChild(GUI_NAME)
+    if oldGui then oldGui:Destroy() end
+
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = GUI_NAME
+    screenGui.IgnoreGuiInset = true
+    screenGui.ResetOnSpawn = false
+    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    screenGui.Parent = PlayerGui
+
+    local container = Instance.new("Frame")
+    container.Name = "Container"
+    container.AnchorPoint = Vector2.new(0.5, 0.5)
+    container.Position = UDim2.fromScale(0.5, 0.5)
+    container.Size = UDim2.fromOffset(205, 52)
+    container.BackgroundTransparency = 1
+    container.BorderSizePixel = 0
+    container.Parent = screenGui
+
+    local logo = Instance.new("ImageLabel")
+    logo.Name = "Logo"
+    logo.AnchorPoint = Vector2.new(0.5, 0.5)
+    logo.Position = UDim2.fromScale(0.5, 0.5)
+    logo.Size = UDim2.fromOffset(42, 42)
+    logo.BackgroundTransparency = 1
+    logo.BorderSizePixel = 0
+    logo.Image = LOGO_ASSET_ID
+    logo.ImageTransparency = 1
+    logo.ScaleType = Enum.ScaleType.Fit
+    logo.ZIndex = 5
+    logo.Parent = container
+
+    local textHolder = Instance.new("Frame")
+    textHolder.Name = "TextHolder"
+    textHolder.AnchorPoint = Vector2.new(0, 0.5)
+    textHolder.Position = UDim2.new(0, 58, 0.5, 0)
+    textHolder.Size = UDim2.fromOffset(145, 52)
+    textHolder.BackgroundTransparency = 1
+    textHolder.BorderSizePixel = 0
+    textHolder.Parent = container
+
+    local layout = Instance.new("UIListLayout")
+    layout.FillDirection = Enum.FillDirection.Horizontal
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 3)
+    layout.Parent = textHolder
+
+    local desgracaLabel = Instance.new("TextLabel")
+    desgracaLabel.Name = "DesgracaLabel"
+    desgracaLabel.LayoutOrder = 1
+    desgracaLabel.AutomaticSize = Enum.AutomaticSize.X
+    desgracaLabel.Size = UDim2.fromOffset(0, 24)
+    desgracaLabel.BackgroundTransparency = 1
+    desgracaLabel.BorderSizePixel = 0
+    desgracaLabel.Font = Enum.Font.GothamBold
+    desgracaLabel.Text = ""
+    desgracaLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    desgracaLabel.TextTransparency = 1
+    desgracaLabel.TextSize = 16
+    desgracaLabel.TextXAlignment = Enum.TextXAlignment.Left
+    desgracaLabel.TextYAlignment = Enum.TextYAlignment.Center
+    desgracaLabel.Parent = textHolder
+
+    local hubLabel = Instance.new("TextLabel")
+    hubLabel.Name = "HubLabel"
+    hubLabel.LayoutOrder = 2
+    hubLabel.AutomaticSize = Enum.AutomaticSize.X
+    hubLabel.Size = UDim2.fromOffset(0, 24)
+    hubLabel.BackgroundTransparency = 1
+    hubLabel.BorderSizePixel = 0
+    hubLabel.Font = Enum.Font.GothamBold
+    hubLabel.Text = "HUB"
+    hubLabel.TextColor3 = Color3.fromRGB(64, 156, 255)
+    hubLabel.TextTransparency = 1
+    hubLabel.TextSize = 16
+    hubLabel.TextXAlignment = Enum.TextXAlignment.Left
+    hubLabel.TextYAlignment = Enum.TextYAlignment.Center
+    hubLabel.Parent = textHolder
+
+    pcall(function() ContentProvider:PreloadAsync({logo}) end)
+
+    local fadeIn = TweenService:Create(logo, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        ImageTransparency = 0
+    })
+    fadeIn:Play()
+    fadeIn.Completed:Wait()
+    task.wait(0.25)
+
+    local slide = TweenService:Create(logo, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0, 26, 0.5, 0)
+    })
+    slide:Play()
+    slide.Completed:Wait()
+
+    local typingText = "Desgraça"
+    for i = 1, utf8.len(typingText) do
+        local byteEnd = utf8.offset(typingText, i + 1)
+        desgracaLabel.Text = byteEnd and string.sub(typingText, 1, byteEnd - 1) or typingText
+        desgracaLabel.TextTransparency = 0
+        task.wait(0.06)
+    end
+
+    task.wait(0.2)
+    hubLabel.TextTransparency = 0
+    task.wait(0.65)
+
+    local fadeOutInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    local fadeLogo = TweenService:Create(logo, fadeOutInfo, {ImageTransparency = 1})
+    local fadeName = TweenService:Create(desgracaLabel, fadeOutInfo, {TextTransparency = 1})
+    local fadeHub = TweenService:Create(hubLabel, fadeOutInfo, {TextTransparency = 1})
+    fadeLogo:Play()
+    fadeName:Play()
+    fadeHub:Play()
+    fadeLogo.Completed:Wait()
+    screenGui:Destroy()
+end
+
 URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/main/SnowLib"
 Source = game:HttpGet(URL)
 SnowLib = loadstring(Source)()
@@ -37,6 +166,7 @@ State = {
     AutoCollect1hGift = false, AutoBringGift = false, AutoGiftAction = false,
     GiftAction = "Storage", Turbo = false, AutoV3 = false, AutoV4 = false,
     AutoFarmLevel = false, AutoFarmNearest = false, AutoFactory = false, AutoCandy = false, AutoChimney = false,
+    AutoSummonTyrant = false,
     AutoSantaRestock = false, AutoTreeElf = false, AutoSleigh = false,
     AutoKrampusExpress = false, AutoKrampusGate = false, AutoXmasRoll = false,
     AutoBuyChip = false, RaidChipStatus = "-", RandomFruitStatus = "-",
@@ -176,7 +306,7 @@ function Farming()
         or State.AutoQuest or State.AutoBuyChip or State.AutoFarmLevel or State.AutoFarmNearest or State.AutoFactory
         or State.AutoFarmChest or State.AutoSpawnDarkbeard or State.AutoKillDarkbeard
         or State.AutoFarmBerry or State.AutoFarmBerryHop or State.AutoKillMob or State.AutoFarmIsland or State.AutoFarmElite or State.AutoEliteHop or State.AutoFarmMaterial or MasteryActive() or State.AutoFarmBoss or State.AutoFarmAllBoss or State.AutoFarmTyrant or State.AutoCursedCaptain
-        or State.AutoAwakenedBoss or State.DoughHop or State.DoughFully
+        or State.AutoAwakenedBoss or State.AutoSummonTyrant or State.DoughHop or State.DoughFully
         or State.AutoAttackIndra or State.AutoSummonIndra or State.AutoUnlockHaki or State.AutoBone
         or State.AutoSoulReaper or State.AutoGravestoneLuck or State.AutoGravestonePray
 end
@@ -3940,15 +4070,19 @@ task.spawn(function()
                 Labels.F_EliteSpawn({"Spawn: " .. (e and e.Name or "nenhum")})
             end
             if Labels.F_CakeProgress then
-                Labels.F_CakeProgress({"Cacau: " .. tostring(ItemCount("Conjured Cocoa") or "-") .. "/10   Chalice: " .. (HasItem("God's Chalice") and "sim" or "não")})
+                Labels.F_CakeProgress({CakePrinceProgressText()})
             end
             if Labels.F_Bones then
                 Labels.F_Bones({"Bones: " .. tostring(ItemCount("Bone") or "-")})
             end
             if Labels.F_BossSpawn then
-                local b = State.SelectedBoss ~= "" and State.SelectedBoss or "-"
+                local b = State.SelectedBoss ~= "" and State.SelectedBoss or "Tyrant of the Skies"
                 local m = FindMob({b}, true)
-                Labels.F_BossSpawn({"Boss " .. b .. ": " .. (m and "spawnado" or "não spawnado")})
+                Labels.F_BossSpawn({"Boss " .. b .. ": " .. (m and "SPAWNED" or "not spawned")})
+            end
+            if Labels.F_EyesStatus then
+                local lit, total = TyrantEyesStatus()
+                Labels.F_EyesStatus({"Tiki Outpost: " .. tostring(lit) .. "/" .. tostring(total) .. " eyes lit"})
             end
         end)
     end
@@ -4108,7 +4242,7 @@ TabFarming:AddSection("TYRANT OF THE SKIES")
 Stub(TabFarming, "Label", "F_BossSpawn", "Boss Spawn: -", "flame")
 Stub(TabFarming, "Label", "F_EyesStatus", "Check Status Eyes: -", "eye")
 Real(TabFarming, "F_AutoFarmTyrant", "Auto Farm Boss", "AutoFarmTyrant", "flame")
-Stub(TabFarming, "Toggle", "F_AutoSummonTyrant", "Auto Summon Boss", "flame")
+Real(TabFarming, "F_AutoSummonTyrant", "Auto Summon Boss", "AutoSummonTyrant", "flame")
 
 TabFarming:AddSection("MATERIAL")
 TabFarming:AddDropdown("F_ChooseMaterial", {Title = "Choose Material", Icon = "box",
@@ -5225,6 +5359,265 @@ function MasteryActive()
     return State.AutoMasteryFruits or State.AutoMasteryGun or State.AutoMasteryAllSwords
 end
 
+-- ===== TYRANT OF THE SKIES: STATUS E INVOCACAO =====
+TyrantCenter = Vector3.new(-16268.3, 152.6, 1390.8)
+TyrantMobNames = {"Isle Outlaw", "Island Boy", "Isle Champion", "Sun-kissed Warrior", "Serpent Hunter", "Skull Slayer"}
+TyrantEyesCache = {Lit = 0, Total = 0, At = 0}
+TyrantPotCache = {Items = {}, At = 0}
+TyrantPotCycles = 0
+TyrantHadPots = false
+TyrantPotMissingSince = 0
+TyrantPotWaitSince = 0
+TyrantLastHit = 0
+TyrantLastProgressQuery = 0
+CakeProgressCache = "Cake Prince: consultando Drip Mama..."
+CakeProgressAt = 0
+
+function TyrantIsRed(part)
+    local function red(color)
+        return color.R > 0.55 and color.R > color.G * 1.35 and color.R > color.B * 1.35
+    end
+    if red(part.Color) then return true end
+    for _, child in ipairs(part:GetChildren()) do
+        if child:IsA("PointLight") or child:IsA("SurfaceLight") or child:IsA("SpotLight") then
+            if child.Enabled and red(child.Color) then return true end
+        end
+    end
+    return false
+end
+
+function TyrantEyesStatus()
+    if os.clock() - TyrantEyesCache.At < 4 then
+        return TyrantEyesCache.Lit, TyrantEyesCache.Total
+    end
+
+    local map = Workspace:FindFirstChild("Map") or Workspace
+    local found, lit = {}, 0
+    for _, obj in ipairs(map:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Name:lower():find("eye", 1, true)
+            and (obj.Position - TyrantCenter).Magnitude <= 550 then
+            found[obj] = true
+            if TyrantIsRed(obj) then lit += 1 end
+        end
+    end
+
+    local total = 0
+    for _ in pairs(found) do total += 1 end
+    if total > 4 then
+        local sorted = {}
+        for part in pairs(found) do table.insert(sorted, part) end
+        table.sort(sorted, function(a, b)
+            return (a.Position - TyrantCenter).Magnitude < (b.Position - TyrantCenter).Magnitude
+        end)
+        total, lit = 4, 0
+        for i = 1, 4 do
+            if TyrantIsRed(sorted[i]) then lit += 1 end
+        end
+    end
+
+    TyrantEyesCache = {Lit = lit, Total = total, At = os.clock()}
+    return lit, total
+end
+
+function CakePrinceProgressText()
+    local boss = FindMob({"Cake Prince"}, true)
+    if boss then return "Cake Prince: BOSS SPAWNED" end
+
+    if os.clock() - CakeProgressAt >= 6 then
+        CakeProgressAt = os.clock()
+        local ok, result = Invoke("CakePrinceSpawner")
+        if ok and result ~= nil then
+            local raw = tostring(result)
+            local lower = raw:lower()
+            if lower:find("portal", 1, true) or lower:find("dimension", 1, true) then
+                CakeProgressCache = "Cake Prince: " .. raw
+            else
+                local remaining = tonumber(raw:match("(%d+)"))
+                if remaining and (lower:find("more", 1, true) or lower:find("need", 1, true) or lower:find("defeat", 1, true)) then
+                    remaining = math.clamp(remaining, 0, 500)
+                    CakeProgressCache = "Cake Prince: " .. tostring(500 - remaining) .. "/500 kills"
+                elseif raw ~= "true" and raw ~= "false" then
+                    CakeProgressCache = "Cake Prince: " .. raw
+                end
+            end
+        end
+    end
+
+    local cocoa = ItemCount("Conjured Cocoa")
+    local chalice = HasItem("God's Chalice") and "YES" or "NO"
+    return CakeProgressCache .. " | Cocoa: " .. tostring(cocoa or "-") .. "/10 | Chalice: " .. chalice
+end
+
+function TyrantPotPart(obj)
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Model") then
+        if obj.PrimaryPart then return obj.PrimaryPart end
+        return obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+function TyrantPotCandidates()
+    if os.clock() - TyrantPotCache.At < 1.5 then
+        return TyrantPotCache.Items
+    end
+
+    local map = Workspace:FindFirstChild("Map") or Workspace
+    local candidates, seen = {}, {}
+    local function potName(name)
+        name = name:lower()
+        return name:find("pot", 1, true) or name:find("vase", 1, true)
+            or name:find("jar", 1, true) or name:find("urn", 1, true)
+    end
+
+    for _, obj in ipairs(map:GetDescendants()) do
+        if (obj:IsA("Model") or obj:IsA("BasePart")) and potName(obj.Name) then
+            local part = TyrantPotPart(obj)
+            if part and part.Parent and not seen[part]
+                and (part.Position - TyrantCenter).Magnitude <= 450
+                and part.Transparency < 0.95 then
+                seen[part] = true
+                table.insert(candidates, {Object = obj, Part = part})
+            end
+        end
+    end
+
+    table.sort(candidates, function(a, b)
+        local root = Root()
+        if not root then return (a.Part.Position - TyrantCenter).Magnitude < (b.Part.Position - TyrantCenter).Magnitude end
+        return (a.Part.Position - root.Position).Magnitude < (b.Part.Position - root.Position).Magnitude
+    end)
+
+    TyrantPotCache = {Items = candidates, At = os.clock()}
+    return candidates
+end
+
+function TyrantHitPot(entry)
+    local obj, part = entry.Object, entry.Part
+    if not obj or not obj.Parent or not part or not part.Parent then return false end
+
+    local root = Root()
+    if not root then return true end
+    local target = part.Position
+    if (root.Position - target).Magnitude > 13 then
+        State.CurrentTask = "Tyrant: indo quebrar vasos"
+        MoveTo(target + Vector3.new(0, 4, 0), 10)
+        return true
+    end
+
+    if os.clock() - TyrantLastHit < 0.22 then return true end
+    TyrantLastHit = os.clock()
+
+    local detector = obj:FindFirstChildWhichIsA("ClickDetector", true)
+        or part:FindFirstChildWhichIsA("ClickDetector")
+    if detector and type(fireclickdetector) == "function" then
+        pcall(fireclickdetector, detector)
+        return true
+    end
+
+    local prompt = obj:FindFirstChildWhichIsA("ProximityPrompt", true)
+        or part:FindFirstChildWhichIsA("ProximityPrompt")
+    if prompt and type(fireproximityprompt) == "function" then
+        pcall(fireproximityprompt, prompt)
+        return true
+    end
+
+    local camera = Workspace.CurrentCamera
+    local input = game:GetService("VirtualInputManager")
+    if camera and input then
+        local screenPoint, onScreen = camera:WorldToViewportPoint(part.Position)
+        if onScreen then
+            pcall(function()
+                input:SendMouseButtonEvent(screenPoint.X, screenPoint.Y, 0, true, game, 0)
+                task.wait(0.04)
+                input:SendMouseButtonEvent(screenPoint.X, screenPoint.Y, 0, false, game, 0)
+            end)
+        end
+    end
+    return true
+end
+
+function TyrantSummonStep()
+    if Sea ~= 3 then
+        State.CurrentTask = "Tyrant: disponível somente no Third Sea"
+        return true
+    end
+
+    local boss = FindMob({"Tyrant of the Skies"}, true)
+    if boss then
+        TyrantPotCycles = 0
+        TyrantHadPots = false
+        State.CurrentTask, State.CurrentTarget = "Tyrant: boss spawnado", boss.Name
+        return true
+    end
+
+    local lit, total = TyrantEyesStatus()
+    if total < 4 or lit < 4 then
+        local mob = FindMob(TyrantMobNames, false)
+        if mob then
+            State.CurrentTask = "Tyrant: acendendo olhos (" .. tostring(lit) .. "/4)"
+            State.CurrentTarget = mob.Name
+            Attack(mob)
+            return true
+        end
+
+        local points = {}
+        for _, mobName in ipairs(TyrantMobNames) do
+            for _, point in ipairs(SpawnPoints(mobName)) do
+                table.insert(points, point)
+            end
+        end
+        State.CurrentTask = total < 4 and "Tyrant: procurando as estátuas" or ("Tyrant: aguardando olhos (" .. tostring(lit) .. "/4)")
+        if #points > 0 then
+            Patrol(points)
+        else
+            MoveTo(Vector3.new(-16500, 120, 900))
+        end
+        return true
+    end
+
+    local pots = TyrantPotCandidates()
+    if #pots > 0 then
+        TyrantHadPots = true
+        TyrantPotMissingSince = 0
+        TyrantPotWaitSince = 0
+        State.CurrentTask = "Tyrant: quebrando vasos (" .. tostring(TyrantPotCycles + 1) .. "/3)"
+        State.CurrentTarget = "Tiki Outpost pots"
+        return TyrantHitPot(pots[1])
+    end
+
+    if not TyrantHadPots then
+        State.CurrentTask = "Tyrant: olhos prontos; procurando vasos"
+        MoveTo(TyrantCenter + Vector3.new(0, 8, 0))
+        return true
+    end
+
+    if TyrantPotMissingSince == 0 then
+        TyrantPotMissingSince = os.clock()
+        State.CurrentTask = "Tyrant: aguardando vasos reaparecerem"
+        return true
+    end
+
+    if os.clock() - TyrantPotMissingSince >= 16 then
+        TyrantPotCycles += 1
+        TyrantPotMissingSince = 0
+        TyrantPotCache = {Items = {}, At = 0}
+        if TyrantPotCycles >= 3 then
+            TyrantPotCycles = 0
+            TyrantHadPots = false
+            TyrantPotWaitSince = os.clock()
+            State.CurrentTask = "Tyrant: vasos concluídos; aguardando invocação"
+        else
+            State.CurrentTask = "Tyrant: rodada de vasos " .. tostring(TyrantPotCycles) .. "/3 concluída"
+        end
+        return true
+    end
+
+    State.CurrentTask = "Tyrant: aguardando o respawn dos vasos"
+    return true
+end
+
+
 -- ===== LOOPS DE PRIORIDADE E AÇÃO =====
 -- CORREÇÃO: Think trata Factory (6) e Nearest antes do Level, e o Level respeita o Nearest
 function Think()
@@ -5306,6 +5699,7 @@ function Think()
         end
         return
     end
+    if State.AutoSummonTyrant and TyrantSummonStep() then return end
     if State.AutoFarmMaterial and MaterialStep() then return end
     if MasteryActive() and MasteryStep() then return end
     if (State.AutoFarmBoss or State.AutoFarmAllBoss or State.AutoFarmTyrant or State.AutoCursedCaptain or State.AutoAwakenedBoss) and BossStep() then return end
