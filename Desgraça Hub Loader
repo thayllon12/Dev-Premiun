@@ -1,0 +1,306 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local ContentProvider = game:GetService("ContentProvider")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local GUI_NAME = "DesgracaHubLoaderGui"
+local LOGO_ASSET_ID = "rbxassetid://8135067619"
+local SCRIPT_URL = "https://raw.githubusercontent.com/thayllon12/Dev-Premiun/refs/heads/main/Desgra%C3%A7a%20Hub"
+
+local existingGui = PlayerGui:FindFirstChild(GUI_NAME)
+if existingGui then
+    existingGui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = GUI_NAME
+screenGui.IgnoreGuiInset = true
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = PlayerGui
+
+local container = Instance.new("Frame")
+container.Name = "Container"
+container.AnchorPoint = Vector2.new(0.5, 0.5)
+container.Position = UDim2.fromScale(0.5, 0.5)
+container.Size = UDim2.fromOffset(205, 52)
+container.BackgroundTransparency = 1
+container.BorderSizePixel = 0
+container.Parent = screenGui
+
+local logo = Instance.new("ImageLabel")
+logo.Name = "Logo"
+logo.AnchorPoint = Vector2.new(0.5, 0.5)
+logo.Position = UDim2.fromScale(0.5, 0.5)
+logo.Size = UDim2.fromOffset(42, 42)
+logo.BackgroundTransparency = 1
+logo.BorderSizePixel = 0
+logo.Image = LOGO_ASSET_ID
+logo.ImageTransparency = 1
+logo.ScaleType = Enum.ScaleType.Fit
+logo.ZIndex = 5
+logo.Parent = container
+
+local textHolder = Instance.new("Frame")
+textHolder.Name = "TextHolder"
+textHolder.AnchorPoint = Vector2.new(0, 0.5)
+textHolder.Position = UDim2.new(0, 58, 0.5, 0)
+textHolder.Size = UDim2.fromOffset(145, 52)
+textHolder.BackgroundTransparency = 1
+textHolder.BorderSizePixel = 0
+textHolder.Parent = container
+
+local layout = Instance.new("UIListLayout")
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+layout.VerticalAlignment = Enum.VerticalAlignment.Center
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Padding = UDim.new(0, 3)
+layout.Parent = textHolder
+
+local desgracaLabel = Instance.new("TextLabel")
+desgracaLabel.Name = "DesgracaLabel"
+desgracaLabel.LayoutOrder = 1
+desgracaLabel.AutomaticSize = Enum.AutomaticSize.X
+desgracaLabel.Size = UDim2.fromOffset(0, 24)
+desgracaLabel.BackgroundTransparency = 1
+desgracaLabel.BorderSizePixel = 0
+desgracaLabel.Font = Enum.Font.GothamBold
+desgracaLabel.Text = "Desgraça"
+desgracaLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+desgracaLabel.TextTransparency = 1
+desgracaLabel.TextSize = 16
+desgracaLabel.TextXAlignment = Enum.TextXAlignment.Left
+desgracaLabel.TextYAlignment = Enum.TextYAlignment.Center
+desgracaLabel.Parent = textHolder
+
+local hubLabel = Instance.new("TextLabel")
+hubLabel.Name = "HubLabel"
+hubLabel.LayoutOrder = 2
+hubLabel.AutomaticSize = Enum.AutomaticSize.X
+hubLabel.Size = UDim2.fromOffset(0, 24)
+hubLabel.BackgroundTransparency = 1
+hubLabel.BorderSizePixel = 0
+hubLabel.Font = Enum.Font.GothamBold
+hubLabel.Text = "HUB"
+hubLabel.TextColor3 = Color3.fromRGB(64, 156, 255)
+hubLabel.TextTransparency = 1
+hubLabel.TextSize = 16
+hubLabel.TextXAlignment = Enum.TextXAlignment.Left
+hubLabel.TextYAlignment = Enum.TextYAlignment.Center
+hubLabel.Parent = textHolder
+
+local function showErrorNotification(messageText)
+    local existingError = PlayerGui:FindFirstChild(GUI_NAME .. "_Error")
+    if existingError then
+        existingError:Destroy()
+    end
+
+    local errorGui = Instance.new("ScreenGui")
+    errorGui.Name = GUI_NAME .. "_Error"
+    errorGui.IgnoreGuiInset = true
+    errorGui.ResetOnSpawn = false
+    errorGui.DisplayOrder = 999
+    errorGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    errorGui.Parent = PlayerGui
+
+    local card = Instance.new("Frame")
+    card.Name = "ErrorWindow"
+    card.AnchorPoint = Vector2.new(0.5, 0.5)
+    card.Position = UDim2.fromScale(0.5, 0.5)
+    card.Size = UDim2.fromOffset(310, 190)
+    card.BackgroundColor3 = Color3.fromRGB(17, 21, 30)
+    card.BorderSizePixel = 0
+    card.Parent = errorGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = card
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(220, 75, 75)
+    stroke.Thickness = 1.5
+    stroke.Parent = card
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -45, 0, 35)
+    title.Position = UDim2.fromOffset(12, 5)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.Text = "DESGRACA HUB - ERROR"
+    title.TextColor3 = Color3.fromRGB(255, 95, 95)
+    title.TextSize = 14
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = card
+
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(30, 30)
+    close.Position = UDim2.new(1, -36, 0, 6)
+    close.BackgroundTransparency = 1
+    close.Font = Enum.Font.GothamBold
+    close.Text = "X"
+    close.TextColor3 = Color3.fromRGB(255, 255, 255)
+    close.TextSize = 16
+    close.Parent = card
+
+    local errorBox = Instance.new("ScrollingFrame")
+    errorBox.Position = UDim2.fromOffset(12, 42)
+    errorBox.Size = UDim2.new(1, -24, 1, -92)
+    errorBox.BackgroundColor3 = Color3.fromRGB(9, 12, 18)
+    errorBox.BorderSizePixel = 0
+    errorBox.ScrollBarThickness = 4
+    errorBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    errorBox.CanvasSize = UDim2.new()
+    errorBox.Parent = card
+
+    local boxCorner = Instance.new("UICorner")
+    boxCorner.CornerRadius = UDim.new(0, 6)
+    boxCorner.Parent = errorBox
+
+    local errorLabel = Instance.new("TextLabel")
+    errorLabel.Position = UDim2.fromOffset(8, 8)
+    errorLabel.Size = UDim2.new(1, -16, 0, 0)
+    errorLabel.AutomaticSize = Enum.AutomaticSize.Y
+    errorLabel.BackgroundTransparency = 1
+    errorLabel.Font = Enum.Font.Code
+    errorLabel.Text = tostring(messageText)
+    errorLabel.TextColor3 = Color3.fromRGB(255, 210, 210)
+    errorLabel.TextSize = 11
+    errorLabel.TextWrapped = true
+    errorLabel.TextXAlignment = Enum.TextXAlignment.Left
+    errorLabel.TextYAlignment = Enum.TextYAlignment.Top
+    errorLabel.Parent = errorBox
+
+    local copyButton = Instance.new("TextButton")
+    copyButton.Size = UDim2.new(1, -24, 0, 34)
+    copyButton.Position = UDim2.new(0, 12, 1, -42)
+    copyButton.BackgroundColor3 = Color3.fromRGB(40, 110, 190)
+    copyButton.BorderSizePixel = 0
+    copyButton.Font = Enum.Font.GothamBold
+    copyButton.Text = "COPY ERROR"
+    copyButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+    copyButton.TextSize = 12
+    copyButton.Parent = card
+
+    local copyCorner = Instance.new("UICorner")
+    copyCorner.CornerRadius = UDim.new(0, 6)
+    copyCorner.Parent = copyButton
+
+    copyButton.Activated:Connect(function()
+        local copied = pcall(function()
+            if setclipboard then
+                setclipboard(tostring(messageText))
+            else
+                error("Clipboard não disponível neste executor")
+            end
+        end)
+
+        copyButton.Text = copied and "COPIED!" or "COPY UNAVAILABLE"
+    end)
+
+    close.Activated:Connect(function()
+        errorGui:Destroy()
+    end)
+end
+
+local downloadedSource
+local downloadDone = false
+local downloadError
+
+task.spawn(function()
+    local ok, result = pcall(function()
+        return game:HttpGet(SCRIPT_URL)
+    end)
+
+    if ok and type(result) == "string" and #result > 0 then
+        downloadedSource = result
+    else
+        downloadError = "Falha ao baixar o script: " .. tostring(result)
+    end
+
+    downloadDone = true
+end)
+
+pcall(function()
+    ContentProvider:PreloadAsync({logo})
+end)
+
+local fadeInLogo = TweenService:Create(
+    logo,
+    TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+    {ImageTransparency = 0}
+)
+fadeInLogo:Play()
+fadeInLogo.Completed:Wait()
+
+task.wait(0.25)
+
+local slideLogo = TweenService:Create(
+    logo,
+    TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+    {Position = UDim2.new(0, 26, 0.5, 0)}
+)
+slideLogo:Play()
+slideLogo.Completed:Wait()
+
+local typingText = "Desgraça"
+desgracaLabel.Text = ""
+desgracaLabel.TextTransparency = 0
+
+for i = 1, utf8.len(typingText) do
+    local byteEnd = utf8.offset(typingText, i + 1)
+    if byteEnd then
+        desgracaLabel.Text = string.sub(typingText, 1, byteEnd - 1)
+    else
+        desgracaLabel.Text = typingText
+    end
+    task.wait(0.06)
+end
+
+task.wait(0.2)
+hubLabel.TextTransparency = 0
+task.wait(0.65)
+
+local fadeOutInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local fadeOutLogo = TweenService:Create(logo, fadeOutInfo, {ImageTransparency = 1})
+local fadeOutDesgraca = TweenService:Create(desgracaLabel, fadeOutInfo, {TextTransparency = 1})
+local fadeOutHub = TweenService:Create(hubLabel, fadeOutInfo, {TextTransparency = 1})
+
+fadeOutLogo:Play()
+fadeOutDesgraca:Play()
+fadeOutHub:Play()
+fadeOutLogo.Completed:Wait()
+
+if screenGui and screenGui.Parent then
+    screenGui:Destroy()
+end
+
+while not downloadDone do
+    task.wait(0.05)
+end
+
+if downloadError or not downloadedSource then
+    showErrorNotification(downloadError or "Erro no download")
+    return
+end
+
+local compileOk, compiledChunk = pcall(function()
+    return loadstring(downloadedSource)
+end)
+
+if not compileOk or type(compiledChunk) ~= "function" then
+    showErrorNotification(tostring(compiledChunk))
+    return
+end
+
+local runOk, runError = xpcall(function()
+    compiledChunk()
+end, function(err)
+    return debug.traceback(tostring(err), 2)
+end)
+
+if not runOk then
+    showErrorNotification(runError)
+end
