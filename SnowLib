@@ -3184,26 +3184,34 @@ function SnowLib:CreateWindow(config)
 	})
 	local snowAlive = true
 	gui.Destroying:Connect(function() snowAlive = false end)
+	local SNOWFLAKE_IMAGES = {
+		"rbxassetid://512526829",
+		"rbxassetid://98602936708859",
+		"rbxassetid://91775397021416",
+	}
 	local snowCount = CAP.mobile and 24 or 38
 	for snowIndex = 1, snowCount do
 		task.spawn(function()
-			local flake = new("Frame", {
+			local flake = new("ImageLabel", {
 				Name = "Snowflake",
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Size = UDim2.fromOffset(math.random(2, 5), math.random(2, 5)),
+				Size = UDim2.fromOffset(math.random(10, 20), math.random(10, 20)),
 				Position = UDim2.fromScale(math.random(), math.random()),
-				BackgroundColor3 = Color3.fromRGB(245, 252, 255),
-				BackgroundTransparency = math.random(10, 35) / 100,
-				BorderSizePixel = 0,
+				BackgroundTransparency = 1,
+				Image = SNOWFLAKE_IMAGES[math.random(1, #SNOWFLAKE_IMAGES)],
+				ImageColor3 = Color3.fromRGB(242, 250, 255),
+				ImageTransparency = math.random(8, 32) / 100,
 				Rotation = math.random(0, 360),
 				ZIndex = 30,
 				Parent = snowLayer,
 			})
-			addCorner(flake, 10)
 			while snowAlive and flake.Parent do
 				local duration = math.random(55, 95) / 10
+				flake.Image = SNOWFLAKE_IMAGES[math.random(1, #SNOWFLAKE_IMAGES)]
+				flake.Size = UDim2.fromOffset(math.random(10, 20), math.random(10, 20))
 				flake.Position = UDim2.new(math.random(), 0, -0.04, 0)
 				flake.Rotation = math.random(0, 360)
+				flake.ImageTransparency = math.random(8, 32) / 100
 				local drift = (math.random(-80, 80) / 1000)
 				local goalX = math.clamp(flake.Position.X.Scale + drift, 0.01, 0.99)
 				local fall = TweenService:Create(
