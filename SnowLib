@@ -3161,24 +3161,235 @@ function Window:Destroy()
 end
 
 
--- ========== KEY SYSTEM INDEPENDENTE ==========
+-- ========== KEY SYSTEM PLATOBOOST ==========
 function SnowLib:CreateKeySystem(config)
 	config = type(config) == "table" and config or {}
-	local mainURL = tostring(config.URL or config.Url or config.MainURL or "")
-	local secretKey = tostring(config.SecretKey or "")
-	local freeEnabled = config.FreeVersion ~= false
+
+	local serviceId = tonumber(config.ServiceId)
+	local platoSecret = tostring(config.PlatoSecret or "")
+	local masterSecret = tostring(config.Secret or config.SecretKey or "")
+	local mainURL = tostring(config.MainScriptURL or config.URL or config.Url or config.MainURL or "")
+	local keyFileName = tostring(config.KeyFileName or "KeySave.txt")
 	local getLinkURL = tostring(config.GetLinkURL or config.LinkURL or "")
-	local titleText = tostring(config.Title or "DESGRAÇA HUB")
-	local subtitleText = tostring(config.Subtitle or "WINTER ACCESS")
+	local freeEnabled = config.FreeVersion == true
+	local titleText = tostring(config.HubName or config.Title or "DESGRAÇA HUB")
+	local subtitleText = tostring(config.HubDescription or config.Subtitle or "The key is valid for 12 hours")
 	local logoImage = tostring(config.Logo or "rbxassetid://8135067619")
 	local backgroundImage = tostring(config.Background or SNOWLIB_BACKGROUND)
+	local showDiscord = config.ShowDiscord == true
+	local discordURL = tostring(config.DiscordURL or "")
+	local showInstagram = config.ShowInstagram == true
+	local instagramURL = tostring(config.InstagramURL or "")
+	local showYoutube = config.ShowYoutube == true
+	local youtubeURL = tostring(config.YoutubeURL or "")
+
 	local old = playerGui and playerGui:FindFirstChild("SnowLibKeySystem")
 	if old then old:Destroy() end
-	if mainURL == "" then
-		log("CreateKeySystem: configure URL/MainURL.")
-		return false, "URL do script principal não configurada."
-	end
 	if not playerGui then return false, "PlayerGui indisponível." end
+	if mainURL == "" then return false, "MainScriptURL não configurada." end
+	if not serviceId or serviceId <= 0 then return false, "ServiceId do Platoboost inválido." end
+	if platoSecret == "" then return false, "PlatoSecret não configurado." end
+
+	local HttpService = game:GetService("HttpService")
+	local apiBase = "https://api.platoboost.com"
+	local cachedLink, cachedLinkAt = nil, 0
+	local cachedIdentifier
+
+	local function getIdentifier()
+		local getter = gethwid
+		if type(getter) == "function" then
+			local ok, value = pcall(getter)
+			if ok and value ~= nil and tostring(value) ~= "" then
+				return tostring(value)
+			end
+		end
+		local ok, value = pcall(function()
+			return game:GetService("RbxAnalyticsService"):GetClientId()
+		end)
+		if ok and value ~= nil then return tostring(value) end
+		return nil
+	end
+
+	local function requestHttp(url, method, body)
+		local headers = { ["Content-Type"] = "application/json" }
+		local payload = body and HttpService:JSONEncode(body) or nil
+		local candidates = {}
+		if type(request) == "function" then table.insert(candidates, request) end
+		if type(http_request) == "function" then table.insert(candidates, http_request) end
+		if type(syn) == "table" and type(syn.request) == "function" then table.insert(candidates, syn.request) end
+		if type(http) == "table" and type(http.request) == "function" then table.insert(candidates, http.request) end
+
+		for _, fn in ipairs(candidates) do
+			local ok, response = pcall(fn, {
+				Url = url,
+				Method = method or "GET",
+				Headers = headers,
+				Body = payload,
+			})
+			if ok and type(response) == "table" then
+				local statusCode = tonumber(response.StatusCode or response.Status or response.status_code) or 0
+				local responseBody = tostring(response.Body or response.body or "")
+				return statusCode, responseBody
+			end
+		end
+
+		if method == "GET" then
+			local ok, responseBody = pcall(function() return game:HttpGet(url) end)
+			if ok then return 200, tostring(responseBody) end
+		end
+
+		local ok, response = pcall(function()
+			return HttpService:RequestAsync({
+				Url = url,
+				Method = method or "GET",
+				Headers = headers,
+				Body = payload,
+			})
+		end)
+		if ok and type(response) == "table" then
+			return tonumber(response.StatusCode) or 0, tostring(response.Body or "")
+		end
+		return 0, tostring(response)
+	end
+
+	local function decodeJson(body)
+		local ok, decoded = pcall(function() return HttpService:JSONDecode(body) end)
+		if ok and type(decoded) == "table" then return decoded end
+		return nil
+	end
+
+	local function sha256(message)
+		local bit = bit32
+		if not bit then error("bit32 indisponível para validar a resposta Platoboost.") end
+		local K = {
+			0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+			0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+			0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+			0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+			0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+			0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+			0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+			0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+		}
+		local h = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19}
+		local bytes = tostring(message)
+		local bitLength = #bytes * 8
+		bytes = bytes .. string.char(0x80)
+		while (#bytes % 64) ~= 56 do bytes = bytes .. string.char(0) end
+		local high = math.floor(bitLength / 4294967296)
+		local low = bitLength % 4294967296
+		local function word(n)
+			return string.char(
+				bit.rshift(n, 24) % 256,
+				bit.rshift(n, 16) % 256,
+				bit.rshift(n, 8) % 256,
+				n % 256
+			)
+		end
+		bytes = bytes .. word(high) .. word(low)
+		local function add(...)
+			local total = 0
+			for i = 1, select("#", ...) do total = total + select(i, ...) end
+			return total % 4294967296
+		end
+		for offset = 1, #bytes, 64 do
+			local w = {}
+			for i = 0, 15 do
+				local p = offset + i * 4
+				local a,b,c,d = bytes:byte(p, p + 3)
+				w[i + 1] = ((a * 256 + b) * 256 + c) * 256 + d
+			end
+			for i = 17, 64 do
+				local x, y = w[i - 15], w[i - 2]
+				local s0 = bit.bxor(bit.rrotate(x, 7), bit.rrotate(x, 18), bit.rshift(x, 3))
+				local s1 = bit.bxor(bit.rrotate(y, 17), bit.rrotate(y, 19), bit.rshift(y, 10))
+				w[i] = add(w[i - 16], s0, w[i - 7], s1)
+			end
+			local a,b,c,d,e,f,g,hh = table.unpack(h)
+			for i = 1, 64 do
+				local S1 = bit.bxor(bit.rrotate(e, 6), bit.rrotate(e, 11), bit.rrotate(e, 25))
+				local ch = bit.bxor(bit.band(e, f), bit.band(bit.bnot(e), g))
+				local t1 = add(hh, S1, ch, K[i], w[i])
+				local S0 = bit.bxor(bit.rrotate(a, 2), bit.rrotate(a, 13), bit.rrotate(a, 22))
+				local maj = bit.bxor(bit.band(a, b), bit.band(a, c), bit.band(b, c))
+				local t2 = add(S0, maj)
+				hh,g,f,e,d,c,b,a = g,f,e,add(d,t1),c,b,a,add(t1,t2)
+			end
+			h[1]=add(h[1],a); h[2]=add(h[2],b); h[3]=add(h[3],c); h[4]=add(h[4],d)
+			h[5]=add(h[5],e); h[6]=add(h[6],f); h[7]=add(h[7],g); h[8]=add(h[8],hh)
+		end
+		local output = {}
+		for _, value in ipairs(h) do
+			output[#output + 1] = string.format("%08x", value)
+		end
+		return table.concat(output)
+	end
+
+	local function randomNonce()
+		local result = {}
+		for i = 1, 16 do result[i] = string.char(math.random(97, 122)) end
+		return table.concat(result)
+	end
+
+	local function getKeyLink()
+		if cachedLink and os.time() - cachedLinkAt < 600 then return cachedLink end
+		local identifier = cachedIdentifier or getIdentifier()
+		if not identifier then return nil, "Não foi possível obter o identificador do dispositivo." end
+		cachedIdentifier = identifier
+		local statusCode, body = requestHttp(apiBase .. "/public/start", "POST", {
+			service = serviceId,
+			identifier = sha256(identifier),
+		})
+		if statusCode ~= 200 and apiBase == "https://api.platoboost.com" then
+			apiBase = "https://api.platoboost.net"
+			statusCode, body = requestHttp(apiBase .. "/public/start", "POST", {
+				service = serviceId,
+				identifier = sha256(identifier),
+			})
+		end
+		local decoded = decodeJson(body)
+		if statusCode == 200 and decoded and decoded.success and decoded.data and decoded.data.url then
+			cachedLink = tostring(decoded.data.url)
+			cachedLinkAt = os.time()
+			return cachedLink
+		end
+		return nil, (decoded and decoded.message) or ("Falha ao gerar link (HTTP " .. tostring(statusCode) .. ").")
+	end
+
+	local function verifyKey(key)
+		key = tostring(key or "")
+		if key == "" then return false, "Digite uma Key." end
+		if masterSecret ~= "" and key == masterSecret then
+			if type(isfile) == "function" and isfile(keyFileName) and type(delfile) == "function" then
+				pcall(delfile, keyFileName)
+			end
+			return true, "Master key aceita."
+		end
+		local identifier = cachedIdentifier or getIdentifier()
+		if not identifier then return false, "Não foi possível identificar este dispositivo." end
+		cachedIdentifier = identifier
+		local nonce = randomNonce()
+		local statusCode, body = requestHttp(apiBase .. "/public/redeem/" .. tostring(serviceId), "POST", {
+			identifier = sha256(identifier),
+			key = key,
+			nonce = nonce,
+		})
+		local decoded = decodeJson(body)
+		if statusCode ~= 200 or not decoded then
+			return false, "Erro de comunicação com Platoboost (HTTP " .. tostring(statusCode) .. ")."
+		end
+		if not decoded.success or not decoded.data or decoded.data.valid ~= true then
+			return false, tostring(decoded.message or "Key inválida ou expirada.")
+		end
+		local expectedHash = sha256("true-" .. nonce .. "-" .. platoSecret)
+		if tostring(decoded.data.hash or "") ~= expectedHash then
+			return false, "Hash mismatch: resposta do Platoboost não validada."
+		end
+		if type(writefile) == "function" then
+			pcall(writefile, keyFileName, key)
+		end
+		return true, "Key validada."
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "SnowLibKeySystem"
@@ -3311,14 +3522,14 @@ function SnowLib:CreateKeySystem(config)
 		Text = "", TextColor3 = Color3.new(1, 1, 1), TextSize = 13,
 		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 13, Parent = inputFrame,
 	})
-	local status = label("Status", "ACCESS KEY REQUIRED",
+	local status = label("Status", "CONNECTING TO PLATOBOOST...",
 		UDim2.fromOffset(20, freeEnabled and 315 or 255),
 		UDim2.new(1, -40, 0, 20), Enum.Font.GothamMedium, 10,
 		Color3.fromRGB(225, 245, 255))
 
 	local busy, closed = false, false
 	local function setStatus(message, color)
-		if status.Parent then status.Text = message; status.TextColor3 = color end
+		if status.Parent then status.Text = tostring(message); status.TextColor3 = color end
 	end
 	local function closeGui()
 		if closed or busy then return end
@@ -3345,6 +3556,7 @@ function SnowLib:CreateKeySystem(config)
 		button.MouseLeave:Connect(function() tween(stroke, FAST, { Transparency = 0.25 }) end)
 		return button
 	end
+
 	local function loadMain()
 		setStatus("CONNECTING TO SCRIPT...", Color3.fromRGB(220, 250, 255))
 		local ok, chunk = pcall(function()
@@ -3356,7 +3568,7 @@ function SnowLib:CreateKeySystem(config)
 		if not ok then
 			busy = false
 			setStatus("LOAD ERROR: " .. tostring(chunk), Color3.fromRGB(255, 130, 145))
-			return
+			return false
 		end
 		setStatus("ACCESS GRANTED", Color3.fromRGB(150, 255, 210))
 		tween(card, TweenInfo.new(0.35), { BackgroundTransparency = 1, Position = UDim2.new(0.5, 0, 0.47, 0) })
@@ -3368,28 +3580,32 @@ function SnowLib:CreateKeySystem(config)
 			local ran, runError = pcall(chunk)
 			if not ran then warn("[SnowLib KeySystem] " .. tostring(runError)) end
 		end)
+		return true
 	end
+
 	local function submit()
 		if busy or closed then return end
-		if secretKey == "" then
-			setStatus("NO SECRET KEY CONFIGURED", Color3.fromRGB(255, 180, 160))
-			return
-		end
-		if input.Text ~= secretKey then
-			setStatus("INVALID KEY - TRY AGAIN", Color3.fromRGB(255, 125, 145))
-			input.Text = ""
-			tween(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 3, true), {
-				Position = UDim2.new(0.5, 7, 0.5, 0),
-			})
-			task.delay(0.25, function()
-				if card.Parent then card.Position = UDim2.fromScale(0.5, 0.5) end
-			end)
+		local key = tostring(input.Text or "")
+		if key == "" then
+			setStatus("PLEASE ENTER A KEY", Color3.fromRGB(255, 125, 145))
 			return
 		end
 		busy = true
-		loadMain()
+		setStatus("VERIFYING KEY...", Color3.fromRGB(225, 245, 255))
+		task.spawn(function()
+			local ok, message = verifyKey(key)
+			if not ok then
+				busy = false
+				setStatus(message, Color3.fromRGB(255, 125, 145))
+				input.Text = ""
+				return
+			end
+			_G[masterSecret] = true
+			if not loadMain() then _G[masterSecret] = nil end
+		end)
 	end
-	local submitButton = createButton("SubmitKey", "SUBMIT KEY",
+
+	local submitButton = createButton("SubmitKey", "VERIFY KEY",
 		UDim2.fromOffset(27, 183), UDim2.new(1, -54, 0, 36),
 		Color3.fromRGB(71, 177, 207), Color3.fromRGB(139, 155, 235))
 	submitButton.Activated:Connect(submit)
@@ -3416,25 +3632,78 @@ function SnowLib:CreateKeySystem(config)
 		end)
 	end
 
-	local getLink = createButton("GetLink", "GET LINK",
+	local getLink = createButton("GetLink", "GET KEY LINK",
 		freeEnabled and UDim2.new(0.5, 6, 0, 265) or UDim2.fromOffset(27, 235),
 		freeEnabled and UDim2.new(0.5, -33, 0, 39) or UDim2.new(1, -54, 0, 36),
 		Color3.fromRGB(116, 145, 221), Color3.fromRGB(160, 143, 224))
 	getLink.Activated:Connect(function()
 		if closed or busy then return end
-		if getLinkURL == "" then
-			setStatus("LINK NOT CONFIGURED", Color3.fromRGB(255, 180, 160))
-		elseif typeof(setclipboard) == "function" then
-			local ok = pcall(setclipboard, getLinkURL)
-			setStatus(ok and "LINK COPIED!" or "COULD NOT COPY LINK",
-				ok and Color3.fromRGB(150, 255, 210) or Color3.fromRGB(255, 180, 160))
+		setStatus("GENERATING KEY LINK...", Color3.fromRGB(225, 245, 255))
+		task.spawn(function()
+			local url, err = getKeyLink()
+			if not url then
+				setStatus(err or "NETWORK ERROR", Color3.fromRGB(255, 125, 145))
+				return
+			end
+			local copied = false
+			if type(setclipboard) == "function" then copied = pcall(setclipboard, url)
+			elseif type(toclipboard) == "function" then copied = pcall(toclipboard, url) end
+			local opened = false
+			if type(openurl) == "function" then opened = pcall(openurl, url) end
+			if not opened then
+				pcall(function()
+					game:GetService("GuiService"):OpenBrowserWindow(url)
+				end)
+			end
+			setStatus(copied and "LINK COPIED - OPEN THE BROWSER" or "KEY LINK GENERATED", Color3.fromRGB(150, 255, 210))
+		end)
+	end)
+
+	local function addSocialButton(name, textValue, url, y)
+		if url == "" then return end
+		local button = createButton(name, textValue, UDim2.fromOffset(27, y),
+			UDim2.new(1, -54, 0, 26), Color3.fromRGB(70, 105, 150), Color3.fromRGB(115, 145, 195))
+		button.Activated:Connect(function()
+			if type(setclipboard) == "function" then pcall(setclipboard, url) end
+			if type(openurl) == "function" then pcall(openurl, url) end
+		end)
+	end
+	if showDiscord then addSocialButton("DiscordLink", "DISCORD", discordURL, freeEnabled and 310 or 280) end
+	if showInstagram then addSocialButton("InstagramLink", "INSTAGRAM", instagramURL, freeEnabled and 310 or 280) end
+	if showYoutube then addSocialButton("YoutubeLink", "YOUTUBE", youtubeURL, freeEnabled and 310 or 280) end
+
+	close.Activated:Connect(closeGui)
+
+	task.spawn(function()
+		if type(isfile) == "function" and type(readfile) == "function" then
+			local exists = false
+			pcall(function() exists = isfile(keyFileName) end)
+			if exists then
+				local readOk, savedKey = pcall(readfile, keyFileName)
+				if readOk and type(savedKey) == "string" and savedKey ~= "" then
+					setStatus("SAVED KEY FOUND - VERIFYING...", Color3.fromRGB(225, 245, 255))
+					local valid, message = verifyKey(savedKey)
+					if valid and not closed then
+						busy = true
+						_G[masterSecret] = true
+						loadMain()
+						return
+					end
+					if not closed then
+						setStatus("SAVED KEY EXPIRED - ENTER A NEW KEY", Color3.fromRGB(255, 180, 130))
+					end
+				end
+			else
+				setStatus("WAITING FOR KEY...", Color3.fromRGB(225, 245, 255))
+			end
 		else
-			setStatus("CLIPBOARD NOT SUPPORTED", Color3.fromRGB(255, 180, 160))
+			setStatus("WAITING FOR KEY...", Color3.fromRGB(225, 245, 255))
 		end
 	end)
-	close.Activated:Connect(closeGui)
+
 	return true, gui
 end
+
 
 function SnowLib:CreateWindow(config)
 	config = config or {}
