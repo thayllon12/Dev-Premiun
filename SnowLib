@@ -1,4 +1,4 @@
--- SnowLib v2.2.1
+-- SnowLib v2.2.2
 local SnowLib = {}
 SnowLib.Version = "BETA"
 SnowLib.Lang = "Português"
