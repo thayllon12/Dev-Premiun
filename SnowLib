@@ -1550,6 +1550,49 @@ function SnowLib:SetOption(name, value)
 	if opt then opt:Set(value) end
 end
 
+-- ========== API DE CONTROLE DE TOGGLES ==========
+function SnowLib:SetToggle(name, enabled)
+	local opt = self.Options[name]
+	if not opt or opt._SnowToggle ~= true then
+		log("SetToggle: toggle não encontrado: " .. tostring(name))
+		return false
+	end
+	if type(enabled) ~= "boolean" then
+		log("SetToggle: o estado precisa ser boolean")
+		return false
+	end
+	opt:Set(enabled)
+	return true
+end
+
+function SnowLib:GetToggle(name)
+	local opt = self.Options[name]
+	if not opt or opt._SnowToggle ~= true then return nil end
+	return opt.Value == true
+end
+
+function SnowLib:ToggleOption(name)
+	local current = self:GetToggle(name)
+	if current == nil then
+		log("ToggleOption: toggle não encontrado: " .. tostring(name))
+		return false
+	end
+	return self:SetToggle(name, not current)
+end
+
+function SnowLib:SetToggles(values)
+	if type(values) ~= "table" then return false, 0 end
+	local changed, missing = 0, {}
+	for name, enabled in pairs(values) do
+		if self:SetToggle(name, enabled) then
+			changed += 1
+		else
+			table.insert(missing, tostring(name))
+		end
+	end
+	return #missing == 0, changed, missing
+end
+
 function SnowLib:ResetOption(name)
 	local opt = self.Options[name]
 	if opt then opt:Set(opt.Default) end
@@ -1911,6 +1954,7 @@ function Tab:AddToggle(name, config)
 	local row = makeRow(self._list, self:_nextOrder(), config.Icon or "user", config.Title or name, config.Description or "")
 	applyPremiumLock(self, row, config)
 	local opt = registerOption(name, config.Default == true)
+	opt._SnowToggle = true
 
 	local toggleTrack = new("TextButton", {
 		Position = UDim2.new(1, -42, 0.5, -9),
@@ -1938,24 +1982,23 @@ function Tab:AddToggle(name, config)
 	end
 	render(true)
 
-	toggleTrack.MouseButton1Click:Connect(function()
-		opt:Set(not opt.Value)
+	opt:OnChanged(function(value)
 		render(false)
 		if config.Callback then
-			local ok, err = pcall(config.Callback, opt.Value)
+			local ok, err = pcall(config.Callback, value)
 			if not ok then log("Toggle " .. tostring(name) .. ": " .. tostring(err)) end
 		end
 	end)
 
-	opt:OnChanged(function() render(false) end)
+	toggleTrack.MouseButton1Click:Connect(function()
+		opt:Set(not opt.Value)
+	end)
 
 	if config.Keybind then
 		track(UserInputService.InputBegan:Connect(function(input, processed)
 			if processed then return end
 			if input.KeyCode == config.Keybind then
 				opt:Set(not opt.Value)
-				render(false)
-				if config.Callback then pcall(config.Callback, opt.Value) end
 			end
 		end))
 	end
