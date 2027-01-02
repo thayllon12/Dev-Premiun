@@ -1,4 +1,4 @@
--- SnowLib v2.2.2
+-- SnowLib v2.3.0
 local SnowLib = {}
 SnowLib.Version = "BETA"
 SnowLib.Lang = "Português"
@@ -3158,6 +3158,282 @@ function Window:Destroy()
 	self:_closePopupNow()
 	if self._gui then pcall(function() self._gui:Destroy() end) end
 	if SnowLib._currentWindow == self then SnowLib._currentWindow = nil end
+end
+
+
+-- ========== KEY SYSTEM INDEPENDENTE ==========
+function SnowLib:CreateKeySystem(config)
+	config = type(config) == "table" and config or {}
+	local mainURL = tostring(config.URL or config.Url or config.MainURL or "")
+	local secretKey = tostring(config.SecretKey or "")
+	local freeEnabled = config.FreeVersion ~= false
+	local getLinkURL = tostring(config.GetLinkURL or config.LinkURL or "")
+	local titleText = tostring(config.Title or "DESGRAÇA HUB")
+	local subtitleText = tostring(config.Subtitle or "WINTER ACCESS")
+	local logoImage = tostring(config.Logo or "rbxassetid://8135067619")
+	local backgroundImage = tostring(config.Background or SNOWLIB_BACKGROUND)
+	local old = playerGui and playerGui:FindFirstChild("SnowLibKeySystem")
+	if old then old:Destroy() end
+	if mainURL == "" then
+		log("CreateKeySystem: configure URL/MainURL.")
+		return false, "URL do script principal não configurada."
+	end
+	if not playerGui then return false, "PlayerGui indisponível." end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SnowLibKeySystem"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 99999
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = playerGui
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = gui
+	local camera = getCamera()
+	local function updateScale()
+		camera = getCamera()
+		if camera then
+			local viewport = camera.ViewportSize
+			scale.Scale = math.clamp(math.min(viewport.X / 430, viewport.Y / 650), 0.68, 1)
+		end
+	end
+	updateScale()
+	local scaleConnection
+	if camera then scaleConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale) end
+
+	local background = new("ImageLabel", {
+		Name = "ChristmasBackground", Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1, Image = backgroundImage,
+		ImageTransparency = 0.04, ScaleType = Enum.ScaleType.Crop,
+		ZIndex = 1, Parent = gui,
+	})
+	local snowLayer = new("Frame", {
+		Name = "Snowfall", Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1, ClipsDescendants = true,
+		ZIndex = 2, Parent = gui,
+	})
+	local snowAlive = true
+	local snowImages = {
+		"rbxassetid://512526829",
+		"rbxassetid://98602936708859",
+		"rbxassetid://91775397021416",
+	}
+	for index = 1, (CAP.mobile and 25 or 42) do
+		task.spawn(function()
+			local flake = new("ImageLabel", {
+				Name = "ChristmasSnowflake", AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(math.random(12, 24), math.random(12, 24)),
+				Position = UDim2.fromScale(math.random(), math.random()),
+				BackgroundTransparency = 1,
+				Image = snowImages[math.random(1, #snowImages)],
+				ImageColor3 = Color3.fromRGB(245, 252, 255),
+				ImageTransparency = math.random(10, 35) / 100,
+				Rotation = math.random(0, 360), ZIndex = 3, Parent = snowLayer,
+			})
+			while snowAlive and flake.Parent do
+				local duration = math.random(65, 110) / 10
+				local drift = math.random(-100, 100) / 1000
+				flake.Image = snowImages[math.random(1, #snowImages)]
+				flake.Size = UDim2.fromOffset(math.random(12, 24), math.random(12, 24))
+				flake.Position = UDim2.new(math.random(), 0, -0.05, 0)
+				flake.Rotation = math.random(0, 360)
+				flake.ImageTransparency = math.random(10, 35) / 100
+				local goalX = math.clamp(flake.Position.X.Scale + drift, 0.01, 0.99)
+				local fall = TweenService:Create(flake, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+					Position = UDim2.new(goalX, 0, 1.08, 0),
+					Rotation = flake.Rotation + math.random(100, 260),
+				})
+				fall:Play()
+				fall.Completed:Wait()
+			end
+			if flake.Parent then flake:Destroy() end
+		end)
+	end
+
+	local card = new("Frame", {
+		Name = "KeyCard", AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(390, freeEnabled and 355 or 300),
+		BackgroundColor3 = Color3.fromRGB(215, 238, 250),
+		BackgroundTransparency = 0.40, ZIndex = 10, Parent = gui,
+	})
+	addCorner(card, 18)
+	addStroke(card, Color3.fromRGB(220, 246, 255), 1.4, 0.18)
+	new("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(210, 245, 255)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(218, 216, 255)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(235, 248, 255)),
+		}),
+		Rotation = 35, Parent = card,
+	})
+
+	local function label(name, textValue, position, size, font, textSize, color)
+		return new("TextLabel", {
+			Name = name, BackgroundTransparency = 1, Position = position, Size = size,
+			Font = font, Text = textValue, TextColor3 = color, TextSize = textSize,
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 12, Parent = card,
+		})
+	end
+	local close = new("TextButton", {
+		Name = "CloseButton", AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -12, 0, 12), Size = UDim2.fromOffset(29, 29),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.35,
+		AutoButtonColor = false, Font = Enum.Font.GothamBold, Text = "×",
+		TextColor3 = Color3.new(1, 1, 1), TextSize = 22, ZIndex = 20, Parent = card,
+	})
+	addCorner(close, 9)
+	addStroke(close, Color3.new(1, 1, 1), 1, 0.35)
+	new("ImageLabel", {
+		Name = "HubLogo", AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 17), Size = UDim2.fromOffset(48, 48),
+		BackgroundTransparency = 1, Image = logoImage,
+		ScaleType = Enum.ScaleType.Fit, ZIndex = 12, Parent = card,
+	})
+	label("Title", titleText, UDim2.fromOffset(15, 67), UDim2.new(1, -30, 0, 29),
+		Enum.Font.GothamBlack, 21, Color3.fromRGB(248, 253, 255))
+	label("Subtitle", subtitleText, UDim2.fromOffset(15, 96), UDim2.new(1, -30, 0, 20),
+		Enum.Font.GothamMedium, 10, Color3.fromRGB(220, 245, 255))
+
+	local inputFrame = new("Frame", {
+		Position = UDim2.fromOffset(27, 130), Size = UDim2.new(1, -54, 0, 42),
+		BackgroundColor3 = Color3.fromRGB(238, 248, 255),
+		BackgroundTransparency = 0.30, ZIndex = 12, Parent = card,
+	})
+	addCorner(inputFrame, 10)
+	addStroke(inputFrame, Color3.fromRGB(205, 238, 255), 1, 0.12)
+	local input = new("TextBox", {
+		Name = "KeyInput", Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -24, 1, 0), BackgroundTransparency = 1,
+		ClearTextOnFocus = false, Font = Enum.Font.GothamMedium,
+		PlaceholderText = "Enter your access key",
+		PlaceholderColor3 = Color3.fromRGB(160, 190, 210),
+		Text = "", TextColor3 = Color3.new(1, 1, 1), TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 13, Parent = inputFrame,
+	})
+	local status = label("Status", "ACCESS KEY REQUIRED",
+		UDim2.fromOffset(20, freeEnabled and 315 or 255),
+		UDim2.new(1, -40, 0, 20), Enum.Font.GothamMedium, 10,
+		Color3.fromRGB(225, 245, 255))
+
+	local busy, closed = false, false
+	local function setStatus(message, color)
+		if status.Parent then status.Text = message; status.TextColor3 = color end
+	end
+	local function closeGui()
+		if closed or busy then return end
+		closed, snowAlive = true, false
+		if scaleConnection then scaleConnection:Disconnect() end
+		tween(card, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 1, Position = UDim2.new(0.5, 0, 0.53, 0),
+		})
+		tween(background, TweenInfo.new(0.25), { ImageTransparency = 1 })
+		task.delay(0.28, function() if gui.Parent then gui:Destroy() end end)
+	end
+	local function createButton(name, textValue, position, size, c1, c2, textColor)
+		local button = new("TextButton", {
+			Name = name, Position = position, Size = size,
+			BackgroundColor3 = c1, AutoButtonColor = false,
+			Font = Enum.Font.GothamBold, Text = textValue,
+			TextColor3 = textColor or Color3.new(1, 1, 1),
+			TextSize = 11, ZIndex = 12, Parent = card,
+		})
+		addCorner(button, 11)
+		new("UIGradient", { Color = ColorSequence.new(c1, c2), Parent = button })
+		local stroke = addStroke(button, c2, 1, 0.25)
+		button.MouseEnter:Connect(function() tween(stroke, FAST, { Transparency = 0 }) end)
+		button.MouseLeave:Connect(function() tween(stroke, FAST, { Transparency = 0.25 }) end)
+		return button
+	end
+	local function loadMain()
+		setStatus("CONNECTING TO SCRIPT...", Color3.fromRGB(220, 250, 255))
+		local ok, chunk = pcall(function()
+			local source = game:HttpGet(mainURL)
+			local compiled, compileError = loadstring(source)
+			assert(compiled, tostring(compileError))
+			return compiled
+		end)
+		if not ok then
+			busy = false
+			setStatus("LOAD ERROR: " .. tostring(chunk), Color3.fromRGB(255, 130, 145))
+			return
+		end
+		setStatus("ACCESS GRANTED", Color3.fromRGB(150, 255, 210))
+		tween(card, TweenInfo.new(0.35), { BackgroundTransparency = 1, Position = UDim2.new(0.5, 0, 0.47, 0) })
+		tween(background, TweenInfo.new(0.35), { ImageTransparency = 1 })
+		task.delay(0.4, function()
+			snowAlive = false
+			if scaleConnection then scaleConnection:Disconnect() end
+			if gui.Parent then gui:Destroy() end
+			local ran, runError = pcall(chunk)
+			if not ran then warn("[SnowLib KeySystem] " .. tostring(runError)) end
+		end)
+	end
+	local function submit()
+		if busy or closed then return end
+		if secretKey == "" then
+			setStatus("NO SECRET KEY CONFIGURED", Color3.fromRGB(255, 180, 160))
+			return
+		end
+		if input.Text ~= secretKey then
+			setStatus("INVALID KEY - TRY AGAIN", Color3.fromRGB(255, 125, 145))
+			input.Text = ""
+			tween(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, 3, true), {
+				Position = UDim2.new(0.5, 7, 0.5, 0),
+			})
+			task.delay(0.25, function()
+				if card.Parent then card.Position = UDim2.fromScale(0.5, 0.5) end
+			end)
+			return
+		end
+		busy = true
+		loadMain()
+	end
+	local submitButton = createButton("SubmitKey", "SUBMIT KEY",
+		UDim2.fromOffset(27, 183), UDim2.new(1, -54, 0, 36),
+		Color3.fromRGB(71, 177, 207), Color3.fromRGB(139, 155, 235))
+	submitButton.Activated:Connect(submit)
+	input.FocusLost:Connect(function(enterPressed) if enterPressed then submit() end end)
+
+	if freeEnabled then
+		new("Frame", {
+			Position = UDim2.fromOffset(27, 232), Size = UDim2.new(1, -54, 0, 1),
+			BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.35,
+			ZIndex = 12, Parent = card,
+		})
+		label("FreeLabel", "ALTERNATIVE ACCESS", UDim2.fromOffset(27, 240),
+			UDim2.new(1, -54, 0, 17), Enum.Font.GothamBold, 9, Color3.fromRGB(240, 250, 255))
+		local freeButton = createButton("FreeVersion", "FREE VERSION",
+			UDim2.fromOffset(27, 265), UDim2.new(0.5, -33, 0, 39),
+			Color3.fromRGB(235, 250, 255), Color3.fromRGB(194, 230, 248),
+			Color3.fromRGB(65, 130, 165))
+		freeButton.Activated:Connect(function()
+			if busy or closed then return end
+			busy = true
+			freeButton.Text = "LOADING..."
+			submitButton.Text = "PLEASE WAIT"
+			loadMain()
+		end)
+	end
+
+	local getLink = createButton("GetLink", "GET LINK",
+		freeEnabled and UDim2.new(0.5, 6, 0, 265) or UDim2.fromOffset(27, 235),
+		freeEnabled and UDim2.new(0.5, -33, 0, 39) or UDim2.new(1, -54, 0, 36),
+		Color3.fromRGB(116, 145, 221), Color3.fromRGB(160, 143, 224))
+	getLink.Activated:Connect(function()
+		if closed or busy then return end
+		if getLinkURL == "" then
+			setStatus("LINK NOT CONFIGURED", Color3.fromRGB(255, 180, 160))
+		elseif typeof(setclipboard) == "function" then
+			local ok = pcall(setclipboard, getLinkURL)
+			setStatus(ok and "LINK COPIED!" or "COULD NOT COPY LINK",
+				ok and Color3.fromRGB(150, 255, 210) or Color3.fromRGB(255, 180, 160))
+		else
+			setStatus("CLIPBOARD NOT SUPPORTED", Color3.fromRGB(255, 180, 160))
+		end
+	end)
+	close.Activated:Connect(closeGui)
+	return true, gui
 end
 
 function SnowLib:CreateWindow(config)
