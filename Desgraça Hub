@@ -21,6 +21,25 @@ Window = SnowLib:CreateWindow({
     ShowToggle = true
 })
 
+-- API interna para automação de toggles pelo Hub
+function SetHubToggle(name, enabled)
+    return SnowLib:SetToggle(name, enabled)
+end
+
+function GetHubToggle(name)
+    return SnowLib:GetToggle(name)
+end
+
+function SetHubToggles(values)
+    return SnowLib:SetToggles(values)
+end
+
+if getgenv then
+    getgenv().DesgracaSetToggle = SetHubToggle
+    getgenv().DesgracaGetToggle = GetHubToggle
+    getgenv().DesgracaSetToggles = SetHubToggles
+end
+
 State = {
     Katakuri = false, Raid = false, AttackDistance = 20, BringNPC = false,
     FastAttack = false, WindyAttack = false, AutoPirateRaid = false, AutoQuest = false,
